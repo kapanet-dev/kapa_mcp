@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: 설치·실행 문제
+description: 재현 가능한 설치·실행 문제 또는 코드 오류를 제보합니다.
+body:
+- type: markdown
+  attributes:
+    value: '개인정보나 API 키·토큰·비밀번호 등 자격 증명을 게시하지 마세요. 검색 결과와 논의는 법적 검증 아님: 원문·판본과 미확인 사항을 따로 확인하세요.'
+- type: input
+  id: environment
+  attributes:
+    label: 실행 환경
+    description: OS와 버전을 적어 주세요.
+  validations:
+    required: true
+- type: input
+  id: client
+  attributes:
+    label: 클라이언트
+    description: Claude 또는 Codex 등 클라이언트와 버전을 적어 주세요.
+  validations:
+    required: true
+- type: textarea
+  id: install-command
+  attributes:
+    label: 사용한 설치 명령
+    description: 자격 증명과 개인 경로를 제거한 명령을 적어 주세요.
+  validations:
+    required: true
+- type: input
+  id: version
+  attributes:
+    label: 버전·커밋
+    description: 문제가 발생한 버전 또는 커밋을 적어 주세요.
+  validations:
+    required: true
+- type: textarea
+  id: reproduction
+  attributes:
+    label: 재현 절차
+  validations:
+    required: true
+- type: textarea
+  id: expected-actual
+  attributes:
+    label: 예상 결과와 실제 결과
+  validations:
+    required: true
+- type: textarea
+  id: logs
+  attributes:
+    label: 로그
+    description: 비밀값·개인정보·개인 경로를 제거한 로그만 첨부해 주세요.
+  validations:
+    required: false
