@@ -84,15 +84,40 @@ def test_malformed_snapshot_rejected(key, value):
         render_citation_table(data)
 
 
-@pytest.mark.parametrize("value,expected", [(20200101, "(미검증): 20200101"), (2.5, "(미검증): 2.5"),
-                                           (False, "(미검증): False"), ({}, "판본 표기 불명"),
-                                           ([], "판본 표기 불명"), (None, "판본 표기 불명"), ("  ", "판본 표기 불명")])
-def test_non_text_version_never_loses_other_rows(value, expected):
-    data = bundle({"id": "kapa_skills:README.md", "repo": "kapa_skills", "path": "README.md", "version": value},
-                  {"id": "faq/molit/lawgo/3"})
+@pytest.mark.parametrize("value", [None, "", "   ", "​", 0, 2020, 2.5, True, [], {}, "  표시  "])
+@pytest.mark.parametrize("field,column", [
+    ("title", 1), ("metadata.title", 1), ("metadata.name", 1), ("record.title", 1), ("entries.name", 1),
+    ("revision", 3), ("locked_revision", 3), ("version", 3), ("warnings", 6),
+    *((prefix + key, 5) for prefix in ("", "metadata.", "record.")
+      for key in ("reference_status", "progress", "identity_status")),
+])
+def test_optional_display_metadata_in_both_formats(field, column, value):
+    item = {"id": "kapa_skills:README.md", "repo": "kapa_skills", "path": "README.md", "warnings": ["자료 경고"]}
+    if field == "entries.name":
+        item.update(id="law/000001@13", kind="historical-version-metadata",
+                    entries=[{"lsiSeq": "13", "efYd": "20130101", "name": value}])
+    elif "." in field:
+        parent, key = field.split(".")
+        item[parent] = {key: value}
+    elif field == "warnings":
+        item[field].append(value)
+    else:
+        item[field] = value
+    data = bundle(item, {"id": "faq/molit/lawgo/3"})
+    if type(value) in (int, float, bool):
+        expected = f"미검증 표기: {value}"
+    elif value == "  표시  ":
+        expected = "표시"
+    else:
+        expected = item["id"] if column == 1 else "판본 표기 불명" if field == "version" else "표기 없음"
     for fmt in ("csv", "markdown"):
         table = render_citation_table(data, fmt)
-        assert expected in table and "공식 유권해석 아님" in table and "legal_verified=false" in table
+        assert all(text in table for text in ("legal_verified=false", "자료 경고", "의존 경고", "공식 유권해석 아님"))
+        cell = (list(csv.reader(io.StringIO(table)))[2][column] if fmt == "csv"
+                else table.splitlines()[3].split(" | ")[column].strip("| "))
+        assert expected in cell and "  표시  " not in cell
+        if expected == item["id"]:
+            assert cell == expected
 
 
 def test_false_required_and_top_level_mirrors_must_match():

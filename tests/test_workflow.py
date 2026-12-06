@@ -108,7 +108,8 @@ class WorkflowTests(unittest.TestCase):
         question = "edu/2/civil_law/37/01"
         self.assertIn("No official answers or explanations for exam 2", self.catalog.read_question(question)["warnings"])
         knowledge = dict(self.knowledge_files)
-        knowledge["issues/topic/README.md"] = "---\napplied_version: 20200101\n---\nfixture analysis"
+        knowledge["issues/topic/README.md"] = ('---\napplied_version: 20200101\ntitle: 2020\n'
+                                              'reference_status:\nprogress: ""\n---\nfixture analysis')
         _git_fixture(self.knowledge, knowledge)
         saved = self.manager.create_bundle("검토", [self.document], [question])
         self.assertNotIn("warnings", saved["snapshot"]["selected"][1])
@@ -116,7 +117,11 @@ class WorkflowTests(unittest.TestCase):
         result = asyncio.run(read(saved["bundle_id"]))
         self.assertFalse(result.is_error, result.content)
         rows = list(csv.reader(io.StringIO(json.loads(result.content[0].text)["table"])))
-        self.assertIn("자료 기재 판본 (미검증): 20200101", rows[-2][3])
+        self.assertTrue(self.manager.validate_bundle(saved["bundle_id"])["valid"])
+        self.assertEqual(rows[-2][1], f"미검증 표기: 2020 ({self.document})")
+        self.assertIn("자료 기재 판본: 미검증 표기: 20200101", rows[-2][3])
+        self.assertIn("참조: 표기 없음", rows[-2][5])
+        self.assertIn("진행: 표기 없음", rows[-2][5])
         self.assertIn("공식 정답 미확보", rows[-1][-1])
         self.assertIn("원자료 경고는 묶음에 저장되지 않음 — 원문 확인", rows[-1][-1])
         (self.knowledge / "issues/topic/README.md").write_text("changed", encoding="utf-8")

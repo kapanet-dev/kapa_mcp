@@ -44,6 +44,26 @@ def _text(value):
     return value
 
 
+def _label(value, kind="text"):
+    """Display optional JSON metadata, never treating a container as citation text.
+
+    An absent title returns an empty candidate so its caller can use the exact ID.
+    Required identities, dates and verification flags are validated separately.
+    """
+    if type(value) is str:
+        text = value.strip()
+        if any(c.isprintable() and not c.isspace() for c in text):
+            return text
+    elif type(value) in (int, float, bool):
+        try:
+            return f"미검증 표기: {value}"
+        except ValueError:  # An integer can exceed Python's decimal conversion limit.
+            pass
+    if kind == "title":
+        return ""
+    return "판본 표기 불명" if kind == "version" else "표기 없음"
+
+
 def _date(value, compact=False):
     value = _text(value)
     pattern = r"[0-9]{8}" if compact else r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
@@ -56,7 +76,7 @@ def _date(value, compact=False):
 
 
 def _warnings(obj):
-    return ["경고: " + _text(w) for w in _list(_object(obj).get("warnings", []))]
+    return ["경고: " + _label(w) for w in _list(_object(obj).get("warnings", []))]
 
 
 def _join(values):
@@ -70,8 +90,9 @@ def _item_row(item, as_of, gaps):
     for key in ("article_text_available", "applicability_verified", "review_verified", "legal_verified"):
         if item.get(key, False) is not False:
             raise ValueError("근거 묶음에 허용되지 않는 검증 상태입니다.")
-    title = item.get("title") or meta.get("title") or meta.get("name")
-    label = f"{_text(title)} ({identifier})" if title and title != identifier else identifier
+    title = (_label(item.get("title"), "title") or _label(meta.get("title"), "title")
+             or _label(meta.get("name"), "title") or _label(record.get("title"), "title"))
+    label = f"{title} ({identifier})" if title and title != identifier else identifier
     versions, states = [], []
     notes = list(gaps) + _warnings(item)
     if "warnings" not in item:
@@ -79,8 +100,8 @@ def _item_row(item, as_of, gaps):
         notes.append("원자료 경고는 묶음에 저장되지 않음 — 원문 확인")
     for field, caption in (("reference_status", "참조"), ("progress", "진행"), ("identity_status", "식별")):
         for obj in (item, meta, record):
-            if obj.get(field) is not None:
-                states.append(caption + ": " + _text(obj[field]))
+            if field in obj:
+                states.append(caption + ": " + _label(obj[field]))
     if item.get("publication_hold") is True or record.get("publication_hold") is True:
         states.append("공개 보류")
     if item.get("review_verified") is False:
@@ -98,8 +119,9 @@ def _item_row(item, as_of, gaps):
             versions.append(f"목록 판본 {sequence[1]} · 시행일 {effective}")
             if as_of != "미지정" and effective > as_of:
                 notes.append("기준일 이후 시행 판본")
-            if label == identifier and entry.get("name"):
-                label = f"{_text(entry['name'])} ({identifier})"
+            name = _label(entry.get("name"), "title")
+            if label == identifier and name and name != identifier:
+                label = f"{name} ({identifier})"
         if not any(NO_ARTICLE in note for note in notes):
             notes.append(NO_ARTICLE)
     elif identifier.startswith("faq/"):
@@ -127,18 +149,12 @@ def _item_row(item, as_of, gaps):
         if not identifier.startswith("edu/"):
             notes.append(NO_ARTICLE)
     if "version" in item:
-        value = item["version"]
-        if isinstance(value, str) and value.strip():
-            versions.append("자료 기재 판본: " + value)
-        elif type(value) in (int, float, bool):
-            versions.append(f"자료 기재 판본 (미검증): {value}")
-        else:
-            versions.append("판본 표기 불명")
+        versions.append("자료 기재 판본: " + _label(item["version"], "version"))
     if not versions:
         versions.append("판본·시행일 미확인")
-    revision = item.get("locked_revision") or item.get("revision")
-    if revision:
-        versions.append("저장소 리비전: " + _text(revision))
+    for key in ("locked_revision", "revision"):
+        if key in item:
+            versions.append("저장소 리비전: " + _label(item[key]))
     return (as_of, label, kind, _join(versions), "미확인",
             _join(states) or "검토 기록 없음", _join(notes) or "법적 적용 여부 미확인")
 
@@ -168,14 +184,14 @@ def _rows(bundle):
     if len(set(ids)) != len(ids) or ids != [_object(item).get("id") for item in selected]:
         raise ValueError("선택한 자료 ID 또는 순서가 일치하지 않습니다.")
 
-    scope = _text(coverage.get("scope"))
+    scope = _label(coverage.get("scope"))
     summary = ["선택한 저장 자료만 포함" if scope == "selected stored sources only" else "조사 범위: " + scope,
                NO_ARTICLE, "법적 조사 미완료"]
     if not selected:
         summary.append("선택한 자료 없음")
     by_id = {identifier: [] for identifier in ids}
     for gap in _list(snap["missing_items"]):
-        reason = _text(_object(gap).get("reason"))
+        reason = _label(_object(gap).get("reason"))
         reason = GAPS.get(reason, reason)
         identifier = gap.get("id")
         if identifier is None:
@@ -187,17 +203,17 @@ def _rows(bundle):
     for obj in (bundle, snap, snap.get("dependency", {}), snap.get("pinned_catalog", {})):
         summary.extend(_warnings(obj))
     for repo in _list(snap.get("repositories", [])):
-        summary.extend(f"{_text(repo.get('repo'))} {warning}" for warning in _warnings(repo))
+        summary.extend(f"{_label(repo.get('repo'))} {warning}" for warning in _warnings(repo))
     pinned = snap.get("pinned_catalog", {})
     if pinned.get("resolved") is False:
         summary.append("고정 판본 목록 미확인")
-    elif pinned.get("coverage"):
-        summary.append("판본 목록 범위: " + _text(pinned["coverage"]))
+    elif "coverage" in pinned:
+        summary.append("판본 목록 범위: " + _label(pinned["coverage"]))
     states = ["법적 검증 안 됨 (legal_verified=false)"]
     checks = {"immutable_source_provenance": "고정 출처", "applicable_date_and_version": "적용일·판본",
               "legal_review": "법적 검토"}
     for check in _list(snap["checks"]):
-        name = _text(_object(check).get("check"))
+        name = _label(_object(check).get("check"))
         if type(check.get("passed")) is not bool:
             raise ValueError("검사 상태는 참 또는 거짓이어야 합니다.")
         if name in ("applicable_date_and_version", "legal_review") and check["passed"]:
