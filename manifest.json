@@ -13,7 +13,7 @@
       "command": "uv",
       "args": [
         "run", "--directory", "${__dirname}", "--locked", "--no-dev",
-        "--no-editable", "--no-config", "--no-env-file", "--python", "3.12",
+        "--no-build", "--no-config", "--no-env-file", "--python", "3.12",
         "python", "-I", "-B", "${__dirname}/mcpb_stdio.py"
       ],
       "env": {

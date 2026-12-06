@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import tomllib
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
@@ -32,7 +33,17 @@ def test_deterministic_bundle_and_registry_metadata(tmp_path):
         assert archive.namelist() == sorted(BUILDER["FILES"])
         assert all(x.date_time == (1980, 1, 1, 0, 0, 0) and x.compress_type == ZIP_STORED
                    for x in archive.infolist())
+        virtual = tomllib.loads(archive.read("pyproject.toml").decode("utf-8"))
+        assert "build-system" not in virtual
+        assert virtual["tool"]["uv"] == {"package": False}
+        project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        assert virtual["project"]["dependencies"] == project["dependencies"]
+        expected_lock = (root / "uv.lock").read_bytes().replace(
+            b'\nsource = { editable = "." }\n', b'\nsource = { virtual = "." }\n', 1,
+        )
+        assert archive.read("uv.lock") == expected_lock
         manifest = json.loads(archive.read("manifest.json"))
+        assert {"--locked", "--no-build", "--no-dev"} <= set(manifest["server"]["mcp_config"]["args"])
         assert manifest["server"]["mcp_config"]["env"] == {
             "KAPA_WORKSPACE": "${user_config.workspace}",
             "KAPA_JOBS_DIR": "${user_config.jobs_dir}",

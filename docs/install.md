@@ -23,9 +23,12 @@ MCPB 0.4 client with `uv` runtime support and provisions Python 3.12 and the
 locked dependencies (`mcp==2.3.0`); Python and wheels are not in the bundle.
 The first launch normally needs access to PyPI and, if Python 3.12 is not
 already available to uv, access to the client's Python provisioning source.
-The client must honor the manifest's `uv run --locked` launch arguments.
-The lock covers runtime dependencies; the local setuptools build backend is
-resolved separately under the existing `pyproject.toml` build requirement.
+The client must honor the manifest's `uv run --locked --no-build` launch
+arguments. The builder generates a dependency-only uv project from the
+reviewed repository lock. uv installs only locked runtime wheels; the launcher
+runs the bundled source directly without building or installing the adapter.
+If a required wheel is unavailable, installation fails rather than building
+from a source distribution.
 
 When a reviewed release is available, compare the file's SHA-256 to the
 trusted release checksum before opening it. The pilot is unsigned: the hash
