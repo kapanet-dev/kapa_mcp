@@ -9,7 +9,7 @@ for reproducible installations. Use the **same ref** for setup and every client.
 These instructions become available when this change is merged/published; no
 release tag is assumed to exist.
 
-`uvx --from git+https://github.com/pacappkor/kapa_mcp@<ref> kapa-mcp` runs the
+`uvx --from git+https://github.com/kapanet/kapa_mcp@<ref> kapa-mcp` runs the
 existing console entry point. Git installation resolves Python dependencies;
 it does **not** apply the project's `uv.lock` to transitive dependencies. For
 locked dependencies, clone the reviewed adapter revision and use
@@ -23,7 +23,7 @@ not a redirected/symlinked home folder. Replace the ref before copying commands.
 
 ```powershell
 $ref = 'REVIEWED_TAG_OR_FULL_COMMIT'
-$package = "git+https://github.com/pacappkor/kapa_mcp@$ref"
+$package = "git+https://github.com/kapanet/kapa_mcp@$ref"
 $workspace = Join-Path $HOME 'kapa-workspace'
 $jobs = Join-Path $workspace '_kapa_jobs'
 uvx --from $package kapa-mcp-setup --workspace $workspace
@@ -45,7 +45,7 @@ codex mcp add kapa --env "KAPA_WORKSPACE=$workspace" --env "KAPA_JOBS_DIR=$jobs"
 
 ```sh
 ref='REVIEWED_TAG_OR_FULL_COMMIT'
-package="git+https://github.com/pacappkor/kapa_mcp@$ref"
+package="git+https://github.com/kapanet/kapa_mcp@$ref"
 workspace="$HOME/kapa-workspace"
 jobs="$workspace/_kapa_jobs"
 uvx --from "$package" kapa-mcp-setup --workspace "$workspace" || exit 1
@@ -81,7 +81,7 @@ Use forward slashes for Windows paths, or escape backslashes as `\\`.
   "mcpServers": {
     "kapa": {
       "command": "ABSOLUTE_PATH_TO_UVX",
-      "args": ["--from", "git+https://github.com/pacappkor/kapa_mcp@REVIEWED_TAG_OR_FULL_COMMIT", "kapa-mcp"],
+      "args": ["--from", "git+https://github.com/kapanet/kapa_mcp@REVIEWED_TAG_OR_FULL_COMMIT", "kapa-mcp"],
       "env": {
         "KAPA_WORKSPACE": "ABSOLUTE_WORKSPACE_DIRECTORY",
         "KAPA_JOBS_DIR": "ABSOLUTE_WORKSPACE_DIRECTORY/_kapa_jobs",
@@ -104,7 +104,7 @@ backslashes. Neither shell variables nor `~` expand in these values.
 ```toml
 [mcp_servers.kapa]
 command = 'ABSOLUTE_PATH_TO_UVX'
-args = ['--from', 'git+https://github.com/pacappkor/kapa_mcp@REVIEWED_TAG_OR_FULL_COMMIT', 'kapa-mcp']
+args = ['--from', 'git+https://github.com/kapanet/kapa_mcp@REVIEWED_TAG_OR_FULL_COMMIT', 'kapa-mcp']
 
 [mcp_servers.kapa.env]
 KAPA_WORKSPACE = 'ABSOLUTE_WORKSPACE_DIRECTORY'

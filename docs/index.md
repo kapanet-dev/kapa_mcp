@@ -43,6 +43,6 @@ Paths must be absolute and must not contain symlinks/reparse points.
 
 ## Market data: coming later
 
-`kapa-data`, the market-data MCP from `pacappkor/kapa_runtime`, is **not yet
+`kapa-data`, the market-data MCP from `kapanet/kapa_runtime`, is **not yet
 available to outside users (coming later)**. It is not installed or enabled by
 these commands.

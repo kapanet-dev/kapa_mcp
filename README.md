@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Local KAPA MCP adapter
 
-[![visitors](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pacappkor/kapa_mcp/traffic/.traffic/badge-views.json)](https://github.com/pacappkor/kapa_mcp)
-[![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pacappkor/kapa_mcp/traffic/.traffic/badge-clones.json)](https://github.com/pacappkor/kapa_mcp)
+[![visitors](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet/kapa_mcp/traffic/.traffic/badge-views.json)](https://github.com/kapanet/kapa_mcp)
+[![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet/kapa_mcp/traffic/.traffic/badge-clones.json)](https://github.com/kapanet/kapa_mcp)
 
 [MCP 어댑터 유지보수 안내](MAINTENANCE.md) · [보안 취약점 비공개 신고](SECURITY.md)
 
@@ -27,15 +27,15 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 
 ## 설치와 실행
 
-외부 사용자: [설치 사이트](https://pacappkor.github.io/kapa_mcp/) ·
+외부 사용자: [설치 사이트](https://kapanet.github.io/kapa_mcp/) ·
 [저장소 내 설치 안내](docs/install.md). Claude Code, Claude Desktop, Codex의
 stdio 등록·환경변수·검증·업데이트·제거 절차를 제공한다. 사이트는 main 반영 후
 Pages 배포가 완료되어야 열린다. 아래 `<ref>`는 이 installer가 포함된 검토된
 태그 또는 전체 commit SHA로 교체한다(재현성을 위해 `main` 대신 SHA 권장).
 
 ```text
-uvx --from git+https://github.com/pacappkor/kapa_mcp@<ref> kapa-mcp-setup --workspace <ABSOLUTE_NEW_WORKSPACE>
-uvx --from git+https://github.com/pacappkor/kapa_mcp@<ref> kapa-mcp
+uvx --from git+https://github.com/kapanet/kapa_mcp@<ref> kapa-mcp-setup --workspace <ABSOLUTE_NEW_WORKSPACE>
+uvx --from git+https://github.com/kapanet/kapa_mcp@<ref> kapa-mcp
 ```
 
 첫 명령은 별도 설치 전용 workspace에 네 공개 upstream의 bundled pin을 clone하고

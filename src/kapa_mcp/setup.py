@@ -47,7 +47,7 @@ def load_pins():
     if set(pins) != set(REPOSITORIES):
         raise SetupError('Invalid repository manifest')
     for name, pin in pins.items():
-        if pin['url'] != f'https://github.com/pacappkor/{name}' or not re.fullmatch(r'[0-9a-f]{40}', pin['commit']):
+        if pin['url'] != f'https://github.com/kapanet/{name}' or not re.fullmatch(r'[0-9a-f]{40}', pin['commit']):
             raise SetupError('Invalid upstream pin')
     return pins
 
