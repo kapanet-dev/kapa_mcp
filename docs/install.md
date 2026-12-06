@@ -62,6 +62,14 @@ the required environment variables. It clones all four public repos, checks out
 the bundled full SHAs in detached HEAD mode and verifies each HEAD. Existing
 non-matching directories are refused, not reset or cleaned.
 
+If you installed before the `pacappkor` to `kapanet` move, use a reviewed ref
+that supports migration and run [the same-workspace `--update`](maintenance.md#update).
+It migrates the origin and installer marker for a clean, installer-managed detached
+checkout at the same bundled commit when the marker has the exact old HTTPS URL
+for that repository (with or without `.git`). The origin must have that old URL
+form or already be the canonical new URL. If migration is refused, leave the old
+workspace intact and install in a new one.
+
 ## Claude Desktop (local stdio)
 
 Use Settings → Developer → Edit Config, then manually merge the following entry

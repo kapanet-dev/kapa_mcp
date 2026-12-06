@@ -50,6 +50,12 @@ client 설정을 자동 변경하지 않는다. Git 설치는 `uv.lock`의 전�
 `kapa_runtime`의 시장자료 MCP `kapa-data`는 외부 사용자에게 아직 제공되지 않는다
 (coming later). 법적 정확성·공식 정답을 보증하지 않는다.
 
+`pacappkor`에서 `kapanet`으로 이전하기 전에 설치했다면, 이전을 지원하는 검토된 ref로
+같은 작업공간에 `--update`를 실행한다. 깨끗한 설치 관리 detached snapshot의 HEAD가
+새 핀과 같고 마커에 같은 저장소의 정확한 기존 HTTPS 주소가 있으면, origin과 마커를
+자동 이전한다. origin만 이미 `kapanet` 주소로 바꾼 경우에도 적용된다. 조건을 충족하지
+않아 실패하면 기존 작업공간은 보존하고 새 작업공간에 설치한다.
+
 Python 3.12 이상, 공식 Python SDK **`mcp==2.3.0`** 하나만 지원한다.
 설치된 SDK의 `mcp.server.mcpserver.MCPServer`, `ToolAnnotations`, `Client`
 API를 확인했다. 1.x FastMCP와 혼용하지 않는다.

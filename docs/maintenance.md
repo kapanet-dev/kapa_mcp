@@ -74,8 +74,11 @@ uvx --from "$package" kapa-mcp-setup --workspace "$workspace" --update || exit 1
 Manually change the client command's ref too, then restart and repeat verification.
 No client configuration is automatically changed. Updates require a clean
 installer-managed detached HEAD and matching origin/previous marker, even when
-HEAD already matches the requested pin. Modified HEADs, branches, missing or
-invalid markers, links, untracked/ignored files and hidden index flags are refused.
+HEAD already matches the requested pin. The [organization migration](install.md#install-and-connect)
+allows the exact legacy marker URL and old or already-corrected origin only when
+HEAD matches the requested pin; no fetch or checkout is needed for that snapshot.
+Modified HEADs, branches, missing or invalid markers, links, untracked/ignored
+files and hidden index flags are refused.
 A missing marker (including after a failed marker write) is not silently adopted;
 use a new workspace.
 Use a new workspace instead of resetting a personal checkout. Installation is
