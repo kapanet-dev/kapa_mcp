@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Local, trusted-checkout rendering; no arbitrary TeX, commands or paths.
 
 Only the reviewed build program below is accepted. Its job-local copy receives
@@ -53,7 +53,12 @@ if TYPE_CHECKING:
 
 # Both edu build.py files were inspected locally, without executing/importing.
 # New upstream code requires review and an explicit digest update, not fallback.
-_BUILD_HASHES = {"b94e6d0abe4af134208c23927b1f945cebde244faa6dbe0f19e1e19812d659e1"}
+# The current upstream pins still select the previously reviewed GPL-header version.
+# The second digest differs only in the coordinated AGPL SPDX header.
+_BUILD_HASHES = {
+    "b94e6d0abe4af134208c23927b1f945cebde244faa6dbe0f19e1e19812d659e1",
+    "2d05e0a5b9e33e4906283c85812d85e1bd4ab96de6ea7c02052f76453f4a3484",
+}
 _COMPILER_ARGV = "cmd = ['xelatex', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', tex.name]"
 _HARDENED_ARGV = _COMPILER_ARGV.replace("'xelatex',", "'xelatex', '-no-shell-escape',")
 _ASSETS = {".png", ".jpg", ".jpeg", ".pdf"}

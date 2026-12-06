@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Local KAPA MCP
 
 Connect stored Korean appraisal-exam questions and research sources to Claude Code,

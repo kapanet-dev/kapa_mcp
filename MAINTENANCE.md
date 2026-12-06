@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # MCP 어댑터 유지보수
 
 이 문서는 **로컬 전용 MCP 어댑터 `kapa_mcp`만** 대상으로 한다. 어댑터와 원본 저장소는 공개할 수 있지만 저장소 공개 여부는 접근 권한의 근거가 아니다. 기존 인증·loopback 경계를 유지하고 공개 endpoint·터널 배포나 어댑터를 통한 게시·패키지 업로드를 하지 않는다.

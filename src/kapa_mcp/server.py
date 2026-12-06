@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Thin MCP tools over the catalog, evidence and isolated renderer contracts."""
 
 import json

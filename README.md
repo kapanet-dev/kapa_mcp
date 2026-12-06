@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Local KAPA MCP adapter
 
 [![visitors](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pacappkor/kapa_mcp/traffic/.traffic/badge-views.json)](https://github.com/pacappkor/kapa_mcp)
@@ -155,6 +155,10 @@ prompt `kapa_research_and_render(task)`는 선택 가능한 업무 양식이다.
 공식 설정 근거: [Claude MCP 관리·health·환경변수](https://code.claude.com/docs/en/mcp),
 [Claude 설정 디렉터리](https://code.claude.com/docs/en/env-vars),
 [Codex MCP 설정](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+
+## 라이선스
+
+이 저장소의 자체 작성 코드와 문서에는 [AGPL-3.0-only](LICENSE)가 적용됩니다. 수정한 MCP 서버가 네트워크를 통해 사용자와 상호작용하도록 제공하는 경우, AGPL 제13조에 따라 그 사용자 모두에게 수정본의 대응 소스(Corresponding Source)를 네트워크로 무상으로 받을 수 있는 방법을 명확히 안내해야 합니다. 이 의무는 서버의 사설·loopback 전송 정책을 변경하지 않습니다.
 
 ## 근거와 선택 조판
 

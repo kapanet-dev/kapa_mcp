@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Stdio by default; explicit authenticated loopback HTTP is optional."""
 
 import sys
