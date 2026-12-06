@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Ordered compilation and authenticated shared-registry regressions."""
 
 import hashlib

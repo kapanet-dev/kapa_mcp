@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Bounded ordered selection syntax and fixed, local compilation driver."""
 
 import re
@@ -45,7 +45,7 @@ def renumber(text, number, exam):
 
 # Loaded only inside an owned snapshot. All paths are fixed by this adapter;
 # use the reviewed upstream preflight and compile_tex without its CLI selector.
-DRIVER = '''# SPDX-License-Identifier: GPL-3.0-only
+DRIVER = '''# SPDX-License-Identifier: AGPL-3.0-only
 import pathlib, runpy, sys
 root = pathlib.Path(__file__).resolve().parent
 build = runpy.run_path(str(root / 'tools' / 'build.py'))

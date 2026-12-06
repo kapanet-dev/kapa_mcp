@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 로컬 stdio 등록 예시
 
 기본 전송은 계속 stdio다. 선택 가능한 인증 loopback HTTP의 환경변수·보안 경계·검증과

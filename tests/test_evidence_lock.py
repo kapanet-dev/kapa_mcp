@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Force first-use lock interleavings without relying on scheduler luck."""
 import os
 from concurrent.futures import ThreadPoolExecutor

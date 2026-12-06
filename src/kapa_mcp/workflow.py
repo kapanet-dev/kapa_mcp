@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Immutable metadata-only bundles with a bounded active lookup window.
 
 At capacity the oldest active bundle directory moves to a private archive;

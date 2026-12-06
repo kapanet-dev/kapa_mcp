@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Bounded, read-only adapters. No upstream Python modules are imported."""
 from __future__ import annotations
 

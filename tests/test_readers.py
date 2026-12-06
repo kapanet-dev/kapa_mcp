@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-only
 """Synthetic fixtures only: no production checkout, credentials or upstream imports."""
 import hashlib
 import json
