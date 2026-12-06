@@ -4,7 +4,7 @@
 ## Report a vulnerability privately
 
 Use GitHub's private vulnerability reporting for this repository:
-[Report a vulnerability](https://github.com/pacappkor/kapa_mcp/security/advisories/new).
+[Report a vulnerability](https://github.com/kapanet/kapa_mcp/security/advisories/new).
 If that option is unavailable, ask maintainers to enable private vulnerability reporting
 without disclosing vulnerability details in a public issue or pull request.
 

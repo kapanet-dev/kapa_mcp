@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 site_name: KAPA MCP installation
-site_url: https://pacappkor.github.io/kapa_mcp/
-repo_url: https://github.com/pacappkor/kapa_mcp
+site_url: https://kapanet.github.io/kapa_mcp/
+repo_url: https://github.com/kapanet/kapa_mcp
 strict: true
 theme:
   name: material

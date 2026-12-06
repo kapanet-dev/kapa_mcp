@@ -140,6 +140,89 @@ def test_refuse_nonempty_and_wrong_origin(tmp_path, upstream):
         setup_workspace(workspace, pins, update=True)
 
 
+@pytest.fixture
+def legacy_snapshot(tmp_path, upstream, monkeypatch):
+    from kapa_mcp import setup
+
+    _, _, pins = upstream
+    workspace = tmp_path / 'workspace'
+    setup_workspace(workspace, pins)
+    target = workspace / 'kapa_edu_1'
+    legacy = 'https://github.com/pacappkor/kapa_edu_1'
+    pin = dict(pins['kapa_edu_1'], url='https://github.com/kapanet/kapa_edu_1')
+    marker = target / '.git/kapa-setup.json'
+    original_git = setup._git
+
+    def offline_git(root, *args):
+        assert args[0] not in {'clone', 'fetch', 'checkout'}
+        if args[0] == 'ls-remote':
+            assert args[1] == '--get-url'
+        return original_git(root, *args)
+
+    monkeypatch.setattr(setup, '_git', offline_git)
+
+    def configure(origin, marker_url):
+        git(target, 'remote', 'set-url', 'origin', origin)
+        marker.write_text(json.dumps(dict(pin, url=marker_url)) + '\n', encoding='utf-8')
+
+    return workspace, target, pin, marker, legacy, configure
+
+
+@pytest.mark.parametrize(('origin_suffix', 'marker_suffix'), [('', ''), ('.git', '.git'), (None, '')])
+def test_migrate_legacy_snapshot(legacy_snapshot, origin_suffix, marker_suffix):
+    workspace, target, pin, marker, legacy, configure = legacy_snapshot
+    configure(pin['url'] if origin_suffix is None else legacy + origin_suffix, legacy + marker_suffix)
+    pins = {target.name: pin}
+    setup_workspace(workspace, pins, update=True)
+    assert git(target, 'remote', 'get-url', 'origin') == pin['url']
+    assert json.loads(marker.read_text('utf-8')) == pin
+    assert git(target, 'rev-parse', 'HEAD') == pin['commit']
+    assert git(target, 'status', '--porcelain') == ''
+    setup_workspace(workspace, pins)
+
+
+@pytest.mark.parametrize('kind', ['no-update', 'pin', 'organization', 'case', 'repository',
+                                 'marker-url', 'marker-commit', 'marker-extra', 'dirty',
+                                 'branch', 'rewritten-origin', 'rewritten-destination',
+                                 'multiple-origins'])
+def test_refuse_ineligible_migration(legacy_snapshot, kind):
+    workspace, target, pin, marker, legacy, configure = legacy_snapshot
+    origin = {
+        'organization': legacy.replace('pacappkor', 'other'),
+        'case': legacy.replace('pacappkor', 'Pacappkor'),
+        'repository': legacy.replace('kapa_edu_1', 'kapa_edu_2'),
+        'rewritten-origin': 'https://example.invalid/kapa_edu_1',
+    }.get(kind, legacy)
+    marker_url = pin['url'] if kind == 'marker-url' else legacy
+    configure(origin, marker_url)
+    if kind == 'pin':
+        pin = dict(pin, commit='0' * 40)
+    elif kind in ('marker-commit', 'marker-extra'):
+        previous = json.loads(marker.read_text('utf-8'))
+        previous.update({'commit': '0' * 40} if kind == 'marker-commit' else {'extra': True})
+        marker.write_text(json.dumps(previous), encoding='utf-8')
+    elif kind == 'dirty':
+        (target / 'document.md').write_text('local change', encoding='utf-8')
+    elif kind == 'branch':
+        git(target, 'switch', '-c', 'local-work')
+    elif kind == 'rewritten-origin':
+        git(target, 'config', f'url.{legacy}.insteadOf', origin)
+    elif kind == 'rewritten-destination':
+        git(target, 'config', 'url.https://example.invalid/kapa_edu_1.insteadOf', pin['url'])
+    elif kind == 'multiple-origins':
+        git(target, 'config', '--add', 'remote.origin.url', origin)
+    config_before = (target / '.git/config').read_bytes()
+    marker_before = marker.read_bytes()
+    head_before = git(target, 'rev-parse', 'HEAD')
+    with pytest.raises(SetupError):
+        setup_workspace(workspace, {target.name: pin}, update=kind != 'no-update')
+    assert (target / '.git/config').read_bytes() == config_before
+    assert marker.read_bytes() == marker_before
+    assert git(target, 'rev-parse', 'HEAD') == head_before
+    if kind == 'dirty':
+        assert (target / 'document.md').read_text('utf-8') == 'local change'
+
+
 def test_unmanaged_head_refused(tmp_path, upstream):
     _, _, pins = upstream
     workspace = tmp_path / 'workspace'
