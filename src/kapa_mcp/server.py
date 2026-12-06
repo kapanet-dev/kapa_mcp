@@ -3,9 +3,11 @@
 
 import json
 import re
+from threading import Lock
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import __version__
@@ -68,10 +70,17 @@ def create_server(
         if not isinstance(captured, list) or not set(question_ids).issubset(captured):
             raise ValueError("Evidence bundle must capture every selected question")
 
-    if renderer is None:
-        from .render import RenderManager
+    renderer_lock = Lock()
 
-        renderer = RenderManager(settings, evidence_validator=validate_evidence)
+    def get_renderer():
+        # Opening the render registry creates job storage; citation reads do not need it.
+        nonlocal renderer
+        with renderer_lock:
+            if renderer is None:
+                from .render import RenderManager
+
+                renderer = RenderManager(settings, evidence_validator=validate_evidence)
+            return renderer
 
     server = MCPServer("kapa-mcp", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING")
     read = ToolAnnotations(
@@ -133,14 +142,14 @@ def create_server(
         exam: int, subject: str, round: str, question_id: str | None = None, noanswers: bool = True,
     ) -> dict:
         """Write an isolated job for an authorized round or single-question render; hide answers by default."""
-        return renderer.start_render(
+        return get_renderer().start_render(
             exam=exam, subject=subject, round=round, question_id=question_id, noanswers=noanswers
         )
 
     @server.tool(annotations=read)
     def kapa_get_job(job_id: str) -> dict:
         """Poll render status and validation warnings without starting another job."""
-        return renderer.get_job(job_id)
+        return get_renderer().get_job(job_id)
 
     @server.tool(annotations=write)
     def kapa_create_evidence_bundle(
@@ -159,9 +168,15 @@ def create_server(
     @server.tool(annotations=read)
     def kapa_render_citation_table(bundle_id: str, format: TableFormat = "markdown") -> dict:
         """기존 근거 묶음을 검토자용 인용표로 읽습니다. 과거 조문이나 법적 판단을 확정하지 않습니다."""
+        from .workflow import BundleNotFound
+
         if not re.fullmatch(r"bundle-[a-f0-9]{64}", bundle_id):
-            raise ValueError("근거 묶음 ID가 올바르지 않습니다.")
-        table = render_citation_table(get_workflow().get_bundle(bundle_id), format)
+            raise ToolError("근거 묶음 ID가 올바르지 않습니다.")
+        try:
+            bundle = get_workflow().get_bundle(bundle_id)
+        except BundleNotFound as exc:
+            raise ToolError(str(exc)) from None
+        table = render_citation_table(bundle, format)
         return {"bundle_id": bundle_id, "format": format, "legal_verified": False, "table": table}
 
     @server.tool(annotations=read)
@@ -179,7 +194,7 @@ def create_server(
             raise ValueError("require_evidence needs an evidence_bundle_id")
         if evidence_bundle_id:
             validate_evidence(evidence_bundle_id, question_ids)
-        return renderer.create_plan(question_ids, noanswers=noanswers,
+        return get_renderer().create_plan(question_ids, noanswers=noanswers,
                                     include_instructions=include_instructions,
                                     evidence_bundle_id=evidence_bundle_id,
                                     require_evidence=require_evidence)
@@ -187,23 +202,23 @@ def create_server(
     @server.tool(annotations=read)
     def kapa_get_render_plan(plan_id: str) -> dict:
         """Read frozen selection, source hashes, instructions policy and evidence requirement."""
-        return renderer.get_plan(plan_id)
+        return get_renderer().get_plan(plan_id)
 
     @server.tool(annotations=write)
     def kapa_start_render_plan(plan_id: str) -> dict:
         """Revalidate plan sources and required evidence immediately before an isolated render."""
-        plan = renderer.get_plan(plan_id)
+        plan = get_renderer().get_plan(plan_id)
         bundle_id = plan.get("evidence_bundle_id")
         if plan.get("require_evidence") and not bundle_id:
             raise ValueError("Required evidence bundle missing from plan")
         if bundle_id:
             validate_evidence(bundle_id, plan["question_ids"])
-        return renderer.start_render_plan(plan_id)
+        return get_renderer().start_render_plan(plan_id)
 
     @server.tool(annotations=read)
     def kapa_get_artifact(job_id: str, artifact_id: str) -> dict:
         """Retrieve a job's allowed artifact descriptor/content through the renderer contract."""
-        return renderer.get_artifact(job_id, artifact_id)
+        return get_renderer().get_artifact(job_id, artifact_id)
 
     @server.resource("kapa://entry", mime_type="application/json")
     def entry() -> str:

@@ -84,6 +84,17 @@ def test_malformed_snapshot_rejected(key, value):
         render_citation_table(data)
 
 
+@pytest.mark.parametrize("value,expected", [(20200101, "(미검증): 20200101"), (2.5, "(미검증): 2.5"),
+                                           (False, "(미검증): False"), ({}, "판본 표기 불명"),
+                                           ([], "판본 표기 불명"), (None, "판본 표기 불명"), ("  ", "판본 표기 불명")])
+def test_non_text_version_never_loses_other_rows(value, expected):
+    data = bundle({"id": "kapa_skills:README.md", "repo": "kapa_skills", "path": "README.md", "version": value},
+                  {"id": "faq/molit/lawgo/3"})
+    for fmt in ("csv", "markdown"):
+        table = render_citation_table(data, fmt)
+        assert expected in table and "공식 유권해석 아님" in table and "legal_verified=false" in table
+
+
 def test_false_required_and_top_level_mirrors_must_match():
     data = bundle()
     with pytest.raises(ValueError):

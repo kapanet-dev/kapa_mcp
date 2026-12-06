@@ -74,6 +74,9 @@ def _item_row(item, as_of, gaps):
     label = f"{_text(title)} ({identifier})" if title and title != identifier else identifier
     versions, states = [], []
     notes = list(gaps) + _warnings(item)
+    if "warnings" not in item:
+        # Schema 1 projects out item-level warnings. Do not equate absence with no warnings.
+        notes.append("원자료 경고는 묶음에 저장되지 않음 — 원문 확인")
     for field, caption in (("reference_status", "참조"), ("progress", "진행"), ("identity_status", "식별")):
         for obj in (item, meta, record):
             if obj.get(field) is not None:
@@ -123,8 +126,14 @@ def _item_row(item, as_of, gaps):
         kind = KINDS[content_kind(repo, path)]
         if not identifier.startswith("edu/"):
             notes.append(NO_ARTICLE)
-    if item.get("version") is not None:
-        versions.append("자료 기재 판본: " + _text(item["version"]))
+    if "version" in item:
+        value = item["version"]
+        if isinstance(value, str) and value.strip():
+            versions.append("자료 기재 판본: " + value)
+        elif type(value) in (int, float, bool):
+            versions.append(f"자료 기재 판본 (미검증): {value}")
+        else:
+            versions.append("판본 표기 불명")
     if not versions:
         versions.append("판본·시행일 미확인")
     revision = item.get("locked_revision") or item.get("revision")

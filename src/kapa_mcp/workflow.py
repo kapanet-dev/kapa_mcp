@@ -45,6 +45,10 @@ def _private(path):
         path.chmod(0o700)
 
 
+class BundleNotFound(ValueError):
+    """No saved bundle is available at the requested ID."""
+
+
 class WorkflowManager:
     MAX_BUNDLES = 128
     MAX_BUNDLE_BYTES = MAX_RESPONSE_BYTES
@@ -57,13 +61,18 @@ class WorkflowManager:
             source = workspace / repo
             if jobs.is_relative_to(source) or source.is_relative_to(jobs):
                 raise ValueError("Evidence storage must be separate from source repositories")
+        self.root = jobs / "evidence"
+        self._lock = threading.RLock()
+
+    def _prepare_storage(self):
+        """Only a writer may create storage or change access permissions."""
+        jobs = self.root.parent
         # Check every existing ancestor before mkdir can follow a link.
         for path in reversed((jobs, *jobs.parents)):
             if path.exists() or path.is_symlink():
                 _no_links(path)
         jobs.mkdir(parents=True, exist_ok=True)
         _no_links(jobs)
-        self.root = jobs / "evidence"
         if not self.root.exists():
             self.root.mkdir(mode=0o700, exist_ok=True)
         _no_links(self.root)
@@ -73,19 +82,24 @@ class WorkflowManager:
             _private(self.root)
         except (OSError, subprocess.SubprocessError):
             raise ValueError("Cannot establish private evidence storage") from None
-        self._lock = threading.RLock()
 
     @contextmanager
-    def _storage_lock(self):
-        """Crash-released OS lock shared by all clients of this evidence root."""
+    def _storage_lock(self, *, read_only=False):
+        """Readers lock an existing file, but never create, initialize or repair it."""
         with self._lock:
+            if read_only:
+                if not self.root.exists():
+                    raise BundleNotFound("근거 묶음을 찾을 수 없습니다.")
+            else:
+                self._prepare_storage()
             _no_links(self.root)
             path = self.root / ".lock"
             if path.exists() or path.is_symlink():
                 _no_links(path)
             try:
-                descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-                with os.fdopen(descriptor, "r+b") as stream:
+                flags = os.O_RDONLY if read_only else os.O_RDWR | os.O_CREAT
+                descriptor = os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                with os.fdopen(descriptor, "rb" if read_only else "r+b") as stream:
                     opened = os.fstat(stream.fileno())
                     _no_links(path)
                     expected = path.stat()
@@ -112,6 +126,8 @@ class WorkflowManager:
                             time.sleep(0.02)
                     try:
                         if os.fstat(stream.fileno()).st_size == 0:
+                            if read_only:
+                                raise ValueError("근거 묶음 저장소의 잠금 파일이 초기화되지 않았습니다.")
                             stream.write(b"0")
                             stream.flush()
                         yield
@@ -121,6 +137,8 @@ class WorkflowManager:
                             msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
                         else:
                             fcntl.flock(stream, fcntl.LOCK_UN)
+            except FileNotFoundError:
+                raise BundleNotFound("근거 묶음을 찾을 수 없습니다.") from None
             except OSError:
                 raise ValueError("Evidence storage unavailable") from None
 
@@ -259,7 +277,7 @@ class WorkflowManager:
         return bundle
 
     def _load(self, bundle_id):
-        with self._storage_lock():
+        with self._storage_lock(read_only=True):
             return self._load_unlocked(bundle_id)
 
     def _load_unlocked(self, bundle_id):
@@ -268,6 +286,8 @@ class WorkflowManager:
         directory = self.root / bundle_id
         if not directory.exists() and not directory.is_symlink():
             directory = self.root / "archive" / bundle_id
+            if not directory.exists() and not directory.is_symlink():
+                raise BundleNotFound("근거 묶음을 찾을 수 없습니다.")
         path = directory / "bundle.json"
         try:
             _no_links(path)
