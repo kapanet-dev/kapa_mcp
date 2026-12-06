@@ -1,0 +1,44 @@
+{
+  "manifest_version": "0.4",
+  "name": "kapa-mcp",
+  "display_name": "KAPA MCP (local)",
+  "version": "0.2.0",
+  "description": "Local KAPA source lookup and isolated typesetting over stdio.",
+  "author": { "name": "KAPA maintainers" },
+  "license": "AGPL-3.0-only",
+  "server": {
+    "type": "uv",
+    "entry_point": "mcpb_stdio.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run", "--directory", "${__dirname}", "--locked", "--no-dev",
+        "--no-editable", "--no-config", "--no-env-file", "--python", "3.12",
+        "python", "-I", "-B", "${__dirname}/mcpb_stdio.py"
+      ],
+      "env": {
+        "KAPA_WORKSPACE": "${user_config.workspace}",
+        "KAPA_JOBS_DIR": "${user_config.jobs_dir}",
+        "KAPA_TRANSPORT": "stdio"
+      }
+    }
+  },
+  "user_config": {
+    "workspace": {
+      "type": "directory",
+      "title": "KAPA workspace",
+      "description": "Absolute path to the parent of the reviewed KAPA checkouts.",
+      "required": true
+    },
+    "jobs_dir": {
+      "type": "directory",
+      "title": "KAPA jobs directory",
+      "description": "Absolute path to an isolated output directory outside all source checkouts.",
+      "required": true
+    }
+  },
+  "compatibility": {
+    "platforms": ["win32"],
+    "runtimes": { "python": ">=3.12,<3.13" }
+  }
+}

@@ -106,6 +106,13 @@ workspace/
 누락·잘못된 설정은 stderr에 변수명과 오류를 쓰고 종료 코드 2를 반환한다.
 stdout은 MCP 메시지 전용이다. 설치 후 다른 cwd에서도 `-m kapa_mcp`로 실행 가능하다.
 
+### MCPB 설치 (파일럿, 릴리스 없음)
+
+Windows용 로컬 stdio MCPB를 준비 중이다. **아직 다운로드할 공개 릴리스나 Registry 등록은 없다.**
+MCPB 0.4의 `uv` 런타임을 지원하는 클라이언트가 필요하며 번들에는 원본 저장소나
+자격증명이 포함되지 않는다. 구성 및 검증 범위는 [MCPB 설치 안내](docs/install.md#mcpb-pilot-windows)를 참고한다.
+PyPI 업로드 금지와 공개 endpoint·터널 금지는 그대로다.
+
 ## MCP 인터페이스
 
 | Tool | 계약 메서드 | 동작 |

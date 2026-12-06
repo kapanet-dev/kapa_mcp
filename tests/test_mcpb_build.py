@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Offline tests for the bundle file boundary and emitted release metadata."""
+
+import hashlib
+import json
+from pathlib import Path
+import runpy
+from zipfile import ZIP_STORED, ZipFile
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILDER = runpy.run_path(str(ROOT / "scripts" / "build_mcpb.py"))
+
+
+def test_deterministic_bundle_and_registry_metadata(tmp_path):
+    root = tmp_path / "checkout"
+    for name in (*BUILDER["FILES"], "server.json"):
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / name).read_bytes())
+    (root / ".env").write_text("SYNTHETIC_NOT_FOR_BUNDLE=1", encoding="utf-8")
+    (root / "src/kapa_mcp/local-notes.txt").touch()
+
+    build = BUILDER["build"]
+    first, digest = build(root, tmp_path / "first")
+    second, _ = build(root, tmp_path / "second", tag=f"v{first.stem.removeprefix('kapa-mcp-')}")
+    assert first.read_bytes() == second.read_bytes()
+    assert digest == hashlib.sha256(first.read_bytes()).hexdigest()
+    with ZipFile(first) as archive:
+        assert archive.namelist() == sorted(BUILDER["FILES"])
+        assert all(x.date_time == (1980, 1, 1, 0, 0, 0) and x.compress_type == ZIP_STORED
+                   for x in archive.infolist())
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["server"]["mcp_config"]["env"] == {
+            "KAPA_WORKSPACE": "${user_config.workspace}",
+            "KAPA_JOBS_DIR": "${user_config.jobs_dir}",
+            "KAPA_TRANSPORT": "stdio",
+        }
+    generated = json.loads((first.parent / "server.json").read_bytes())
+    draft = json.loads((root / "server.json").read_bytes())
+    assert generated["packages"][0]["fileSha256"] == digest
+    assert "<version>" not in generated["packages"][0]["identifier"]
+    assert "<version>" in draft["packages"][0]["identifier"]
+    with pytest.raises(FileExistsError):
+        build(root, first.parent)
+    with pytest.raises(ValueError, match="tag must match"):
+        build(root, tmp_path / "wrong-tag", tag="not-a-release")
+
+
+def test_refuse_hardlinked_input(tmp_path):
+    outside = tmp_path / "outside"
+    outside.touch()
+    try:
+        (tmp_path / "manifest.json").hardlink_to(outside)
+    except OSError:
+        pytest.skip("hardlinks unavailable")
+    with pytest.raises(ValueError, match="unsafe bundle input"):
+        BUILDER["read_source"](tmp_path, "manifest.json")
