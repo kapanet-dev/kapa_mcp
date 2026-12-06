@@ -7,11 +7,11 @@ import io
 import json
 import os
 from pathlib import Path
-import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
+from git_tempdir import GitTemporaryDirectory
 from kapa_mcp.citations import render_citation_table
 from kapa_mcp.config import Settings
 from kapa_mcp.readers import Catalog, RequestBudgetExceeded
@@ -21,7 +21,7 @@ from test_readers import _git_fixture
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = GitTemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.skills = self.root / "kapa_skills"

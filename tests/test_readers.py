@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from git_tempdir import GitTemporaryDirectory
 from kapa_mcp.config import Settings
 from kapa_mcp.readers import (Catalog, MAX_BYTES, MAX_CHARS, REPOS, _metadata,
                               _no_links, _json, _jsonl, _relation_identity_matches,
@@ -714,7 +715,7 @@ class SupplementalReaderTests(unittest.TestCase):
 
 class GitStateTests(unittest.TestCase):
     def test_head_audit_shares_aggregate_budget_and_never_claims_unseen_content(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             skills = root / "kapa_skills"
             _git_fixture(skills, {"README.md": "a" * 1024, "laws/topic/source.md": "b" * 1024})
@@ -734,7 +735,7 @@ class GitStateTests(unittest.TestCase):
                     catalog.read_document("kapa_skills:README.md")
 
     def test_deadline_checked_after_git_query_and_before_cached_state(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             (root / "kapa_skills/.git").mkdir(parents=True)
             (root / "kapa_skills/README.md").write_text("fixture", encoding="utf-8")
@@ -764,7 +765,7 @@ class GitStateTests(unittest.TestCase):
             self.assertEqual(capture.call_count, 4, "Cached-state lookup must stop without a fifth process")
 
     def test_head_blobs_detect_assume_unchanged_readme_and_dirty_lock(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             skills, knowledge = root / "kapa_skills", root / "kapa_knowledge"
             revision = _git_fixture(skills, {"README.md": "original", "docs/law-index.json": "{}"},
@@ -797,7 +798,7 @@ class GitStateTests(unittest.TestCase):
             self.assertFalse(dependency["lock_provenance_checked"])
 
     def test_sha256_manifest_and_raw_crlf_blob_comparison(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             skills = root / "kapa_skills"
             revision = _git_fixture(skills, {"README.md": b"line\n"}, fmt="sha256")
@@ -814,7 +815,7 @@ class GitStateTests(unittest.TestCase):
             self.assertTrue(changed["dirty"])
 
     def test_manifest_is_reused_for_thousand_file_query(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             files = {f"laws/topic-{i:04}/source.md": "fixture source" for i in range(1000)}
             revision = _git_fixture(root / "kapa_skills", files)
@@ -829,7 +830,7 @@ class GitStateTests(unittest.TestCase):
             self.assertEqual(sum("ls-tree" in call.args[0] for call in capture.call_args_list), 2)
 
     def test_bytes_consumed_before_snapshot_cannot_gain_clean_provenance(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             skills = root / "kapa_skills"
             _git_fixture(skills, {"README.md": "original"})
@@ -845,7 +846,7 @@ class GitStateTests(unittest.TestCase):
             self.assertTrue(result["dirty"])
 
     def test_unknown_object_format_is_explicit_failure(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             (root / "kapa_skills/.git").mkdir(parents=True)
             with patch("kapa_mcp.readers._capture_git", return_value=b"unknown-format\n"):
@@ -855,7 +856,7 @@ class GitStateTests(unittest.TestCase):
             self.assertTrue(any("unsupported Git object format" in warning for warning in state["warnings"]))
 
     def test_ignored_allowlisted_content_invalidates_clean_provenance_and_lock(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             skills = root / "kapa_skills"
             revision = _git_fixture(skills, {".gitignore": "laws/local/\ntools/\n", "README.md": "fixture"})
@@ -890,7 +891,7 @@ class GitStateTests(unittest.TestCase):
                 self.assertFalse(catalog._dependency()["resolved"])
 
     def test_fixed_local_git_queries_and_sanitized_environment(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with GitTemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "kapa_skills/.git").mkdir(parents=True)
             catalog = Catalog(Settings(root, root / "jobs"))
@@ -913,7 +914,7 @@ class GitStateTests(unittest.TestCase):
             self.assertNotIn(tmp, json.dumps(state))
 
     def test_git_error_is_sanitized(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with GitTemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "kapa_skills/.git").mkdir(parents=True)
             catalog = Catalog(Settings(root, root / "jobs"))
