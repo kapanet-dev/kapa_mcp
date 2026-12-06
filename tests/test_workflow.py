@@ -9,6 +9,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
+from kapa_mcp.citations import render_citation_table
 from kapa_mcp.config import Settings
 from kapa_mcp.readers import Catalog, RequestBudgetExceeded
 from kapa_mcp.workflow import WorkflowManager
@@ -64,7 +65,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(bundle["coverage"]["legal_verified"])
         self.assertTrue(bundle["missing_items"])
         restored = WorkflowManager(self.settings, Catalog(self.settings))
-        self.assertEqual(restored.get_bundle(bundle["bundle_id"]), bundle)
+        loaded = restored.get_bundle(bundle["bundle_id"])
+        self.assertEqual(loaded, bundle)
+        table = render_citation_table(loaded)
+        for text in (self.document, self.question, "참조: confirmed", "법적 검증 안 됨", "당시 조문 원문 미확보"):
+            self.assertIn(text, table)
         self.assertTrue(restored.validate_bundle(bundle["bundle_id"])["valid"])
         stored = (self.settings.jobs_dir / "evidence" / bundle["bundle_id"] / "bundle.json").read_text(encoding="utf-8")
         self.assertNotIn("question fixture", stored)

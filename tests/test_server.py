@@ -75,6 +75,32 @@ class ConfigurationTests(unittest.TestCase):
 
 
 class ProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_read_only_citation_table_checks_bundle_before_rendering(self):
+        from unittest.mock import Mock
+        from test_citations import bundle
+
+        identifier = "bundle-" + "a" * 64
+        workflow = Mock()
+        workflow.get_bundle.return_value = bundle({"id": "faq/molit/lawgo/1"})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            server = create_server(Settings(root, root / "jobs"), workflow=workflow,
+                                   catalog=RecordingService(), renderer=RecordingService())
+            async with Client(server, mode="legacy") as client:
+                for fmt in ("markdown", "csv"):
+                    result = await client.call_tool("kapa_render_citation_table", {"bundle_id": identifier, "format": fmt})
+                    self.assertFalse(result.is_error)
+                    payload = json.loads(result.content[0].text)
+                    self.assertIs(payload["legal_verified"], False)
+                    self.assertIn("공식 유권해석 아님", payload["table"])
+                workflow.get_bundle.reset_mock()
+                for args in ({"bundle_id": "../other"}, {"bundle_id": identifier, "format": "html"}):
+                    self.assertTrue((await client.call_tool("kapa_render_citation_table", args)).is_error)
+                workflow.get_bundle.assert_not_called()
+                workflow.get_bundle.side_effect = ValueError("오래된 묶음")
+                self.assertTrue((await client.call_tool("kapa_render_citation_table", {"bundle_id": identifier})).is_error)
+                workflow.get_bundle.assert_called_once_with(identifier)
+
     async def test_evidence_and_selected_plan_dispatch_and_fail_closed(self):
         class Workflow(RecordingService):
             valid = True
@@ -138,7 +164,8 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(client.server_info.name, "kapa-mcp")
                 listed = await client.list_tools()
                 tools = {tool.name: tool for tool in listed.tools}
-                self.assertEqual(len(tools), 17)
+                self.assertEqual(len(tools), 18)
+                self.assertIn("kapa_render_citation_table", tools)
                 for name, tool in tools.items():
                     self.assertTrue(name.startswith("kapa_"))
                     annotations = tool.annotations.model_dump(by_alias=True)

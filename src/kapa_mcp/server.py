@@ -2,12 +2,14 @@
 """Thin MCP tools over the catalog, evidence and isolated renderer contracts."""
 
 import json
+import re
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from . import __version__
+from .citations import TableFormat, render_citation_table
 from .config import Settings
 
 
@@ -153,6 +155,14 @@ def create_server(
     def kapa_get_evidence_bundle(bundle_id: str) -> dict:
         """Read a persisted bundle, rejecting changed inputs; retain coverage and legal warnings."""
         return get_workflow().get_bundle(bundle_id)
+
+    @server.tool(annotations=read)
+    def kapa_render_citation_table(bundle_id: str, format: TableFormat = "markdown") -> dict:
+        """기존 근거 묶음을 검토자용 인용표로 읽습니다. 과거 조문이나 법적 판단을 확정하지 않습니다."""
+        if not re.fullmatch(r"bundle-[a-f0-9]{64}", bundle_id):
+            raise ValueError("근거 묶음 ID가 올바르지 않습니다.")
+        table = render_citation_table(get_workflow().get_bundle(bundle_id), format)
+        return {"bundle_id": bundle_id, "format": format, "legal_verified": False, "table": table}
 
     @server.tool(annotations=read)
     def kapa_validate_evidence_bundle(bundle_id: str) -> dict:
