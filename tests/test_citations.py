@@ -2,11 +2,13 @@
 """Reviewer tables from synthetic, metadata-only evidence."""
 import copy
 import csv
+from html import unescape
 import io
 
 import pytest
 
 from kapa_mcp.citations import HEADERS, render_citation_table
+from kapa_mcp.readers import MAX_RESPONSE_BYTES
 
 
 def bundle(*items, gaps=()):
@@ -49,6 +51,30 @@ def test_selected_rows_and_limits_in_both_formats():
     assert all(row[0] == "2011-11-01" and row[4] == "미확인" for row in (original, historical, question, unresolved))
     assert "당시 조문 원문 미확보" in original[-1] and "당시 조문 원문 미확보" in historical[-1]
     assert data == before
+
+
+def test_large_escaped_titles_keep_every_row_warning_and_gap():
+    items, gaps = [], []
+    for index in range(7):
+        path = f"laws/sample-{index}/source.md"
+        identifier = f"kapa_skills:{path}"
+        items.append({"id": identifier, "repo": "kapa_skills", "path": path,
+                      "metadata": {"title": "&" * 31_000}, "warnings": ["경고" * 180 + str(index)]})
+        gaps.append({"id": identifier, "reason": "공백" * 180 + str(index)})
+    data = bundle(*items, gaps=gaps)
+    md = render_citation_table(data, "markdown")
+    csv_text = render_citation_table(data, "csv")
+    assert max(len(table.encode("utf-8")) for table in (md, csv_text)) < MAX_RESPONSE_BYTES
+    rows = list(csv.reader(io.StringIO(csv_text)))
+    md_lines = md.splitlines()
+    assert len(rows) == 9 and len(md_lines) == 10  # Header, summary, seven documents (+ Markdown separator).
+    assert [unescape(line[2:-2]).split(" | ") for line in md_lines[2:]] == rows[1:]
+    assert all(text in rows[1][-2] + rows[1][-1] for text in ("legal_verified=false", "의존 경고", "저장소 경고"))
+    for row, item, gap in zip(rows[2:], items, gaps, strict=True):
+        title, suffix = row[1].rsplit(" (", 1)
+        assert suffix == item["id"] + ")"
+        assert len(title) == 300 and title.endswith("… (표시 생략, 원문 확인)")
+        assert all(text in row[-1] for text in (*item["warnings"], gap["reason"], "당시 조문 원문 미확보"))
 
 
 def test_empty_bundle_and_absent_date_keep_review_limits():

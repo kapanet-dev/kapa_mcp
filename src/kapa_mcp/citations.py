@@ -13,6 +13,8 @@ TableFormat = Literal["markdown", "csv"]
 HEADERS = ("사건 기준일", "원문명·조항 (자료 ID)", "자료 구분", "판본·시행일",
            "부칙·경과조치 확인", "검토 상태", "확인하지 못한 점")
 NO_ARTICLE = "당시 조문 원문 미확보"
+MAX_LABEL_CHARS = 300
+OMISSION_MARKER = "… (표시 생략, 원문 확인)"
 KINDS = {"source": "원문", "summary": "요약", "analysis": "분석", "machine": "기계생성"}
 GAPS = {
     "historical_article_text_and_applicability_unavailable": NO_ARTICLE + " · 적용 여부 미확인",
@@ -44,12 +46,8 @@ def _text(value):
     return value
 
 
-def _label(value, kind="text"):
-    """Display optional JSON metadata, never treating a container as citation text.
-
-    An absent title returns an empty candidate so its caller can use the exact ID.
-    Required identities, dates and verification flags are validated separately.
-    """
+def _display_text(value, kind="text"):
+    """Normalize optional JSON metadata without presenting containers as text."""
     if type(value) is str:
         text = value.strip()
         if any(c.isprintable() and not c.isspace() for c in text):
@@ -64,6 +62,14 @@ def _label(value, kind="text"):
     return "판본 표기 불명" if kind == "version" else "표기 없음"
 
 
+def _label(value, kind="text"):
+    """Bound optional labels before format-specific escaping, never whole cells or rows."""
+    text = _display_text(value, kind)
+    if len(text) > MAX_LABEL_CHARS:
+        return text[:MAX_LABEL_CHARS - len(OMISSION_MARKER)] + OMISSION_MARKER
+    return text
+
+
 def _date(value, compact=False):
     value = _text(value)
     pattern = r"[0-9]{8}" if compact else r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
@@ -76,7 +82,8 @@ def _date(value, compact=False):
 
 
 def _warnings(obj):
-    return ["경고: " + _label(w) for w in _list(_object(obj).get("warnings", []))]
+    # Warnings are review evidence, not optional labels. Keep their full text.
+    return ["경고: " + _display_text(w) for w in _list(_object(obj).get("warnings", []))]
 
 
 def _join(values):
@@ -191,7 +198,7 @@ def _rows(bundle):
         summary.append("선택한 자료 없음")
     by_id = {identifier: [] for identifier in ids}
     for gap in _list(snap["missing_items"]):
-        reason = _label(_object(gap).get("reason"))
+        reason = _display_text(_object(gap).get("reason"))
         reason = GAPS.get(reason, reason)
         identifier = gap.get("id")
         if identifier is None:
