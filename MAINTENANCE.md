@@ -210,6 +210,8 @@ caller는 중앙 재사용 워크플로를 검토된 full commit SHA로 고정�
 ## 개발자 변경
 
 feature 브랜치에서 범위를 좁혀 변경하고 `main`에 직접 커밋하지 않는다.
+PR에서는 `CHANGELOG.md`를 직접 고치지 말고 [`changes/<slug>.md` 조각](changes/README.md)을 추가한다.
+릴리스 때 `python tools/changelog_fragments.py --collect`로 조각을 모은 뒤 기존 릴리스 절차를 따른다.
 작은 synthetic fixture의 의미 있는 테스트와 [README 검증 절차](README.md#검증)를 수행한다.
 PR 최종 HEAD에 대해 전체 Ubuntu/Windows CI와 리뷰를 확인하고 변경 후 다시 확인한다.
 의존성 변경은 명시적 작업에서만 `uv lock`을 실행해 `pyproject.toml`·`uv.lock` diff를 리뷰한다.
