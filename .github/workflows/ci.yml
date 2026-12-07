@@ -3,25 +3,72 @@ name: Synthetic tests
 
 on:
   push:
+    # Open feature branches are checked by the PR workflow. Keep tag runs.
+    branches: [main]
+    tags: ['**']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  # Only PRs share a group; GitHub can also replace pending runs in a group.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}-{2}', github.ref, github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  docs:
-    name: Documentation build
+  changes:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_build: ${{ steps.select.outcome == 'success' && steps.select.outputs.docs_build || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with:
+          fetch-depth: 2
+          sparse-checkout: /tools/ci_select.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Select checks for the PR merge tree
+        id: select
+        if: steps.checkout.outcome == 'success'
+        continue-on-error: true
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python -I -B tools/ci_select.py
+
+  docs:
+    needs: changes
+    if: ${{ !cancelled() }}
+    name: Documentation build
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      SKIP_DOCS: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.docs_build == 'skip' }}
+    steps:
+      - name: Report unchanged documentation inputs
+        if: env.SKIP_DOCS == 'true'
+        run: echo 'Documentation inputs unchanged; strict build not needed for this PR.'
+      - if: env.SKIP_DOCS != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - if: env.SKIP_DOCS != 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements-docs.txt
-      - run: mkdocs build --strict
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+      - if: env.SKIP_DOCS != 'true'
+        run: python -m pip install -r requirements-docs.txt
+      - if: env.SKIP_DOCS != 'true'
+        run: mkdocs build --strict
   test:
     name: Python 3.12 / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -46,7 +93,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.11.14'
-          enable-cache: false
+          enable-cache: true
+          cache-dependency-glob: uv.lock
       - name: Install locked package and test dependencies
         run: uv sync --locked --extra test --python 3.12
       - name: Run synthetic fixture tests
