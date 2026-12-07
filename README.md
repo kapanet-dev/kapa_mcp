@@ -1,6 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Local KAPA MCP adapter
 
+감정평가사 기출문제와 감정평가 실무 자료를 AI 클라이언트에서 읽는 로컬 MCP 어댑터입니다.
+**[클라이언트별 설치](https://kapanet-dev.github.io/kapa_mcp/install/) → [도구 18개·실제 문항 확인](https://kapanet-dev.github.io/kapa_mcp/maintenance/#verify-installation) → [제거](https://kapanet-dev.github.io/kapa_mcp/maintenance/#uninstall)**
+
 [![visitors](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet-dev/kapa_mcp/traffic/.traffic/badge-views.json)](https://github.com/kapanet-dev/kapa_mcp)
 [![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet-dev/kapa_mcp/traffic/.traffic/badge-clones.json)](https://github.com/kapanet-dev/kapa_mcp)
 
@@ -30,12 +33,12 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 외부 사용자: [설치 사이트](https://kapanet-dev.github.io/kapa_mcp/) ·
 [저장소 내 설치 안내](docs/install.md). Claude Code, Claude Desktop, Codex의
 stdio 등록·환경변수·검증·업데이트·제거 절차를 제공한다. 사이트는 main 반영 후
-Pages 배포가 완료되어야 열린다. 아래 `<ref>`는 이 installer가 포함된 검토된
-태그 또는 전체 commit SHA로 교체한다(재현성을 위해 `main` 대신 SHA 권장).
+Pages 배포가 완료되면 새 안내를 볼 수 있다. 아래 기본 명령은 사전 릴리스
+`v0.2.0-rc.2`의 전체 커밋 SHA를 사용한다. 재현 가능한 설치에서는 `main`을 사용하지 않는다.
 
 ```text
-uvx --from git+https://github.com/kapanet-dev/kapa_mcp@<ref> kapa-mcp-setup --workspace <ABSOLUTE_NEW_WORKSPACE>
-uvx --from git+https://github.com/kapanet-dev/kapa_mcp@<ref> kapa-mcp
+uvx --from git+https://github.com/kapanet-dev/kapa_mcp@1c3ad0ec5d8152b7955eef519de353682becf361 kapa-mcp-setup --workspace <ABSOLUTE_NEW_WORKSPACE>
+uvx --from git+https://github.com/kapanet-dev/kapa_mcp@1c3ad0ec5d8152b7955eef519de353682becf361 kapa-mcp
 ```
 
 첫 명령은 별도 설치 전용 workspace에 네 공개 upstream의 bundled pin을 clone하고
@@ -108,12 +111,15 @@ stdout은 MCP 메시지 전용이다. 설치 후 다른 cwd에서도 `-m kapa_mc
 
 ### MCPB 설치 (Windows 파일럿)
 
-[v0.2.0-rc.1 프리릴리스](https://github.com/kapanet-dev/kapa_mcp/releases/tag/v0.2.0-rc.1)에서
-Claude Desktop용 MCPB를 받을 수 있다. Registry 등록은 아직 없다. Windows에서 해시 확인과
-설치가 성공했으며 업그레이드·제거와 macOS/Linux는 미검증이다. 번들은 서명되지 않았고
-원본 저장소나 자격증명을 포함하지 않는다. 작업공간 준비와 해시 확인은
-[MCPB 설치 안내](docs/install.md#mcpb-pilot-windows)를 참고한다. Codex는 MCPB 대신
-같은 태그로 stdio 서버를 등록한다. PyPI 업로드 금지와 공개 endpoint·터널 금지는 그대로다.
+Windows의 Claude Desktop은 **[v0.2.0-rc.2 설치](https://kapanet-dev.github.io/kapa_mcp/install/#mcpb-pilot-windows)**를
+따른다. 해당 안내에 번들 다운로드·전체 커밋·SHA-256·작업공간 준비 명령을 함께 제공한다.
+같은 이름의 번들을 쓰는 rc.1은 [보관 안내](https://kapanet-dev.github.io/kapa_mcp/install/#mcpb-archive-rc1)에서만
+재현한다. Codex와 Claude Code는 MCPB 대신 [같은 커밋으로 로컬 stdio 서버를 등록](https://kapanet-dev.github.io/kapa_mcp/install/)한다.
+
+번들은 로컬 stdio 전용이며, 서명되지 않았고 원본 저장소나 자격증명을 포함하지 않는다.
+첫 실행에는 Python 및 의존성을 받기 위한 네트워크 연결이 필요할 수 있다. rc.2의
+오프라인 시작과 실제 문항 조회는 확인됐지만 실제 호스트 앱에서 설치·업데이트·제거는
+미시험이다. Registry 등록은 아직 없다.
 
 ## MCP 인터페이스
 
