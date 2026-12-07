@@ -31,101 +31,24 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 
 ## 설치와 실행
 
-외부 사용자: [설치 사이트](https://kapanet-dev.github.io/kapa_mcp/) ·
-[저장소 내 설치 안내](docs/install.md). Claude Code, Claude Desktop, Codex의
-stdio 등록·환경변수·검증·업데이트·제거 절차를 제공한다. 사이트는 main 반영 후
-Pages 배포가 완료되면 새 안내를 볼 수 있다. 아래 기본 명령은 사전 릴리스
-`v0.2.0-rc.2`의 전체 커밋 SHA를 사용한다. 재현 가능한 설치에서는 `main`을 사용하지 않는다.
+**[Windows PowerShell](docs/install.md#windows-powershell)** 또는 **[macOS / Linux bash·zsh](docs/install.md#macos-linux)** 블록부터 시작하세요. 같은 터미널에 순서대로 붙여 넣으면 준비물을 확인하고, 홈 아래에 공개 원본 네 곳과 별도의 조판 출력 폴더를 준비합니다. 경로를 손으로 바꾸거나 토큰을 만들지 않아도 됩니다.
 
-```text
-uvx --from git+https://github.com/kapanet-dev/kapa_mcp@1c3ad0ec5d8152b7955eef519de353682becf361 kapa-mcp-setup --workspace <ABSOLUTE_NEW_WORKSPACE>
-uvx --from git+https://github.com/kapanet-dev/kapa_mcp@1c3ad0ec5d8152b7955eef519de353682becf361 kapa-mcp
-```
+| 사용할 클라이언트 | 원본 복제 후 선택할 단계 |
+|---|---|
+| Claude Desktop (Windows) | [MCPB 다운로드·SHA-256 확인·설치](docs/install.md#mcpb-pilot-windows) 또는 [수동 stdio](docs/install.md#claude-desktop-local-stdio) |
+| Claude Desktop (macOS) | [수동 stdio](docs/install.md#claude-desktop-local-stdio) |
+| Claude Code | [프로젝트에 CLI로 등록](docs/install.md#use-with-claude-code) |
+| Codex | [CLI로 등록](docs/install.md#use-with-codex) |
 
-첫 명령은 별도 설치 전용 workspace에 네 공개 upstream의 bundled pin을 clone하고
-HEAD를 확인한다. 출력된 `KAPA_WORKSPACE`, `KAPA_JOBS_DIR`를 설정한 뒤 두 번째
-명령을 클라이언트가 실행한다(`KAPA_TRANSPORT=stdio`). 명시적 `--update`는 깨끗한
-설치 관리 snapshot만 새 bundled pin으로 옮긴다. 서버 자체는 계속 읽기 전용이며
-client 설정을 자동 변경하지 않는다. Git 설치는 `uv.lock`의 전이 의존성 고정을
-적용하지 않으므로 완전한 lock 설치에는 아래 checkout 기반 절차를 사용한다.
-현재 skills pin과 knowledge `deps.lock`은 일치하므로 이 pin의 깨끗한 설치에서는
-`version_unresolved` 경고가 없어야 한다. 경고가 나타나면 실제 revision 또는 출처의
-불일치로 취급하고 [검증 안내](docs/maintenance.md)에 따라 조사한다.
-`kapa_runtime`의 시장자료 MCP `kapa-data`는 외부 사용자에게 아직 제공되지 않는다
-(coming later). 법적 정확성·공식 정답을 보증하지 않는다.
-
-`pacappkor`에서 `kapanet`으로 이전하기 전에 설치했다면, 이전을 지원하는 검토된 ref로
-같은 작업공간에 `--update`를 실행한다. 깨끗한 설치 관리 detached snapshot의 HEAD가
-새 핀과 같고 마커에 같은 저장소의 정확한 기존 HTTPS 주소가 있으면, origin과 마커를
-자동 이전한다. origin만 이미 현재 `kapanet-dev` 주소로 바꾼 경우에도 적용된다. 조건을 충족하지
-않아 실패하면 기존 작업공간은 보존하고 새 작업공간에 설치한다. `kapanet` 조직 주소가 마커에 남은 설치도 새 작업공간을 사용한다.
-
-Python 3.12 이상, 공식 Python SDK **`mcp==2.3.0`** 하나만 지원한다.
-설치된 SDK의 `mcp.server.mcpserver.MCPServer`, `ToolAnnotations`, `Client`
-API를 확인했다. 1.x FastMCP와 혼용하지 않는다.
-
-uv 0.11.14를 사용한다. 패키지 루트에서 lockfile에 맞춰 가상환경을 만들고 설치한다:
-
-```powershell
-uv sync --locked --python 3.12
-```
-
-Linux/macOS에서는 가상환경 Python 경로를 `.venv/bin/python`으로 바꾼다.
-실제 조판에는 Python 외에 XeLaTeX, 원본 문서가 요구하는 TeX 패키지와 폰트가 필요하다.
-원본 저장소는 승인된 로컬 checkout을 별도로 준비한다.
-
-직접 의존성 `mcp==2.3.0`과 전이 의존성은 저장소의 `uv.lock`에 고정돼 있다.
-`--locked`는 프로젝트 정의와 lockfile이 맞지 않으면 실패하며 lockfile을 갱신하지 않는다.
-`uv lock --check`로 일치 여부를 검증할 수 있다. 의존성을 변경할 때만
-`uv lock`으로 갱신하고 diff를 검토한다. CI에서도 동일한 lockfile을 사용한다.
-
-실행 전 다음 두 환경변수를 명시적으로 지정한다. 아래 값은 모두 교체할 placeholder다.
-
-```powershell
-$env:KAPA_WORKSPACE = '<ABSOLUTE_WORKSPACE_DIRECTORY>'
-$env:KAPA_JOBS_DIR = '<ABSOLUTE_ISOLATED_JOBS_DIRECTORY>'
-& '<ABSOLUTE_VENV_PYTHON>' -I -B -m kapa_mcp
-```
-
-`KAPA_WORKSPACE`는 `kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`의
-부모 디렉터리다. `KAPA_JOBS_DIR`는 adapter를 포함한 소스 저장소 밖의 작업 디렉터리이며 원본을
-포함하는 상위 디렉터리도 허용하지 않는다. 설정 단계에서는 디렉터리를 만들지 않는다.
-권장 배치는 다음과 같다. `KAPA_WORKSPACE`를 아래 `workspace`의 절대경로로,
-`KAPA_JOBS_DIR`를 `workspace/_kapa_jobs`의 절대경로로 지정한다.
-
-```text
-workspace/
-  kapa_mcp/
-  kapa_edu_1/
-  kapa_edu_2/
-  kapa_skills/
-  kapa_knowledge/
-  _kapa_jobs/
-```
-
-`kapa_mcp/.jobs`도 소스 저장소 내부이므로 차단된다. `.gitignore`에 `.jobs/`가
-있더라도 실행 시 허용되는 출력 위치라는 뜻은 아니다. 환경변수 값은 절대경로로
-설정하고 실제 경로는 로컬 설정에만 보관한다.
-
-누락·잘못된 설정은 stderr에 변수명과 오류를 쓰고 종료 코드 2를 반환한다.
-stdout은 MCP 메시지 전용이다. 설치 후 다른 cwd에서도 `-m kapa_mcp`로 실행 가능하다.
+[도구 18개와 실제 문항 1개 확인](docs/maintenance.md#verify-installation) · [업데이트](docs/maintenance.md#update) · [등록 제거](docs/maintenance.md#uninstall)
 
 ### PyPI 설치: `uvx kapa-mcp` (PyPI 게시 후 사용 가능)
 
-PyPI에 게시되면 [Claude Code와 Codex 등록 예시](docs/install.md#pypi-install)를
-사용할 수 있다. 그전에는 위의 검토된 Git 설치 또는 아래 Windows 번들을 사용한다.
+PyPI 게시 전에는 [고정된 Git 설치](docs/install.md#choose-a-reviewed-revision)를 사용하세요. 게시 후에는 [PyPI 경로 선택 블록](docs/install.md#pypi-install)을 먼저 실행한 뒤 원본을 복제하고 클라이언트를 등록하세요.
 
 ### MCPB 설치 (Windows 파일럿)
 
-Windows의 Claude Desktop은 **[v0.2.0-rc.2 설치](https://kapanet-dev.github.io/kapa_mcp/install/#mcpb-pilot-windows)**를
-따른다. 해당 안내에 번들 다운로드·전체 커밋·SHA-256·작업공간 준비 명령을 함께 제공한다.
-같은 이름의 번들을 쓰는 rc.1은 [보관 안내](https://kapanet-dev.github.io/kapa_mcp/install/#mcpb-archive-rc1)에서만
-재현한다. Codex와 Claude Code는 MCPB 대신 [같은 커밋으로 로컬 stdio 서버를 등록](https://kapanet-dev.github.io/kapa_mcp/install/)한다.
-
-번들은 로컬 stdio 전용이며, 서명되지 않았고 원본 저장소나 자격증명을 포함하지 않는다.
-첫 실행에는 Python 및 의존성을 받기 위한 네트워크 연결이 필요할 수 있다. rc.2의
-오프라인 시작과 실제 문항 조회는 확인됐지만 실제 호스트 앱에서 설치·업데이트·제거는
-미시험이다. Registry 등록은 아직 없다.
+[기본 rc.2](docs/install.md#mcpb-pilot-windows)와 [보관용 rc.1](docs/install.md#mcpb-archive-rc1)의 해시는 다릅니다. 번들은 서명되지 않았으며 Windows 외 플랫폼에는 설치하지 않습니다. 실제 Desktop 확장 설치·업데이트·제거는 미시험입니다. 소스가 공개되어도 PyPI나 MCP Registry에 자동 등록되지는 않습니다.
 
 ## MCP 인터페이스
 
@@ -246,8 +169,7 @@ SHA-256은 다시 확인하고, 계획 시작 시 원문 해시와 요구된 근
 
 ## 기존 stdio 등록
 
-[등록 예시](examples/client-registration.md)의 placeholder를 로컬 실행 환경에 맞게
-교체한 뒤 원하는 클라이언트에 등록한다. 실제 경로는 로컬 설정에만 저장한다.
+[복사·붙여넣기용 등록 안내](docs/install.md#use-with-claude-code)에서 사용할 클라이언트를 선택하세요. 실제 경로는 로컬 설정에만 저장됩니다.
 로컬 stdio로 읽은 자료도 클라이언트가 선택한 모델 서비스에 전달될 수 있으므로
 자료 공유 범위는 해당 조직 정책을 따른다.
 

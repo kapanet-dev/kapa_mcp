@@ -3,15 +3,10 @@
 
 감정평가사 기출문제와 저장된 감정평가 실무 자료를 내 AI 클라이언트에서 검색하고 원문을 읽는 로컬 도구입니다. 시험 준비나 실무 자료 조사에 쓸 수 있습니다.
 
-**1. 내 클라이언트에 설치** — 기본 안내는 사전 릴리스 [`v0.2.0-rc.2`](install.md#choose-a-reviewed-revision) 기준입니다.
-
-- **Claude Desktop:** [Windows MCPB 설치](install.md#mcpb-pilot-windows) · [수동 설정](install.md#claude-desktop-local-stdio)
-- **Claude Code:** [Windows PowerShell](install.md#windows-powershell) · [macOS / Linux](install.md#macos-linux)
-- **Codex:** [CLI 등록 및 TOML 설정](install.md#use-with-codex)
-
-**2. 성공 확인** — [도구 18개가 연결되는지 확인하고 실제 기출문항 1개를 읽어보세요](maintenance.md#verify-installation).
-
-**3. 제거** — 더 이상 필요 없다면 [클라이언트에서 등록을 제거하세요](maintenance.md#uninstall). 작업 파일은 자동으로 삭제되지 않습니다.
+1. **준비:** [Windows PowerShell](install.md#windows-powershell) 또는 [macOS / Linux bash·zsh](install.md#macos-linux) 블록을 붙여 넣으세요. uv, Git, Python을 확인하고 홈 아래 경로를 지정합니다.
+2. **원본 복제:** [공개 저장소 네 곳 복제](install.md#clone-upstreams) 블록을 같은 터미널에서 실행하세요. 기본은 검토된 사전 릴리스 `v0.2.0-rc.2`입니다. [PyPI 경로](install.md#pypi-install)는 게시 후에만 사용하세요.
+3. **연결:** [Claude Desktop Windows MCPB](install.md#mcpb-pilot-windows), [Desktop 수동 stdio](install.md#claude-desktop-local-stdio), [Claude Code](install.md#use-with-claude-code), [Codex](install.md#use-with-codex) 중 사용할 경로를 선택하세요.
+4. **확인:** [도구 18개와 실제 기출문항 1개](maintenance.md#verify-installation)를 확인하세요. 사용을 마치면 [등록만 제거](maintenance.md#uninstall)할 수 있습니다.
 
 ## 사용 범위와 주의 사항 { #safety-boundaries }
 
@@ -26,9 +21,9 @@
 
 ## 준비물 { #prerequisites }
 
-[uv](https://docs.astral.sh/uv/getting-started/installation/), [Git](https://git-scm.com/downloads), 사용할 MCP 클라이언트가 필요합니다. `uv --version`, `git --version`으로 확인하세요. Python 3.12 이상이 필요하며 uv로 설치할 수 있습니다. GitHub와 Python 패키지 인덱스에 접속할 수 있어야 하지만 공개 저장소 설치에는 API 키나 Git 토큰이 필요하지 않습니다.
+uv, Git, Python 3.12와 사용할 MCP 클라이언트가 필요합니다. [운영체제별 준비 블록](install.md#choose-a-reviewed-revision)이 필요한 도구를 설치하거나 확인합니다. GitHub 및 Python 패키지 인덱스에 접속할 수 있어야 하지만 API 키나 Git 토큰은 필요하지 않습니다.
 
-`KAPA_WORKSPACE` 아래에는 `kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`가 나란히 있어야 합니다. 출력에는 별도 하위 디렉터리 `_kapa_jobs`를 사용합니다. 원본 저장소나 작업공간 루트 자체를 출력 경로로 지정하지 마세요. 절대 경로를 쓰고 심볼릭 링크·재분석 지점이 포함된 경로는 피하세요.
+복제한 원본 네 곳은 `KAPA_WORKSPACE`(홈 아래 `kapa-workspace`), 조판 결과는 `KAPA_JOBS_DIR`(홈 아래 `kapa-jobs`)에 둡니다. 원본 디렉터리는 출력에 사용하지 않습니다. 심볼릭 링크나 Windows 정션을 포함하지 않는 로컬 홈을 사용하세요.
 
 PDF 조판에만 XeLaTeX, 원본이 요구하는 TeX 패키지와 한글 글꼴이 필요합니다. 검색과 조회에는 TeX가 필요하지 않습니다.
 
