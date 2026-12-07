@@ -5,28 +5,86 @@
 
 ## 설치 성공 확인 { #verify-installation }
 
-1. **등록 확인:** Claude Code의 `claude mcp list`, Codex의 `codex mcp list`에서 `kapa`를 찾으세요. Claude Code의 등록은 설치한 프로젝트 안에서 확인하세요. Desktop은 완전히 종료 후 다시 열고 확장 또는 로컬 서버 목록에서 확인하세요.
-2. **연결 확인:** Claude Code와 Codex 세션에서는 `/mcp`, Desktop에서는 서버 상태나 도구 목록을 확인하세요. 초기화에 성공하고 `kapa_list_repositories`, `kapa_route_task`, `kapa_read_question`을 포함한 KAPA 도구 **18개**가 발견되어야 합니다. 터미널의 등록 목록만으로는 MCP 연결 성공을 알 수 없습니다.
-3. **원본 확인:** `kapa_list_repositories()`를 호출하여 저장소 네 곳의 리비전을 설치 버전의 `upstream_pins.json`([rc.2](https://github.com/kapanet-dev/kapa_mcp/blob/1c3ad0ec5d8152b7955eef519de353682becf361/src/kapa_mcp/upstream_pins.json) · [rc.1 보관](https://github.com/kapanet-dev/kapa_mcp/blob/b482319bb02fd1d92879e1f8f83963ec160cba02/src/kapa_mcp/upstream_pins.json))과 비교하고 `dirty` 및 모든 경고를 확인하세요. `kapa_route_task`에 읽기 전용 조사 업무를 주고 반환된 시작 문서도 읽어보세요.
-4. **실제 기출 조회:** 새 세션에서 아래 요청을 보내세요. 조판이나 파일 생성은 필요하지 않습니다.
+[설치할 때 사용한 터미널](install.md#choose-a-reviewed-revision)에서 아래 블록을 실행하세요. SDK가 선택한 `uvx` 서버를 로컬 stdio로 직접 시작해 도구 목록과 민법 기출 1문항을 읽습니다. 클라이언트 설정을 읽거나 수정하지 않고, 모델 호출이나 조판도 하지 않습니다. MCPB 사용자는 같은 버전의 Git 서버를 별도로 확인하는 것이므로 Desktop 확장 연결은 이어지는 앱 확인에서 확인하세요.
 
-   ```text
-   KAPA의 kapa_read_question 도구에 question_id="edu/1/civil_law/36/01"을 전달해
-   36회 감정평가사 1차 민법 1번 원문을 읽어줘. 도구 결과의 경로, 리비전, 경고도 알려줘.
-   ```
+**PowerShell**
 
-   예상 결과의 일부입니다(생략된 필드가 있습니다). `content`에 실제 문항 원문이 들어오는지, `head_verified`와 `dirty`, `warnings`도 함께 확인하세요.
+```powershell
+@'
+import asyncio, json, os, sys
+from mcp import Client, StdioServerParameters
 
-   ```json
-   {
-     "id": "edu/1/civil_law/36/01",
-     "repo": "kapa_edu_1",
-     "path": "civil_law/36/01.tex",
-     "revision": "48dccdd83fe017927c58c3f57e0dde0e23225ae8"
-   }
-   ```
+async def main():
+    env = {key: os.environ[key] for key in ('KAPA_WORKSPACE', 'KAPA_JOBS_DIR', 'KAPA_TRANSPORT')}
+    params = StdioServerParameters(command=sys.argv[1], args=sys.argv[2:], env=env)
+    async with Client(params, mode='legacy', read_timeout_seconds=120) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        print(f'Tools: {len(names)}')
+        if len(names) != 18 or 'kapa_read_question' not in names:
+            raise SystemExit('Unexpected tool list')
+        qid = 'edu/1/civil_law/36/01'
+        result = await client.call_tool('kapa_read_question', {'question_id': qid})
+        if result.is_error:
+            raise SystemExit(result.content[0].text)
+        q = json.loads(result.content[0].text)
+        if q['id'] != qid or not q['content'].strip():
+            raise SystemExit('Question content not found')
+        print(f"Question: {q['id']} | {q['repo']}:{q['path']}")
+        print(json.dumps({k: q.get(k) for k in ('revision', 'head_verified', 'dirty', 'warnings')}, ensure_ascii=True))
 
-SDK나 오프라인 프로토콜 검증은 실제 호스트 앱의 설치·업데이트·제거 시험이 아닙니다. 조회 성공도 법적 정확성이나 공식 정답을 보증하지 않습니다.
+asyncio.run(main())
+'@ | uv run --no-project --python 3.12 --with 'mcp==2.3.0' python -I - $uvx @serverArgs
+if ($LASTEXITCODE -ne 0) { throw 'MCP verification failed' }
+```
+
+**bash·zsh**
+
+```bash
+uv run --no-project --python 3.12 --with 'mcp==2.3.0' python -I - "$uvx_path" "${server_args[@]}" <<'PY'
+import asyncio, json, os, sys
+from mcp import Client, StdioServerParameters
+
+async def main():
+    env = {key: os.environ[key] for key in ('KAPA_WORKSPACE', 'KAPA_JOBS_DIR', 'KAPA_TRANSPORT')}
+    params = StdioServerParameters(command=sys.argv[1], args=sys.argv[2:], env=env)
+    async with Client(params, mode='legacy', read_timeout_seconds=120) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        print(f'Tools: {len(names)}')
+        if len(names) != 18 or 'kapa_read_question' not in names:
+            raise SystemExit('Unexpected tool list')
+        qid = 'edu/1/civil_law/36/01'
+        result = await client.call_tool('kapa_read_question', {'question_id': qid})
+        if result.is_error:
+            raise SystemExit(result.content[0].text)
+        q = json.loads(result.content[0].text)
+        if q['id'] != qid or not q['content'].strip():
+            raise SystemExit('Question content not found')
+        print(f"Question: {q['id']} | {q['repo']}:{q['path']}")
+        print(json.dumps({k: q.get(k) for k in ('revision', 'head_verified', 'dirty', 'warnings')}, ensure_ascii=True))
+
+asyncio.run(main())
+PY
+```
+
+`Tools: 18`, `Question: edu/1/civil_law/36/01 | kapa_edu_1:civil_law/36/01.tex`가 나와야 합니다. 기본 rc.2의 `revision`은 `48dccdd83fe017927c58c3f57e0dde0e23225ae8`입니다. `head_verified`, `dirty`, `warnings`도 확인하고 경고를 숨기지 마세요. 조회 성공이 법적 정확성이나 공식 정답을 보증하지는 않습니다.
+
+### 실제 앱에서 확인
+
+사용하는 CLI의 등록만 확인하세요. 두 명령 모두 PowerShell과 bash·zsh에서 동일합니다. Claude Code는 등록했던 프로젝트에서 확인하세요.
+
+```bash
+claude mcp list
+```
+
+```bash
+codex mcp list
+```
+
+등록 목록에 `kapa`가 있어야 합니다. 앱을 새로 열고 Claude Code/Codex는 `/mcp`, Desktop은 **설정 → 확장 프로그램**(MCPB) 또는 **설정 → 개발자**(수동)에서 상태를 확인하세요. 연결이 확인되면 대화창에 아래 문장을 붙여 넣고 Enter를 누르세요. CLI 목록에 이름이 있는 것만으로는 실제 앱 연결이 확인되지 않습니다.
+
+```text
+KAPA의 kapa_read_question 도구에 question_id="edu/1/civil_law/36/01"을 전달해 36회 감정평가사 1차 민법 1번 원문을 읽어줘. 파일 경로, 리비전, 경고도 알려줘. 조판은 하지 마.
+```
 
 ### 의존성 스냅샷 일치 확인 { #consistent-dependency-snapshots }
 
@@ -34,30 +92,26 @@ SDK나 오프라인 프로토콜 검증은 실제 호스트 앱의 설치·업�
 
 **유지보수자가 핀을 변경할 때:** 작업트리가 아닌 새 지식 커밋의 `deps.lock`에서 `kapa_skills.commit`을 제안된 핀과 비교하고 다른 원본 의존성 매니페스트도 확인하세요. 그 커밋에서 `tests/fixtures/knowledge-deps.lock`을 갱신한 뒤 `uv run --locked --extra test pytest -q tests/test_dependency_pins.py`를 실행하세요. 오프라인 테스트는 테스트 자료와 패키지의 핀을 비교하므로 자료의 출처는 유지보수자가 확인해야 합니다. 새 임시 작업공간에서 설치 및 위 검증을 반복하세요. 설치 도구는 검증을 통과시키기 위해 원본을 수정하지 않습니다.
 
-커밋하지 않은 로컬 체크아웃으로 종단 간 검사를 할 때는 낡은 패키지 데이터가 든 캐시를 건너뛰세요: `uv --no-cache tool run --from . kapa-mcp-setup --workspace <NEW_TEMP_DIR>`. 실제 클라이언트에 테스트 작업공간을 등록하지 마세요.
-
 ## 업데이트 { #update }
 
-내가 실행한 서버와 작업공간에 쓰는 다른 프로세스를 먼저 중지하고 기존 조판 결과와 로컬 변경을 보존하세요. 검토된 새 커밋과 원본 핀을 확인한 다음 기존 전용 작업공간에 `--update`를 명시적으로 실행합니다. `--update`는 **새 버전에 고정된 핀**으로 옮기며 최신 브랜치를 따라가거나 `git pull`을 하지 않습니다.
+내가 실행한 서버와 작업공간에 쓰는 다른 프로세스를 중지하고 기존 조판 결과와 로컬 변경을 보존하세요. 새 버전이 나오면 그 릴리스가 제공하는 설치 안내를 따르세요. 아래 명령은 **현재 터미널에서 선택한 버전**에 맞게 설치 관리 원본만 동기화합니다. 기본 Git 경로라면 rc.2 핀을 유지하며 최신 브랜치를 따라가지 않습니다. 클라이언트 등록과 번들은 변경하지 않습니다.
 
-PowerShell(설치 때 사용한 `$workspace`를 설정하고 새 커밋을 입력):
+**PowerShell**
 
 ```powershell
-$ref = 'NEW_REVIEWED_TAG_OR_FULL_COMMIT'
-$package = "git+https://github.com/kapanet-dev/kapa_mcp@$ref"
-uvx --from $package kapa-mcp-setup --workspace $workspace --update
+if (-not $uvx -or -not $package -or -not $env:KAPA_WORKSPACE) { throw 'Run the installation prerequisites first' }
+& $uvx --python 3.12 --from $package kapa-mcp-setup --workspace $env:KAPA_WORKSPACE --update
 if ($LASTEXITCODE -ne 0) { throw 'Update failed; inspect before restarting' }
 ```
 
-macOS/Linux(설치 때 사용한 `workspace`를 설정하고 새 커밋을 입력):
+**bash·zsh**
 
-```sh
-ref='NEW_REVIEWED_TAG_OR_FULL_COMMIT'
-package="git+https://github.com/kapanet-dev/kapa_mcp@$ref"
-uvx --from "$package" kapa-mcp-setup --workspace "$workspace" --update || exit 1
+```bash
+test -n "$uvx_path" && test -n "$package" && test -n "$KAPA_WORKSPACE" &&
+  "$uvx_path" --python 3.12 --from "$package" kapa-mcp-setup --workspace "$KAPA_WORKSPACE" --update
 ```
 
-성공하면 `# Snapshots installed.`로 시작하는 문구가 표시됩니다. CLI 또는 수동 stdio 설치라면 클라이언트 실행 명령의 참조도 새 커밋으로 바꾼 뒤 재시작하고 [설치를 확인](#verify-installation)하세요. 위 명령은 원본 작업공간만 업데이트하며 확장이나 클라이언트 설정을 변경하지 않습니다. MCPB로 설치했다면 새 릴리스의 번들과 일치하는 커밋·해시를 사용하세요. 실제 Desktop 확장 업데이트는 **미시험**입니다.
+`# Snapshots installed.`가 표시되면 [연결을 다시 확인](#verify-installation)하세요. 실제 Desktop 확장 업데이트는 **미시험**입니다.
 
 HEAD가 요청한 핀과 이미 같아도, 변경 없는 설치 관리 detached HEAD와 일치하는 origin·기존 마커가 필요합니다. [조직 주소 이전](install.md#organization-migration)은 요청한 핀으로 HEAD가 이미 고정된 경우에만 정확한 옛 마커 URL과 옛 origin 또는 수정된 origin을 허용하며, 가져오기나 체크아웃을 하지 않습니다. 수정된 HEAD, 브랜치, 누락·잘못된 마커, 링크, 미추적·무시 파일, 변경을 숨기는 Git 인덱스 플래그는 거부합니다. 마커 쓰기에 실패해 마커가 없는 경우라도 자동 인수하지 않습니다. 개인 체크아웃을 초기화하지 말고 새 작업공간을 사용하세요.
 
@@ -65,23 +119,107 @@ HEAD가 요청한 핀과 이미 같아도, 변경 없는 설치 관리 detached 
 
 ## 제거 { #uninstall }
 
-내가 실행한 서버와 클라이언트를 중지한 뒤, 설치한 방식에 맞춰 KAPA 등록만 제거하세요. 실제 호스트에서 제거 절차는 **미시험**입니다.
+서버와 앱을 종료한 뒤 해당 설치 방식의 블록을 실행하세요. 명령은 `kapa` 등록만 제거하고 원본·조판 결과·다른 서버 설정은 삭제하지 않습니다. 실제 Desktop 확장 제거는 **미시험**입니다.
 
-| 설치 방식 | 제거 방법 |
-|---|---|
-| Claude Desktop MCPB | **설정 → 확장 프로그램**에서 KAPA 확장만 제거하세요. |
-| Claude Desktop 수동 설정 | 설정 파일에서 `mcpServers.kapa` 항목만 삭제하세요. |
-| Claude Code | 등록했던 프로젝트에서 `claude mcp remove kapa --scope local`을 실행하세요. |
-| Codex CLI | `codex mcp remove kapa`를 실행하세요. |
-| Codex TOML | `[mcp_servers.kapa]` 및 `[mcp_servers.kapa.env]` 섹션만 제거하세요. |
+### Claude Code
 
-클라이언트를 다시 열고 등록 목록과 세션 도구 목록에 `kapa`가 없는지 확인하세요. `uvx`는 도구를 영구 설치하는 대신 캐시하므로 등록을 없애면 서버 자동 실행이 멈춥니다. 작업공간과 출력은 자동으로 지워지지 않습니다. 보관하거나, 필요한 근거 파일과 PDF를 백업한 뒤 전용 디렉터리만 직접 삭제하세요.
+등록했던 프로젝트에서 실행하세요. 제거 후 다시 `claude mcp list`를 실행했을 때 해당 프로젝트의 `kapa`가 없어야 합니다.
+
+**PowerShell**
+
+```powershell
+& { $ErrorActionPreference = "Continue"; claude mcp get kapa *> $null }
+if ($LASTEXITCODE -eq 0) { claude mcp remove kapa --scope local }
+```
+
+**bash·zsh**
+
+```bash
+if claude mcp get kapa >/dev/null 2>&1; then
+  claude mcp remove kapa --scope local
+fi
+```
+
+### Codex
+
+제거 후 다시 `codex mcp list`를 실행했을 때 `kapa`가 없어야 합니다.
+
+**PowerShell**
+
+```powershell
+& { $ErrorActionPreference = "Continue"; codex mcp get kapa *> $null }
+if ($LASTEXITCODE -eq 0) { codex mcp remove kapa }
+```
+
+**bash·zsh**
+
+```bash
+if codex mcp get kapa >/dev/null 2>&1; then
+  codex mcp remove kapa
+fi
+```
+
+### Claude Desktop MCPB
+
+Desktop을 열고 **설정 → 확장 프로그램 → KAPA MCP (local) → 제거(Uninstall)**를 누르세요. 확인 창이 나오면 **제거**를 누르고 앱을 다시 시작하세요.
+
+### Claude Desktop 수동 stdio
+
+Desktop을 완전히 종료한 상태에서 실행하세요. `kapa removed (or already absent)`가 표시되면 Desktop을 다시 열고 KAPA 도구가 사라졌는지 확인하세요.
+
+**PowerShell**
+
+```powershell
+$config = Join-Path $env:APPDATA 'Claude/claude_desktop_config.json'
+@'
+import json, sys, tempfile
+from pathlib import Path
+p = Path(sys.argv[1])
+if p.exists():
+    data = json.loads(p.read_text(encoding='utf-8-sig'))
+    servers = data.get('mcpServers', {})
+    if not isinstance(servers, dict):
+        raise SystemExit('mcpServers must be an object; nothing was changed.')
+    if 'kapa' in servers:
+        del servers['kapa']
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=p.parent, delete=False) as f:
+            json.dump(data, f, ensure_ascii=True, indent=2)
+            f.write('\n')
+        Path(f.name).replace(p)
+print('kapa removed (or already absent)')
+'@ | uv run --no-project --python 3.12 python -I - $config
+if ($LASTEXITCODE -ne 0) { throw 'Desktop configuration removal failed' }
+```
+
+**macOS bash·zsh**
+
+```bash
+uv run --no-project --python 3.12 python -I - "$HOME/Library/Application Support/Claude/claude_desktop_config.json" <<'PY'
+import json, sys, tempfile
+from pathlib import Path
+p = Path(sys.argv[1])
+if p.exists():
+    data = json.loads(p.read_text(encoding='utf-8-sig'))
+    servers = data.get('mcpServers', {})
+    if not isinstance(servers, dict):
+        raise SystemExit('mcpServers must be an object; nothing was changed.')
+    if 'kapa' in servers:
+        del servers['kapa']
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=p.parent, delete=False) as f:
+            json.dump(data, f, ensure_ascii=True, indent=2)
+            f.write('\n')
+        Path(f.name).replace(p)
+print('kapa removed (or already absent)')
+PY
+```
+
+등록을 제거하면 서버가 자동 실행되지 않습니다. 원본과 출력 폴더는 그대로 남고 `uvx`는 필요한 실행 파일을 캐시합니다. 공유 캐시를 지울 필요는 없습니다.
 
 ## 문제 해결 { #troubleshooting }
 
 - **실행 파일을 찾을 수 없음:** PATH에서 Git과 uvx를 확인하세요. GUI에는 실행 파일의 절대 경로를 사용하고 재시작하세요.
 - **환경 변수 또는 설정 오류:** 두 디렉터리의 절대 경로를 클라이언트 설정에 넣으세요. 터미널에서 내보낸 변수는 GUI에 전달되지 않을 수 있습니다.
-- **잘못된 출력 경로:** 원본 저장소 밖의 `workspace/_kapa_jobs`를 사용하세요. 심볼릭 링크·Windows 정션·리디렉션된 디렉터리는 거부합니다.
+- **잘못된 출력 경로:** 원본 저장소 밖의 홈 하위 `kapa-jobs`를 사용하세요. 심볼릭 링크·Windows 정션·리디렉션된 디렉터리는 거부합니다.
 - **대상 또는 변경 상태 불일치:** 데이터를 보존하고 새 전용 작업공간을 쓰세요. 강제 실행·초기화·정리로 우회하거나 설치 마커를 편집하지 마세요.
 - **Git 소유권 오류:** 내 계정이 소유한 작업공간을 쓰세요. 설치 도구는 전역 safe-directory 설정을 변경하지 않습니다.
 - **핀 누락 또는 네트워크 오류:** 선택한 커밋과 공개 GitHub 접속을 확인하세요. SHA를 브랜치로 바꾸거나 TLS 검사를 끄지 마세요.
