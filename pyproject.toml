@@ -10,9 +10,20 @@ description = "Local-only MCP adapter for KAPA source lookup and isolated typese
 readme = "README.md"
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
-license-files = ["LICENSE"]
-classifiers = ["Private :: Do Not Upload"]
+license-files = ["LICENSE", "NOTICE"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+]
 dependencies = ["mcp==2.3.0"]
+
+[project.urls]
+Homepage = "https://github.com/kapanet-dev/kapa_mcp"
+Repository = "https://github.com/kapanet-dev/kapa_mcp"
+Issues = "https://github.com/kapanet-dev/kapa_mcp/issues"
+Documentation = "https://kapanet-dev.github.io/kapa_mcp/"
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10"]

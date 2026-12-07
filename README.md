@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- mcp-name: io.github.kapanet-dev/kapa-mcp -->
 # Local KAPA MCP adapter
 
 감정평가사 기출문제와 감정평가 실무 자료를 AI 클라이언트에서 읽는 로컬 MCP 어댑터입니다.
@@ -13,7 +14,7 @@
 저장소 공개 여부는 접근 권한의 근거가 아니다. 공개 endpoint·터널 배포와 어댑터의
 게시 기능은 제공하지 않는다. 기본 stdio와 명시적으로 켜는 인증된 loopback
 Streamable HTTP를 제공하며 모델 API나 법령 API 키가 필요하지 않다.
-소스 공개와 PyPI 패키지 배포는 별개이며 PyPI 업로드는 계속 금지한다.
+소스 공개와 PyPI 패키지 배포는 별개다. 배포는 [관리자 릴리스 절차](docs/RELEASING.md)에서만 수행한다.
 공개되었다고 해서 법적 정확성이나 공식 정답 지위를 보증하지 않는다.
 
 ## 범위와 계약
@@ -108,6 +109,11 @@ workspace/
 
 누락·잘못된 설정은 stderr에 변수명과 오류를 쓰고 종료 코드 2를 반환한다.
 stdout은 MCP 메시지 전용이다. 설치 후 다른 cwd에서도 `-m kapa_mcp`로 실행 가능하다.
+
+### PyPI 설치: `uvx kapa-mcp` (PyPI 게시 후 사용 가능)
+
+PyPI에 게시되면 [Claude Code와 Codex 등록 예시](docs/install.md#pypi-install)를
+사용할 수 있다. 그전에는 위의 검토된 Git 설치 또는 아래 Windows 번들을 사용한다.
 
 ### MCPB 설치 (Windows 파일럿)
 

@@ -12,3 +12,4 @@ nav:
   - 처음 시작하기: index.md
   - 설치 및 연결: install.md
   - 확인·업데이트·제거: maintenance.md
+  - 관리자 릴리스: RELEASING.md
