@@ -48,7 +48,7 @@ def load_pins():
     if set(pins) != set(REPOSITORIES):
         raise SetupError('Invalid repository manifest')
     for name, pin in pins.items():
-        if pin['url'] != f'https://github.com/kapanet/{name}' or not re.fullmatch(r'[0-9a-f]{40}', pin['commit']):
+        if pin['url'] != f'https://github.com/kapanet-dev/{name}' or not re.fullmatch(r'[0-9a-f]{40}', pin['commit']):
             raise SetupError('Invalid upstream pin')
     return pins
 
@@ -84,7 +84,7 @@ def _check_existing(target, pin, update):
     origin = _git(target, 'remote', 'get-url', 'origin')
     legacy_url = f'https://github.com/pacappkor/{target.name}'
     legacy_urls = (legacy_url, legacy_url + '.git')
-    allow_migration = update and pin['url'] == f'https://github.com/kapanet/{target.name}'
+    allow_migration = update and pin['url'] == f'https://github.com/kapanet-dev/{target.name}'
     if origin != pin['url'] and not (allow_migration and origin in legacy_urls):
         raise SetupError(f'{target.name}: origin does not match')
     # Include ignored files and reject index flags that could hide local changes.

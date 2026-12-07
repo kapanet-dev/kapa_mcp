@@ -11,7 +11,7 @@
    `kapa_list_repositories` and `kapa_route_task`.
 3. Ask the client to call `kapa_list_repositories()` and compare all four revision
    SHAs with the installed adapter's
-   [upstream_pins.json](https://github.com/kapanet/kapa_mcp/blob/main/src/kapa_mcp/upstream_pins.json)
+   [upstream_pins.json](https://github.com/kapanet-dev/kapa_mcp/blob/main/src/kapa_mcp/upstream_pins.json)
    at **your selected ref**, not necessarily current main. Check dirty flags and
    all warnings. Then call `kapa_route_task` with a read-only research task and
    read a returned entry document. Do not include rendering in this health check.
@@ -58,7 +58,7 @@ PowerShell (reuse the variables from installation, change `$ref` first):
 
 ```powershell
 $ref = 'NEW_REVIEWED_TAG_OR_FULL_COMMIT'
-$package = "git+https://github.com/kapanet/kapa_mcp@$ref"
+$package = "git+https://github.com/kapanet-dev/kapa_mcp@$ref"
 uvx --from $package kapa-mcp-setup --workspace $workspace --update
 if ($LASTEXITCODE -ne 0) { throw 'Update failed; inspect before restarting' }
 ```
@@ -67,7 +67,7 @@ macOS/Linux:
 
 ```sh
 ref='NEW_REVIEWED_TAG_OR_FULL_COMMIT'
-package="git+https://github.com/kapanet/kapa_mcp@$ref"
+package="git+https://github.com/kapanet-dev/kapa_mcp@$ref"
 uvx --from "$package" kapa-mcp-setup --workspace "$workspace" --update || exit 1
 ```
 
@@ -118,7 +118,7 @@ backing up needed evidence/PDFs. The adapter never cleans them automatically.
 - **Missing TeX/fonts:** reading still works; install the trusted upstream rendering
   prerequisites separately. Do not treat missing glyphs as successful rendering.
 - **HTTP:** optional only; see the repository's
-  [authenticated loopback guide](https://github.com/kapanet/kapa_mcp/blob/main/examples/private-http.md).
+  [authenticated loopback guide](https://github.com/kapanet-dev/kapa_mcp/blob/main/examples/private-http.md).
   Keep exact numeric loopback host, valid bearer, Host/Origin checks and no tunnel.
 
 ## Documentation maintenance

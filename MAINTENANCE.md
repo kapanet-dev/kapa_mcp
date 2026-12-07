@@ -189,13 +189,13 @@ if ($LASTEXITCODE -ne 0) { throw '롤백 버전 확인 실패: 재시작 중단'
 
 ## 공개 저장소 traffic 운영
 
-[Daily traffic](.github/workflows/traffic.yml)는 공통 조직 워크플로를 호출한다.
+[Daily traffic](.github/workflows/traffic.yml)는 공통 재사용 워크플로를 호출한다.
 기본 브랜치 `main`에 반영한 뒤 매일 03:17 UTC 실행하거나 수동 실행한다.
 GitHub 조회수와 clone 수의 누적치이며 uniques는 일별 합계로, 평생 중복 제거한 인원수가 아니다.
 첫 성공 실행 전과 raw/Shields 캐시 갱신 전에는 README 배지가 없거나 오류로 보일 수 있다.
 
-운영자가 조직 Actions secret `TRAFFIC_TOKEN`을 이 저장소에만 허용한다.
-fine-grained token은 `kapanet`의 선택 저장소에 대한 **Administration: read-only**와
+운영자가 이 저장소의 Actions repository secret으로 `TRAFFIC_TOKEN`을 등록한다.
+fine-grained token은 `kapanet-dev`의 선택 저장소에 대한 **Administration: read-only**와
 자동 Metadata read만 필요하며 토큰 소유자의 traffic 관리자 접근도 필요하다.
 토큰을 파일·문서·로그에 넣지 않는다. 집계 API에만 이 secret을 사용하고 브랜치
 checkout/push에는 `GITHUB_TOKEN`만 사용한다. Actions 정책은 `contents: write`를,
