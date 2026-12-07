@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-site_name: KAPA MCP installation
+site_name: KAPA MCP 설치 안내
 site_url: https://kapanet-dev.github.io/kapa_mcp/
 repo_url: https://github.com/kapanet-dev/kapa_mcp
 strict: true
 theme:
   name: material
+  language: ko
+markdown_extensions:
+  - attr_list
 nav:
-  - Overview and safety: index.md
-  - Install and connect: install.md
-  - Verify and maintain: maintenance.md
+  - 처음 시작하기: index.md
+  - 설치 및 연결: install.md
+  - 확인·업데이트·제거: maintenance.md
