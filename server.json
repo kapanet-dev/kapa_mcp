@@ -7,7 +7,7 @@
     "url": "https://github.com/kapanet-dev/kapa_mcp",
     "source": "github"
   },
-  "version": "0.2.0",
+  "version": "0.2.1",
   "packages": [
     {
       "registryType": "mcpb",
@@ -36,7 +36,7 @@
     {
       "registryType": "pypi",
       "identifier": "kapa-mcp",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "transport": {
         "type": "stdio"
       },
