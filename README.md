@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Local KAPA MCP adapter
 
-[![visitors](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet/kapa_mcp/traffic/.traffic/badge-views.json)](https://github.com/kapanet/kapa_mcp)
-[![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet/kapa_mcp/traffic/.traffic/badge-clones.json)](https://github.com/kapanet/kapa_mcp)
+[![visitors](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet-dev/kapa_mcp/traffic/.traffic/badge-views.json)](https://github.com/kapanet-dev/kapa_mcp)
+[![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet-dev/kapa_mcp/traffic/.traffic/badge-clones.json)](https://github.com/kapanet-dev/kapa_mcp)
 
 [MCP 어댑터 유지보수 안내](MAINTENANCE.md) · [보안 취약점 비공개 신고](SECURITY.md)
 
@@ -27,15 +27,15 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 
 ## 설치와 실행
 
-외부 사용자: [설치 사이트](https://kapanet.github.io/kapa_mcp/) ·
+외부 사용자: [설치 사이트](https://kapanet-dev.github.io/kapa_mcp/) ·
 [저장소 내 설치 안내](docs/install.md). Claude Code, Claude Desktop, Codex의
 stdio 등록·환경변수·검증·업데이트·제거 절차를 제공한다. 사이트는 main 반영 후
 Pages 배포가 완료되어야 열린다. 아래 `<ref>`는 이 installer가 포함된 검토된
 태그 또는 전체 commit SHA로 교체한다(재현성을 위해 `main` 대신 SHA 권장).
 
 ```text
-uvx --from git+https://github.com/kapanet/kapa_mcp@<ref> kapa-mcp-setup --workspace <ABSOLUTE_NEW_WORKSPACE>
-uvx --from git+https://github.com/kapanet/kapa_mcp@<ref> kapa-mcp
+uvx --from git+https://github.com/kapanet-dev/kapa_mcp@<ref> kapa-mcp-setup --workspace <ABSOLUTE_NEW_WORKSPACE>
+uvx --from git+https://github.com/kapanet-dev/kapa_mcp@<ref> kapa-mcp
 ```
 
 첫 명령은 별도 설치 전용 workspace에 네 공개 upstream의 bundled pin을 clone하고
@@ -53,8 +53,8 @@ client 설정을 자동 변경하지 않는다. Git 설치는 `uv.lock`의 전�
 `pacappkor`에서 `kapanet`으로 이전하기 전에 설치했다면, 이전을 지원하는 검토된 ref로
 같은 작업공간에 `--update`를 실행한다. 깨끗한 설치 관리 detached snapshot의 HEAD가
 새 핀과 같고 마커에 같은 저장소의 정확한 기존 HTTPS 주소가 있으면, origin과 마커를
-자동 이전한다. origin만 이미 `kapanet` 주소로 바꾼 경우에도 적용된다. 조건을 충족하지
-않아 실패하면 기존 작업공간은 보존하고 새 작업공간에 설치한다.
+자동 이전한다. origin만 이미 현재 `kapanet-dev` 주소로 바꾼 경우에도 적용된다. 조건을 충족하지
+않아 실패하면 기존 작업공간은 보존하고 새 작업공간에 설치한다. `kapanet` 조직 주소가 마커에 남은 설치도 새 작업공간을 사용한다.
 
 Python 3.12 이상, 공식 Python SDK **`mcp==2.3.0`** 하나만 지원한다.
 설치된 SDK의 `mcp.server.mcpserver.MCPServer`, `ToolAnnotations`, `Client`

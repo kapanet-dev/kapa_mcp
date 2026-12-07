@@ -149,7 +149,7 @@ def legacy_snapshot(tmp_path, upstream, monkeypatch):
     setup_workspace(workspace, pins)
     target = workspace / 'kapa_edu_1'
     legacy = 'https://github.com/pacappkor/kapa_edu_1'
-    pin = dict(pins['kapa_edu_1'], url='https://github.com/kapanet/kapa_edu_1')
+    pin = dict(pins['kapa_edu_1'], url='https://github.com/kapanet-dev/kapa_edu_1')
     marker = target / '.git/kapa-setup.json'
     original_git = setup._git
 
