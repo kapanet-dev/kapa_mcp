@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Synthetic immutable-source workflows; no production data or credentials."""
+import asyncio
+import csv
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -9,6 +12,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
+from kapa_mcp.citations import render_citation_table
 from kapa_mcp.config import Settings
 from kapa_mcp.readers import Catalog, RequestBudgetExceeded
 from kapa_mcp.workflow import WorkflowManager
@@ -64,12 +68,64 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(bundle["coverage"]["legal_verified"])
         self.assertTrue(bundle["missing_items"])
         restored = WorkflowManager(self.settings, Catalog(self.settings))
-        self.assertEqual(restored.get_bundle(bundle["bundle_id"]), bundle)
+        loaded = restored.get_bundle(bundle["bundle_id"])
+        self.assertEqual(loaded, bundle)
+        table = render_citation_table(loaded)
+        for text in (self.document, self.question, "참조: confirmed", "법적 검증 안 됨", "당시 조문 원문 미확보"):
+            self.assertIn(text, table)
         self.assertTrue(restored.validate_bundle(bundle["bundle_id"])["valid"])
         stored = (self.settings.jobs_dir / "evidence" / bundle["bundle_id"] / "bundle.json").read_text(encoding="utf-8")
         self.assertNotIn("question fixture", stored)
         self.assertNotIn("fixture analysis", stored)
         self.assertNotIn(str(self.root), stored)
+
+    def test_citation_reads_preserve_store_and_disclose_projected_warnings(self):
+        from mcp import Client
+        from kapa_mcp.server import create_server
+
+        def tree():
+            jobs = self.settings.jobs_dir
+            if not jobs.exists():
+                return None
+            return {p.relative_to(jobs): (p.stat().st_mode, p.stat().st_mtime_ns,
+                                          p.read_bytes() if p.is_file() else None)
+                    for p in (jobs, *jobs.rglob("*"))}
+
+        async def read(identifier):
+            before = tree()
+            with patch("kapa_mcp.workflow._private", side_effect=AssertionError("read changed permissions")):
+                async with Client(create_server(self.settings), mode="legacy") as client:
+                    result = await client.call_tool("kapa_render_citation_table", {"bundle_id": identifier, "format": "csv"})
+            self.assertEqual(tree(), before)
+            return result
+
+        missing = "bundle-" + "0" * 64
+        self.assertIsNone(tree())
+        self.assertIn("찾을 수 없습니다", asyncio.run(read(missing)).content[0].text)
+        files = {"subjects.json": self.edu_files["subjects.json"],
+                 "civil_law/37/01.tex": self.edu_files["civil_law/37/01.tex"].replace("exam=1", "exam=2")}
+        _git_fixture(self.root / "kapa_edu_2", files)
+        question = "edu/2/civil_law/37/01"
+        self.assertIn("No official answers or explanations for exam 2", self.catalog.read_question(question)["warnings"])
+        knowledge = dict(self.knowledge_files)
+        knowledge["issues/topic/README.md"] = ('---\napplied_version: 20200101\ntitle: 2020\n'
+                                              'reference_status:\nprogress: ""\n---\nfixture analysis')
+        _git_fixture(self.knowledge, knowledge)
+        saved = self.manager.create_bundle("검토", [self.document], [question])
+        self.assertNotIn("warnings", saved["snapshot"]["selected"][1])
+        self.assertIn("찾을 수 없습니다", asyncio.run(read(missing)).content[0].text)
+        result = asyncio.run(read(saved["bundle_id"]))
+        self.assertFalse(result.is_error, result.content)
+        rows = list(csv.reader(io.StringIO(json.loads(result.content[0].text)["table"])))
+        self.assertTrue(self.manager.validate_bundle(saved["bundle_id"])["valid"])
+        self.assertEqual(rows[-2][1], f"미검증 표기: 2020 ({self.document})")
+        self.assertIn("자료 기재 판본: 미검증 표기: 20200101", rows[-2][3])
+        self.assertIn("참조: 표기 없음", rows[-2][5])
+        self.assertIn("진행: 표기 없음", rows[-2][5])
+        self.assertIn("공식 정답 미확보", rows[-1][-1])
+        self.assertIn("원자료 경고는 묶음에 저장되지 않음 — 원문 확인", rows[-1][-1])
+        (self.knowledge / "issues/topic/README.md").write_text("changed", encoding="utf-8")
+        self.assertTrue(asyncio.run(read(saved["bundle_id"])).is_error)
 
     def test_pin_metadata_survives_different_clean_live_skills_revision(self):
         _git_fixture(self.skills, {"README.md": "new unrelated revision"})
@@ -128,7 +184,7 @@ class WorkflowTests(unittest.TestCase):
         with patch("kapa_mcp.readers.MAX_REQUEST_BYTES", 128):
             with self.assertRaises(RequestBudgetExceeded):
                 self.create()
-        self.assertEqual(list(self.manager.root.iterdir()), [])
+        self.assertFalse(self.manager.root.exists())
 
     def test_faq_and_historical_metadata_never_become_legal_verification(self):
         faq = self.catalog.read_material(self.faq["id"])

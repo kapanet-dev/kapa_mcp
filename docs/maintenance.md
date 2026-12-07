@@ -7,7 +7,7 @@
    status and tools. For Codex, `codex mcp list` confirms registration only; use
    `/mcp` in a session to inspect discovered tools. In Desktop inspect the local
    server status/tool list after restarting.
-2. Confirm initialization succeeds and **17 tools** are discovered, including
+2. Confirm initialization succeeds and **18 tools** are discovered, including
    `kapa_list_repositories` and `kapa_route_task`.
 3. Ask the client to call `kapa_list_repositories()` and compare all four revision
    SHAs with the installed adapter's

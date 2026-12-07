@@ -123,6 +123,7 @@ stdout은 MCP 메시지 전용이다. 설치 후 다른 cwd에서도 `-m kapa_mc
 | `kapa_get_artifact` | `RenderManager.get_artifact` | 허용 산출물 조회 |
 | `kapa_create_evidence_bundle` | `WorkflowManager.create_bundle` | 원문 ID·해시·revision·근거 공백 고정 |
 | `kapa_get_evidence_bundle` | `WorkflowManager.get_bundle` | 변경된 입력 거부·bundle 조회 |
+| `kapa_render_citation_table` | `render_citation_table` | 검토자용 인용표 조회 (Markdown·CSV) |
 | `kapa_validate_evidence_bundle` | `WorkflowManager.validate_bundle` | 재현성 검사·법적 검증과 구별 |
 | `kapa_create_render_plan` | `RenderManager.create_plan` | 문항 순서·정답·지시문·근거 요구 고정 |
 | `kapa_get_render_plan` | `RenderManager.get_plan` | 선택 조판 계획 조회 |
@@ -201,6 +202,26 @@ valid/stale/checks는 재현성을 검사한다. `legal_verified=false`와 cover
 SHA-256은 다시 확인하고, 계획 시작 시 원문 해시와 요구된 근거를 재검사한다.
 근거 묶음 archive와 달리 퇴출된 job/plan ID의 archive 조회는 제공하지 않는다.
 새 도구나 파일 삭제 API는 추가하지 않는다.
+
+## 검토자용 인용표 읽기
+
+`kapa_render_citation_table(bundle_id, format="markdown")`에 **기존 묶음 ID**를 넣는다.
+스프레드시트에서 볼 때는 `format="csv"`를 쓴다. 응답의 `table`이 표 본문이다.
+파일을 만들지 않으며 `kapa_get_evidence_bundle`과 같은 재현성 검사를 거친다.
+원본이 바뀌었거나 고정 출처가 없는 묶음(빈 묶음 포함)은 조회할 수 없다.
+
+예를 들어 기준일이 **2011-11-01**이고 `law/000001@13`만 선택했다면,
+판본 목록에 시행일 **2013-01-01**이 있어도 사건에 적용된 것으로 보지 않는다.
+다음은 그 자료 행의 예시다(가상 자료).
+
+| 사건 기준일 | 원문명·조항 (자료 ID) | 자료 구분 | 판본·시행일 | 부칙·경과조치 확인 | 검토 상태 | 확인하지 못한 점 |
+|---|---|---|---|---|---|---|
+| 2011-11-01 | law/000001@13 | 판본 메타데이터 | 목록 판본 13 · 시행일 2013-01-01 | 미확인 | 검토 미확인 | 당시 조문 원문 미확보 · 적용 여부 미확인; 원자료 경고는 묶음에 저장되지 않음 — 원문 확인; 기준일 이후 시행 판본 |
+
+먼저 **묶음 전체** 행의 `legal_verified=false`, 조사 범위와 경고를 읽는다. 자료 행의
+`confirmed`는 그 자료에 기록된 참조 상태이지 법적 검증이 아니다. 원문으로 분류된
+파일도 사건일의 조문 본문을 대신하지 않는다. FAQ는 공식 유권해석이 아니며,
+동일성 미해결 자료는 다른 자료와 합쳐 인용하지 않는다.
 
 ## 기존 stdio 등록
 

@@ -128,6 +128,15 @@ def _allowed(repo, relative):
     return False
 
 
+def content_kind(repo, path):
+    """Classify a stored document, including metadata-only bundle references."""
+    if path.endswith(("source.md", ".tex")):
+        return "source"
+    if path.endswith((".json", ".jsonl", ".lock", ".csv")):
+        return "machine"
+    return "analysis" if repo == "kapa_knowledge" else "summary"
+
+
 def _json(text):
     def pairs(items):
         result = {}
@@ -651,7 +660,7 @@ class Catalog:
         return {"id": f"{repo}:{path}", "repo": repo, "path": path,
                 "revision": state["revision"], "dirty": state["dirty"] if verified else True if state["revision"] else None,
                 "head_verified": verified, "sha256": digest,
-                "content_kind": "source" if path.endswith(("source.md", ".tex")) else "machine" if path.endswith((".json", ".jsonl", ".lock", ".csv")) else "analysis" if repo == "kapa_knowledge" else "summary",
+                "content_kind": content_kind(repo, path),
                 "source_url": meta.get("source_url"), "version": meta.get("applied_version"),
                 "coverage": "stored working-tree content only", "metadata": meta,
                 "progress": meta.get("progress"), "reference_status": meta.get("reference_status"),
