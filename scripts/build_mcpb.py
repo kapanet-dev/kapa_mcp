@@ -12,6 +12,7 @@ from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Keep the release allowlist explicit; the build test checks it against all tracked package files.
 FILES = (
     "LICENSE",
     "NOTICE",
@@ -20,6 +21,7 @@ FILES = (
     "pyproject.toml",
     "src/kapa_mcp/__init__.py",
     "src/kapa_mcp/__main__.py",
+    "src/kapa_mcp/citations.py",
     "src/kapa_mcp/config.py",
     "src/kapa_mcp/planning.py",
     "src/kapa_mcp/readers.py",

@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import subprocess
 import tomllib
 from zipfile import ZIP_STORED, ZipFile
 
@@ -16,6 +17,15 @@ BUILDER = runpy.run_path(str(ROOT / "scripts" / "build_mcpb.py"))
 
 
 def test_deterministic_bundle_and_registry_metadata(tmp_path):
+    tracked = subprocess.check_output(
+        ["git", "-c", f"safe.directory={ROOT.as_posix()}", "-C", str(ROOT),
+         "ls-files", "--cached", "-z", "--", "src/kapa_mcp/"],
+    ).decode("utf-8").split("\0")
+    package_files = {name for name in tracked if name}
+    assert package_files
+    expected = package_files | {
+        "LICENSE", "NOTICE", "manifest.json", "mcpb_stdio.py", "pyproject.toml", "uv.lock",
+    }
     root = tmp_path / "checkout"
     for name in (*BUILDER["FILES"], "server.json"):
         target = root / name
@@ -23,6 +33,7 @@ def test_deterministic_bundle_and_registry_metadata(tmp_path):
         target.write_bytes((ROOT / name).read_bytes())
     (root / ".env").write_text("SYNTHETIC_NOT_FOR_BUNDLE=1", encoding="utf-8")
     (root / "src/kapa_mcp/local-notes.txt").touch()
+    (root / "src/kapa_mcp/local_only.py").touch()
 
     build = BUILDER["build"]
     first, digest = build(root, tmp_path / "first")
@@ -30,7 +41,7 @@ def test_deterministic_bundle_and_registry_metadata(tmp_path):
     assert first.read_bytes() == second.read_bytes()
     assert digest == hashlib.sha256(first.read_bytes()).hexdigest()
     with ZipFile(first) as archive:
-        assert archive.namelist() == sorted(BUILDER["FILES"])
+        assert archive.namelist() == sorted(expected)
         assert all(x.date_time == (1980, 1, 1, 0, 0, 0) and x.compress_type == ZIP_STORED
                    for x in archive.infolist())
         virtual = tomllib.loads(archive.read("pyproject.toml").decode("utf-8"))
