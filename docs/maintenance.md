@@ -5,7 +5,7 @@
 
 ## 설치 성공 확인 { #verify-installation }
 
-[설치할 때 사용한 터미널](install.md#choose-a-reviewed-revision)에서 아래 블록을 실행하세요. SDK가 선택한 `uvx` 서버를 로컬 stdio로 직접 시작해 도구 목록과 민법 기출 1문항을 읽습니다. 클라이언트 설정을 읽거나 수정하지 않고, 모델 호출이나 조판도 하지 않습니다. MCPB 사용자는 같은 버전의 Git 서버를 별도로 확인하는 것이므로 Desktop 확장 연결은 이어지는 앱 확인에서 확인하세요.
+[설치할 때 사용한 터미널](install.md#choose-a-reviewed-revision)에서 아래 블록을 실행하세요. SDK가 PyPI의 0.2.1 서버를 로컬 stdio로 직접 시작해 서버 버전·도구 목록과 민법 기출 1문항을 확인합니다. 클라이언트 설정을 읽거나 수정하지 않고, 모델 호출이나 조판도 하지 않습니다. MCPB 사용자에게도 이 블록은 동일 버전의 **PyPI 서버만** 확인합니다. 번들의 실제 연결은 이어지는 Desktop 앱 확인에서 확인하세요.
 
 **PowerShell**
 
@@ -18,6 +18,10 @@ async def main():
     env = {key: os.environ[key] for key in ('KAPA_WORKSPACE', 'KAPA_JOBS_DIR', 'KAPA_TRANSPORT')}
     params = StdioServerParameters(command=sys.argv[1], args=sys.argv[2:], env=env)
     async with Client(params, mode='legacy', read_timeout_seconds=120) as client:
+        info = client.server_info
+        if info is None or info.version != '0.2.1':
+            raise SystemExit(f'Expected server 0.2.1, got {info}')
+        print(f'Server: {info.version}')
         names = {tool.name for tool in (await client.list_tools()).tools}
         print(f'Tools: {len(names)}')
         if len(names) != 18 or 'kapa_read_question' not in names:
@@ -48,6 +52,10 @@ async def main():
     env = {key: os.environ[key] for key in ('KAPA_WORKSPACE', 'KAPA_JOBS_DIR', 'KAPA_TRANSPORT')}
     params = StdioServerParameters(command=sys.argv[1], args=sys.argv[2:], env=env)
     async with Client(params, mode='legacy', read_timeout_seconds=120) as client:
+        info = client.server_info
+        if info is None or info.version != '0.2.1':
+            raise SystemExit(f'Expected server 0.2.1, got {info}')
+        print(f'Server: {info.version}')
         names = {tool.name for tool in (await client.list_tools()).tools}
         print(f'Tools: {len(names)}')
         if len(names) != 18 or 'kapa_read_question' not in names:
@@ -66,7 +74,7 @@ asyncio.run(main())
 PY
 ```
 
-`Tools: 18`, `Question: edu/1/civil_law/36/01 | kapa_edu_1:civil_law/36/01.tex`가 나와야 합니다. 기본 rc.2의 `revision`은 `48dccdd83fe017927c58c3f57e0dde0e23225ae8`입니다. `head_verified`, `dirty`, `warnings`도 확인하고 경고를 숨기지 마세요. 조회 성공이 법적 정확성이나 공식 정답을 보증하지는 않습니다.
+`Server: 0.2.1`, `Tools: 18`, `Question: edu/1/civil_law/36/01 | kapa_edu_1:civil_law/36/01.tex`가 나와야 합니다. 0.2.1에 고정된 이 문항의 `revision`은 `48dccdd83fe017927c58c3f57e0dde0e23225ae8`입니다. `head_verified`, `dirty`, `warnings`도 확인하고 경고를 숨기지 마세요. 조회 성공이 법적 정확성이나 공식 정답을 보증하지는 않습니다.
 
 ### 실제 앱에서 확인
 
@@ -80,7 +88,7 @@ claude mcp list
 codex mcp list
 ```
 
-등록 목록에 `kapa`가 있어야 합니다. 앱을 새로 열고 Claude Code/Codex는 `/mcp`, Desktop은 **설정 → 확장 프로그램**(MCPB) 또는 **설정 → 개발자**(수동)에서 상태를 확인하세요. 연결이 확인되면 대화창에 아래 문장을 붙여 넣고 Enter를 누르세요. CLI 목록에 이름이 있는 것만으로는 실제 앱 연결이 확인되지 않습니다.
+Claude Code는 `kapa`에 `Connected`를 표시해야 합니다. Codex는 `kapa`에 `enabled`를 표시해야 합니다(등록 상태이며 연결 검사는 아닙니다). CLI 실행 인자에 `kapa-mcp==0.2.1`이 보여야 합니다. 이전 버전을 가리키면 [제거](#uninstall) 후 다시 등록하세요. 앱을 새로 열고 Claude Code/Codex는 `/mcp`, Desktop은 **설정 → 확장 프로그램**(MCPB) 또는 **설정 → 개발자**(수동)에서 상태를 확인하세요. 연결이 확인되면 대화창에 아래 문장을 붙여 넣고 Enter를 누르세요. CLI 목록에 이름이 있는 것만으로는 실제 앱 연결이 확인되지 않습니다.
 
 ```text
 KAPA의 kapa_read_question 도구에 question_id="edu/1/civil_law/36/01"을 전달해 36회 감정평가사 1차 민법 1번 원문을 읽어줘. 파일 경로, 리비전, 경고도 알려줘. 조판은 하지 마.
@@ -94,7 +102,7 @@ KAPA의 kapa_read_question 도구에 question_id="edu/1/civil_law/36/01"을 전�
 
 ## 업데이트 { #update }
 
-내가 실행한 서버와 작업공간에 쓰는 다른 프로세스를 중지하고 기존 조판 결과와 로컬 변경을 보존하세요. 새 버전이 나오면 그 릴리스가 제공하는 설치 안내를 따르세요. 아래 명령은 **현재 터미널에서 선택한 버전**에 맞게 설치 관리 원본만 동기화합니다. 기본 Git 경로라면 rc.2 핀을 유지하며 최신 브랜치를 따라가지 않습니다. 클라이언트 등록과 번들은 변경하지 않습니다.
+내가 실행한 서버와 작업공간에 쓰는 다른 프로세스를 중지하고 기존 조판 결과와 로컬 변경을 보존하세요. 새 버전이 나오면 그 릴리스가 제공하는 설치 안내를 따르세요. 아래 명령은 **현재 터미널에서 선택한 버전**에 맞게 설치 관리 원본만 동기화합니다. 이 안내의 PyPI 경로는 0.2.1에 포함된 핀을 유지하며 최신 브랜치를 따라가지 않습니다. 클라이언트 등록과 번들은 변경하지 않습니다.
 
 **PowerShell**
 
@@ -119,7 +127,7 @@ HEAD가 요청한 핀과 이미 같아도, 변경 없는 설치 관리 detached 
 
 ## 제거 { #uninstall }
 
-서버와 앱을 종료한 뒤 해당 설치 방식의 블록을 실행하세요. 명령은 `kapa` 등록만 제거하고 원본·조판 결과·다른 서버 설정은 삭제하지 않습니다. 실제 Desktop 확장 제거는 **미시험**입니다.
+서버와 앱을 종료한 뒤 해당 설치 방식의 블록을 실행하세요. 아래 명령은 `kapa` 등록만 제거하고 원본·조판 결과·다른 서버 설정은 삭제하지 않습니다. 제거를 반복해도 등록이 없으면 건너뜁니다. 실제 Desktop 확장 제거는 **미시험**입니다.
 
 ### Claude Code
 
@@ -129,7 +137,10 @@ HEAD가 요청한 핀과 이미 같아도, 변경 없는 설치 관리 detached 
 
 ```powershell
 & { $ErrorActionPreference = "Continue"; claude mcp get kapa *> $null }
-if ($LASTEXITCODE -eq 0) { claude mcp remove kapa --scope local }
+if ($LASTEXITCODE -eq 0) {
+    claude mcp remove kapa --scope local
+    if ($LASTEXITCODE -ne 0) { throw 'Claude Code removal failed' }
+}
 ```
 
 **bash·zsh**
@@ -148,7 +159,10 @@ fi
 
 ```powershell
 & { $ErrorActionPreference = "Continue"; codex mcp get kapa *> $null }
-if ($LASTEXITCODE -eq 0) { codex mcp remove kapa }
+if ($LASTEXITCODE -eq 0) {
+    codex mcp remove kapa
+    if ($LASTEXITCODE -ne 0) { throw 'Codex removal failed' }
+}
 ```
 
 **bash·zsh**
@@ -161,7 +175,7 @@ fi
 
 ### Claude Desktop MCPB
 
-Desktop을 열고 **설정 → 확장 프로그램 → KAPA MCP (local) → 제거(Uninstall)**를 누르세요. 확인 창이 나오면 **제거**를 누르고 앱을 다시 시작하세요.
+Desktop을 열고 **설정 → 확장 프로그램 → KAPA MCP (local) → 제거(Uninstall)**를 누르세요. 목록에 없다면 이미 제거된 상태입니다. 확인 창이 나오면 **제거**를 누르고 앱을 다시 시작하세요.
 
 ### Claude Desktop 수동 stdio
 
@@ -223,6 +237,7 @@ PY
 - **대상 또는 변경 상태 불일치:** 데이터를 보존하고 새 전용 작업공간을 쓰세요. 강제 실행·초기화·정리로 우회하거나 설치 마커를 편집하지 마세요.
 - **Git 소유권 오류:** 내 계정이 소유한 작업공간을 쓰세요. 설치 도구는 전역 safe-directory 설정을 변경하지 않습니다.
 - **핀 누락 또는 네트워크 오류:** 선택한 커밋과 공개 GitHub 접속을 확인하세요. SHA를 브랜치로 바꾸거나 TLS 검사를 끄지 마세요.
+- **Windows의 긴 경로:** 깊게 중첩된 프로필에서 `Git operation failed`가 나면 경로 길이도 확인하세요. 짧은 로컬 프로필 경로를 가진 계정에서 설치를 다시 시작하세요. 기존 복제본을 강제로 초기화하지 마세요.
 - **터미널이 멈춘 것처럼 보임:** stdio는 채팅 입력이 아니라 MCP 메시지를 기다립니다. 클라이언트에서 실행하세요. stdout은 프로토콜 전용입니다.
 - **TeX·글꼴이 없음:** 조회는 가능합니다. 신뢰할 수 있는 원본의 조판 준비물을 별도로 설치하세요. 글자가 빠진 결과를 성공으로 보지 마세요.
 - **HTTP:** 이 설치 안내는 로컬 stdio만 사용합니다. 선택 기능은 [인증된 루프백 안내](https://github.com/kapanet-dev/kapa_mcp/blob/main/examples/private-http.md)를 참고하세요. 숫자 루프백 주소, 유효한 bearer, Host/Origin 검사 및 터널 금지 원칙을 지키세요.

@@ -8,7 +8,7 @@
 
 - [README: 설치·실행과 도구 계약](README.md)
 - [AGENTS: 변경 작업 규칙과 소스 계약](AGENTS.md)
-- [기존 stdio 등록 예시](examples/client-registration.md)
+- [PyPI 기반 stdio 설치·등록](docs/install.md)
 - [선택적 인증 loopback HTTP](examples/private-http.md)
 - [README: 검증과 테스트 명령](README.md#검증), [현재 CI](.github/workflows/ci.yml)
 

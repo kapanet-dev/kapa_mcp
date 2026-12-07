@@ -1,0 +1,2 @@
+- 설치 기본 경로를 PyPI의 `kapa-mcp==0.2.1`로 전환하고, 클라이언트별 등록·실제 문항 조회·제거와 Windows 릴리스 번들의 SHA-256 확인 절차를 갱신한다.
+- README에 PyPI 버전·다운로드 및 MCP Registry 배지를 추가한다.
