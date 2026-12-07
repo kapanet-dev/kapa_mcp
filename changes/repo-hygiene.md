@@ -1,1 +1,0 @@
-- 변경 기록 조각과 CI 검사, Codespaces 개발 환경, Dependabot 주간 업데이트를 추가한다.
