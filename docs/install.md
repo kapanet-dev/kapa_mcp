@@ -9,6 +9,45 @@
 
 Git에서 실행하는 `uvx --from <패키지 참조> kapa-mcp`는 콘솔 진입점을 실행하지만 전이 의존성에 저장소의 `uv.lock`을 적용하지 않습니다. 잠금 파일 그대로 설치하려면 해당 커밋을 체크아웃하여 `uv sync --locked --python 3.12`를 실행하고 설치된 `kapa-mcp` 실행 파일을 사용하세요. SDK 직접 의존성은 `mcp==2.3.0`입니다.
 
+## PyPI 설치: `uvx kapa-mcp` (PyPI 게시 후 사용 가능) { #pypi-install }
+
+게시 전에는 [검토된 Git 설치](#choose-a-reviewed-revision)를 사용하세요. 게시 후에는
+Python 3.12 이상과 `uv`를 설치하고 다음 명령으로 서버를 실행할 수 있습니다.
+
+```sh
+uvx kapa-mcp
+```
+
+실행 전 작업공간을 준비하세요. 검토된 원본 스냅샷이 없다면, 게시 후
+`uvx --from kapa-mcp kapa-mcp-setup --workspace <ABSOLUTE_NEW_WORKSPACE>`로
+새 전용 작업공간을 만들고 도구가 출력한 절대 경로를 사용하세요. 기존 작업공간을
+재사용할 때는 서버의 패키지 버전과 검토된 원본 핀이 일치하는지 확인하세요.
+`uvx kapa-mcp`는 클라이언트가 실행하는 stdio 명령입니다. 재현 가능한 설치에는
+서버와 설치 도구 양쪽에 같은 `kapa-mcp==X.Y.Z` 버전을 고정하세요. RC만 게시됐다면
+`kapa-mcp==X.Y.ZrcN`처럼 해당 버전을 명시하세요.
+
+**Claude Code:** 경로 자리표시자를 실제 절대 경로로 바꾸고 사용할 프로젝트에서 실행하세요.
+
+```sh
+claude mcp add --scope local --transport stdio --env "KAPA_WORKSPACE=<ABSOLUTE_WORKSPACE>" --env "KAPA_JOBS_DIR=<ABSOLUTE_JOBS_DIR>" --env KAPA_TRANSPORT=stdio kapa -- uvx kapa-mcp
+```
+
+**Codex:** `~/.codex/config.toml`의 해당 서버 항목을 설정하세요. `uvx`가 PATH에
+없으면 실행 파일의 절대 경로를 사용하세요.
+
+```toml
+[mcp_servers.kapa]
+command = "uvx"
+args = ["kapa-mcp"]
+
+[mcp_servers.kapa.env]
+KAPA_WORKSPACE = "<ABSOLUTE_WORKSPACE>"
+KAPA_JOBS_DIR = "<ABSOLUTE_JOBS_DIR>"
+KAPA_TRANSPORT = "stdio"
+```
+
+등록 후 [연결과 문항 조회](maintenance.md#verify-installation)를 확인하세요.
+
 ## Claude Desktop: Windows MCPB 설치 (v0.2.0-rc.2) { #mcpb-pilot-windows }
 
 - **버전·다운로드:** [v0.2.0-rc.2 사전 릴리스](https://github.com/kapanet-dev/kapa_mcp/releases/tag/v0.2.0-rc.2)에서 `kapa-mcp-0.2.0.mcpb`와 `.sha256`을 받으세요. `server.json`은 배포 메타데이터이며 Registry 등록은 아직 없습니다.

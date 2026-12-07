@@ -1,0 +1,2 @@
+- 릴리스 태그 검증과 PyPI/TestPyPI Trusted Publishing, 프로덕션 게시 후 MCP Registry 등록 절차를 추가한다.
+- 빌드한 wheel의 모듈·데이터와 설치 후 stdio 초기화를 검사하고, PyPI 게시 후 설치 경로를 문서화한다.

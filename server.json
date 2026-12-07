@@ -1,16 +1,45 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.kapanet/kapa-mcp",
+  "name": "io.github.kapanet-dev/kapa-mcp",
   "title": "KAPA MCP (local)",
   "description": "Local KAPA source lookup and isolated typesetting over stdio.",
-  "repository": { "url": "https://github.com/kapanet/kapa_mcp", "source": "github" },
+  "repository": {
+    "url": "https://github.com/kapanet-dev/kapa_mcp",
+    "source": "github"
+  },
   "version": "0.2.0",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/kapanet/kapa_mcp/releases/download/v<version>/kapa-mcp-<version>.mcpb",
+      "identifier": "https://github.com/kapanet-dev/kapa_mcp/releases/download/v<version>/kapa-mcp-<version>.mcpb",
       "fileSha256": "edabcc31de56fd0ca8246ef5aee7f564326aeca551c4e7457a5e03e79a0ba284",
-      "transport": { "type": "stdio" },
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "KAPA_WORKSPACE",
+          "description": "Absolute path to the parent of the reviewed KAPA checkouts.",
+          "format": "filepath",
+          "isRequired": true,
+          "isSecret": false
+        },
+        {
+          "name": "KAPA_JOBS_DIR",
+          "description": "Absolute path to an isolated output directory outside all source checkouts.",
+          "format": "filepath",
+          "isRequired": true,
+          "isSecret": false
+        }
+      ]
+    },
+    {
+      "registryType": "pypi",
+      "identifier": "kapa-mcp",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
       "environmentVariables": [
         {
           "name": "KAPA_WORKSPACE",

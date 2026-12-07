@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILDER = runpy.run_path(str(ROOT / "scripts" / "build_mcpb.py"))
 
 
-def test_deterministic_bundle_and_registry_metadata(tmp_path):
+@pytest.mark.parametrize("is_rc", [False, True], ids=["stable", "release-candidate"])
+def test_deterministic_bundle_and_registry_metadata(tmp_path, is_rc):
     tracked = subprocess.check_output(
         ["git", "-c", f"safe.directory={ROOT.as_posix()}", "-C", str(ROOT),
          "ls-files", "--cached", "-z", "--", "src/kapa_mcp/"],
@@ -31,6 +32,26 @@ def test_deterministic_bundle_and_registry_metadata(tmp_path):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((ROOT / name).read_bytes())
+    if is_rc:
+        project_file = root / "pyproject.toml"
+        python_version = tomllib.loads(project_file.read_text(encoding="utf-8"))["project"]["version"]
+        release = "99.88.77-rc.3"
+        pep440 = "99.88.77rc3"
+        for name, prefix in (("pyproject.toml", ""), ("uv.lock", 'name = "kapa-mcp"\n')):
+            path = root / name
+            text = path.read_text(encoding="utf-8")
+            old = f'{prefix}version = "{python_version}"'
+            assert old in text
+            path.write_text(text.replace(old, f'{prefix}version = "{pep440}"', 1),
+                            encoding="utf-8", newline="\n")
+        for name in ("manifest.json", "server.json"):
+            path = root / name
+            data = json.loads(path.read_bytes())
+            data["version"] = release
+            for package in data.get("packages", []):
+                if package["registryType"] == "pypi":
+                    package["version"] = pep440
+            path.write_text(json.dumps(data), encoding="utf-8")
     (root / ".env").write_text("SYNTHETIC_NOT_FOR_BUNDLE=1", encoding="utf-8")
     (root / "src/kapa_mcp/local-notes.txt").touch()
     (root / "src/kapa_mcp/local_only.py").touch()
@@ -62,6 +83,7 @@ def test_deterministic_bundle_and_registry_metadata(tmp_path):
         }
     generated = json.loads((first.parent / "server.json").read_bytes())
     draft = json.loads((root / "server.json").read_bytes())
+    assert generated["packages"][1]["version"] == project["version"]
     assert generated["packages"][0]["fileSha256"] == digest
     assert "<version>" not in generated["packages"][0]["identifier"]
     assert "<version>" in draft["packages"][0]["identifier"]

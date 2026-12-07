@@ -80,18 +80,28 @@ def build(root: Path, output: Path, tag: str | None = None) -> tuple[Path, str]:
     manifest = json.loads(files["manifest.json"])
     project = tomllib.loads(files["pyproject.toml"].decode("utf-8"))["project"]
     registry = json.loads(read_source(root, "server.json"))
-    version = project["version"]
-    if (not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version)
-            or version != manifest["version"] or version != registry["version"]):
-        raise ValueError("pyproject, manifest and Registry draft must agree on a stable X.Y.Z version")
+    version = registry["version"]
+    number = r"(?:0|[1-9][0-9]*)"
+    match = re.fullmatch(rf"({number}\.{number}\.{number})(?:-rc\.({number}))?", version)
+    if match is None or version != manifest["version"]:
+        raise ValueError("manifest and Registry must agree on a SemVer release version")
+    base, rc = match.groups()
+    python_version = base if rc is None else f"{base}rc{rc}"
+    if python_version != project["version"]:
+        raise ValueError("pyproject version must match the PEP 440 form of the Registry version")
     if tag is not None and tag != f"v{version}":
         raise ValueError("release tag must match the package version")
-    package, = registry["packages"]
-    if package["registryType"] != "mcpb" or package["transport"] != {"type": "stdio"}:
+    package, = (p for p in registry["packages"] if p["registryType"] == "mcpb")
+    pypi, = (p for p in registry["packages"] if p["registryType"] == "pypi")
+    if package["transport"] != {"type": "stdio"}:
         raise ValueError("Registry draft must describe one MCPB stdio package")
+    if (pypi["identifier"], pypi["version"], pypi["transport"]) != (
+        project["name"], python_version, {"type": "stdio"},
+    ):
+        raise ValueError("Registry PyPI package must match the stdio Python distribution")
     package["identifier"] = package["identifier"].replace("<version>", version)
     filename = f"kapa-mcp-{version}.mcpb"
-    if package["identifier"] != f"https://github.com/kapanet/kapa_mcp/releases/download/v{version}/{filename}":
+    if package["identifier"] != f"https://github.com/kapanet-dev/kapa_mcp/releases/download/v{version}/{filename}":
         raise ValueError("unexpected Registry release URL")
 
     files["pyproject.toml"], files["uv.lock"] = virtualize(project, files["uv.lock"])
