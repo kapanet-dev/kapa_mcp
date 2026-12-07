@@ -2,11 +2,15 @@
 <!-- mcp-name: io.github.kapanet-dev/kapa-mcp -->
 # Local KAPA MCP adapter
 
-감정평가사 기출문제와 감정평가 실무 자료를 AI 클라이언트에서 읽는 로컬 MCP 어댑터입니다.
-**[클라이언트별 설치](https://kapanet-dev.github.io/kapa_mcp/install/) → [도구 18개·실제 문항 확인](https://kapanet-dev.github.io/kapa_mcp/maintenance/#verify-installation) → [제거](https://kapanet-dev.github.io/kapa_mcp/maintenance/#uninstall)**
-
+[![PyPI 버전](https://img.shields.io/pypi/v/kapa-mcp)](https://pypi.org/project/kapa-mcp/)
+[![PyPI 월간 다운로드](https://img.shields.io/pypi/dm/kapa-mcp)](https://clickpy.clickhouse.com/dashboard/kapa-mcp)
+[![PyPI 누적 다운로드](https://static.pepy.tech/badge/kapa-mcp)](https://clickpy.clickhouse.com/dashboard/kapa-mcp)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.kapanet--dev%2Fkapa--mcp-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.kapanet-dev/kapa-mcp)
 [![visitors](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet-dev/kapa_mcp/traffic/.traffic/badge-views.json)](https://github.com/kapanet-dev/kapa_mcp)
 [![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet-dev/kapa_mcp/traffic/.traffic/badge-clones.json)](https://github.com/kapanet-dev/kapa_mcp)
+
+감정평가사 기출문제와 감정평가 실무 자료를 AI 클라이언트에서 읽는 로컬 MCP 어댑터입니다.
+**[클라이언트별 설치](https://kapanet-dev.github.io/kapa_mcp/install/) → [버전·도구 18개·실제 문항 확인](https://kapanet-dev.github.io/kapa_mcp/maintenance/#verify-installation) → [제거](https://kapanet-dev.github.io/kapa_mcp/maintenance/#uninstall)**
 
 [MCP 어댑터 유지보수 안내](MAINTENANCE.md) · [보안 취약점 비공개 신고](SECURITY.md)
 
@@ -31,24 +35,20 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 
 ## 설치와 실행
 
-**[Windows PowerShell](docs/install.md#windows-powershell)** 또는 **[macOS / Linux bash·zsh](docs/install.md#macos-linux)** 블록부터 시작하세요. 같은 터미널에 순서대로 붙여 넣으면 준비물을 확인하고, 홈 아래에 공개 원본 네 곳과 별도의 조판 출력 폴더를 준비합니다. 경로를 손으로 바꾸거나 토큰을 만들지 않아도 됩니다.
+기본은 [PyPI 0.2.1](https://pypi.org/project/kapa-mcp/0.2.1/)의 `uvx --python 3.12 kapa-mcp==0.2.1`입니다. **[Windows PowerShell](docs/install.md#windows-powershell)** 또는 **[macOS / Linux bash·zsh](docs/install.md#macos-linux)** 준비 블록부터 [PyPI 설치](docs/install.md#pypi-install)까지 같은 터미널에 순서대로 붙여 넣으세요. 홈 아래에 공개 원본 네 곳과 별도의 조판 출력 폴더를 준비합니다. 경로를 손으로 바꾸거나 토큰을 만들지 않아도 됩니다. `KAPA_WORKSPACE` 또는 `KAPA_JOBS_DIR`가 빠지면 서버가 설정 오류로 종료됩니다.
 
 | 사용할 클라이언트 | 원본 복제 후 선택할 단계 |
 |---|---|
-| Claude Desktop (Windows) | [MCPB 다운로드·SHA-256 확인·설치](docs/install.md#mcpb-pilot-windows) 또는 [수동 stdio](docs/install.md#claude-desktop-local-stdio) |
-| Claude Desktop (macOS) | [수동 stdio](docs/install.md#claude-desktop-local-stdio) |
+| Claude Desktop (Windows) | [PyPI 서버를 JSON에 등록](docs/install.md#claude-desktop-local-stdio) 또는 [MCPB 다운로드·SHA-256 확인·설치](docs/install.md#mcpb-pilot-windows) |
+| Claude Desktop (macOS) | [PyPI 서버를 JSON에 등록](docs/install.md#claude-desktop-local-stdio) |
 | Claude Code | [프로젝트에 CLI로 등록](docs/install.md#use-with-claude-code) |
 | Codex | [CLI로 등록](docs/install.md#use-with-codex) |
 
 [도구 18개와 실제 문항 1개 확인](docs/maintenance.md#verify-installation) · [업데이트](docs/maintenance.md#update) · [등록 제거](docs/maintenance.md#uninstall)
 
-### PyPI 설치: `uvx kapa-mcp` (PyPI 게시 후 사용 가능)
+### MCPB 설치 (Windows 선택 경로)
 
-PyPI 게시 전에는 [고정된 Git 설치](docs/install.md#choose-a-reviewed-revision)를 사용하세요. 게시 후에는 [PyPI 경로 선택 블록](docs/install.md#pypi-install)을 먼저 실행한 뒤 원본을 복제하고 클라이언트를 등록하세요.
-
-### MCPB 설치 (Windows 파일럿)
-
-[기본 rc.2](docs/install.md#mcpb-pilot-windows)와 [보관용 rc.1](docs/install.md#mcpb-archive-rc1)의 해시는 다릅니다. 번들은 서명되지 않았으며 Windows 외 플랫폼에는 설치하지 않습니다. 실제 Desktop 확장 설치·업데이트·제거는 미시험입니다. 소스가 공개되어도 PyPI나 MCP Registry에 자동 등록되지는 않습니다.
+[GitHub 릴리스 v0.2.1](https://github.com/kapanet-dev/kapa_mcp/releases/tag/v0.2.1)의 `kapa-mcp-0.2.1.mcpb`를 사용하세요. [다운로드 블록](docs/install.md#mcpb-pilot-windows)은 SHA-256이 `373fdad1a2984c6f4ed5de6980be0d81886876d75245f1ce54f2ef0600c76b17`인지 확인합니다. 번들은 서명되지 않았으며 Windows 외 플랫폼에는 설치하지 않습니다. 실제 Desktop 확장 설치·업데이트·제거는 미시험입니다.
 
 ## MCP 인터페이스
 
