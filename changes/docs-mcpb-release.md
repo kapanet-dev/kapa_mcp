@@ -1,0 +1,1 @@
+- MCPB 프리릴리스 다운로드·해시 확인·Claude Desktop 설치 및 Codex 등록 안내를 갱신한다.

@@ -10,7 +10,7 @@
 저장소 공개 여부는 접근 권한의 근거가 아니다. 공개 endpoint·터널 배포와 어댑터의
 게시 기능은 제공하지 않는다. 기본 stdio와 명시적으로 켜는 인증된 loopback
 Streamable HTTP를 제공하며 모델 API나 법령 API 키가 필요하지 않다.
-소스 공개와 패키지 배포는 별개이며 패키지 업로드는 계속 금지한다.
+소스 공개와 PyPI 패키지 배포는 별개이며 PyPI 업로드는 계속 금지한다.
 공개되었다고 해서 법적 정확성이나 공식 정답 지위를 보증하지 않는다.
 
 ## 범위와 계약
@@ -106,12 +106,14 @@ workspace/
 누락·잘못된 설정은 stderr에 변수명과 오류를 쓰고 종료 코드 2를 반환한다.
 stdout은 MCP 메시지 전용이다. 설치 후 다른 cwd에서도 `-m kapa_mcp`로 실행 가능하다.
 
-### MCPB 설치 (파일럿, 릴리스 없음)
+### MCPB 설치 (Windows 파일럿)
 
-Windows용 로컬 stdio MCPB를 준비 중이다. **아직 다운로드할 공개 릴리스나 Registry 등록은 없다.**
-MCPB 0.4의 `uv` 런타임을 지원하는 클라이언트가 필요하며 번들에는 원본 저장소나
-자격증명이 포함되지 않는다. 구성 및 검증 범위는 [MCPB 설치 안내](docs/install.md#mcpb-pilot-windows)를 참고한다.
-PyPI 업로드 금지와 공개 endpoint·터널 금지는 그대로다.
+[v0.2.0-rc.1 프리릴리스](https://github.com/kapanet-dev/kapa_mcp/releases/tag/v0.2.0-rc.1)에서
+Claude Desktop용 MCPB를 받을 수 있다. Registry 등록은 아직 없다. Windows에서 해시 확인과
+설치가 성공했으며 업그레이드·제거와 macOS/Linux는 미검증이다. 번들은 서명되지 않았고
+원본 저장소나 자격증명을 포함하지 않는다. 작업공간 준비와 해시 확인은
+[MCPB 설치 안내](docs/install.md#mcpb-pilot-windows)를 참고한다. Codex는 MCPB 대신
+같은 태그로 stdio 서버를 등록한다. PyPI 업로드 금지와 공개 endpoint·터널 금지는 그대로다.
 
 ## MCP 인터페이스
 
