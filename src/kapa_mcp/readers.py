@@ -387,7 +387,7 @@ class Catalog:
                                 r"(?!\\\\[가-힣]+\\(?-i:end\{tabular\}|hfill\})(?=$|[\s&}]))"
                                 # Two row breaks around a Unicode label are not UNC separators.
                                 # Keep repeated separators for ASCII hosts/devices and escaped UNC.
-                                r"(?:\\{3,}(?:[\w.-]+|\?)\\+|\\\\(?:[a-z0-9_.-]+|\?)\\+|\\\\[\w.-]+\\)"
+                                r"(?:\\{3,}(?:[\w.-]+|\?)\\+|\\\\(?:[a-z0-9_.-]+|\?)[\\/]+|\\\\[\w.-]+\\)"
                                 r"[^\s\\/{}]+|"
                                 r"(?<![\w:/])//[^\s/{}]+/[^\s/{}]+")
         pending = [result]
