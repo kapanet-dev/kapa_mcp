@@ -99,6 +99,15 @@ class ChangelogFragmentsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.changelog.read_bytes(), before + b"- New\n\n" + after)
 
+    def test_collect_keeps_indented_heading_with_existing_bullet(self):
+        before = b"## [Unreleased]\n\n- Existing\n  ## Detail\n  Still part of the entry.\n"
+        after = b"\n## [0.1.0]\n\n- Older release\n"
+        self.changelog.write_bytes(before + after)
+        (self.changes / "one.md").write_bytes(b"- New\n")
+        result = self.run_tool("--collect")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.changelog.read_bytes(), before + b"- New\n" + after)
+
     def test_collect_separates_unterminated_existing_bullet(self):
         original = b"## [Unreleased]\n\n- Existing"
         self.changelog.write_bytes(original)

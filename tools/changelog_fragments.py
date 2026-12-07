@@ -13,7 +13,7 @@ from tempfile import mkstemp
 
 FRAGMENT_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}\.md")
 UNRELEASED = b"## [Unreleased]"
-SECTION_HEADING = re.compile(rb" {0,3}#{1,2}(?:[ \t]|$)")
+SECTION_HEADING = re.compile(rb"## ")
 LIST_ITEM = re.compile(rb"(?:[-*+]|[0-9]{1,9}[.)])[ \t]+\S")
 FENCE = re.compile(rb" {0,3}(`{3,}|~{3,})(.*)")
 
