@@ -381,7 +381,14 @@ class Catalog:
                 configured.append(re.compile(r"(?<![\w/])" + re.escape(root) + r"(?=$|[/\s.,;:!?\)\]\}\>\'\"])",
                                              re.I if re.match(r"^[a-z]:", root, re.I) else 0))
         filesystem = re.compile(r"(?i)(?<![a-z])[a-z]:[\\/]|(?<![\w/])/(?:Users|home)/|\bfile://|"
-                                r"(?<!\\)\\{2,}[^\s\\/{}]+[\\/]+[^\s\\/{}]+|"
+                                # A table row break can introduce a percentage or a Korean label
+                                # ending in a TeX command. Keep other Unicode hosts/shares blocked.
+                                r"(?<!\\)(?!(?<=\w)\\\\\d+\\%[가-힣]*\}(?=$|[\s&}]))"
+                                r"(?!\\\\[가-힣]+\\(?-i:end\{tabular\}|hfill\})(?=$|[\s&}]))"
+                                # Two row breaks around a Unicode label are not UNC separators.
+                                # Keep repeated separators for ASCII hosts/devices and escaped UNC.
+                                r"(?:\\{3,}(?:[\w.-]+|\?)\\+|\\\\(?:[a-z0-9_.-]+|\?)\\+|\\\\[\w.-]+\\)"
+                                r"[^\s\\/{}]+|"
                                 r"(?<![\w:/])//[^\s/{}]+/[^\s/{}]+")
         pending = [result]
         while pending:
