@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 설치 및 연결 { #install-and-connect }
 
-일반 권한의 터미널에서 **1. 준비 → 2. 설치 → 3. 연결 → 4. 확인** 순서로 진행하세요. 각 단계에서 내 운영체제의 블록만 통째로 복사해 **같은 터미널**에 붙여 넣으세요. 오류가 나오면 다음 단계로 넘어가지 마세요. 경로를 직접 입력하거나 API 키를 만들 필요가 없습니다. 사용을 마치면 **[5. 제거](maintenance.md#uninstall)**로 이동하세요.
+Claude Code 또는 Codex를 사용할 프로젝트 폴더에서 일반 권한의 터미널을 열고, 모든 단계에서 그 터미널을 유지하세요. **1. 준비 → 2. 설치 → 3. 연결 → 4. 확인** 순서로 진행하세요. 각 단계에서 내 운영체제의 블록만 통째로 복사해 **같은 터미널**에 붙여 넣으세요. 오류가 나오면 다음 단계로 넘어가지 마세요. 경로를 직접 입력하거나 API 키를 만들 필요가 없습니다. 사용을 마치면 **[5. 제거](maintenance.md#uninstall)**로 이동하세요.
 
 ## 1. 경로와 준비물 설정 { #choose-a-reviewed-revision }
 
@@ -95,6 +95,14 @@ esac
 **PowerShell**
 
 ```powershell
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
+$env:KAPA_TRANSPORT = 'stdio'
+$uvBin = Join-Path $env:USERPROFILE '.local/bin'
+if (($env:Path -split ';') -notcontains $uvBin) { $env:Path = "$uvBin;$env:Path" }
+$uvx = (Get-Command uvx -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+$package = 'kapa-mcp==0.2.1'
+$serverArgs = @('--python', '3.12', $package)
 & $uvx --python 3.12 --from $package kapa-mcp-setup --workspace $env:KAPA_WORKSPACE
 if ($LASTEXITCODE -ne 0) { throw 'Source setup failed; stop here' }
 New-Item -ItemType Directory -Force -Path $env:KAPA_JOBS_DIR -ErrorAction Stop | Out-Null
@@ -103,11 +111,18 @@ New-Item -ItemType Directory -Force -Path $env:KAPA_JOBS_DIR -ErrorAction Stop |
 **bash·zsh**
 
 ```bash
+export KAPA_WORKSPACE="$HOME/kapa-workspace-pypi"
+export KAPA_JOBS_DIR="$HOME/kapa-jobs"
+export KAPA_TRANSPORT=stdio
+export PATH="$HOME/.local/bin:$PATH"
+uvx_path=$(command -v uvx) || return 1 2>/dev/null || exit 1
+package='kapa-mcp==0.2.1'
+server_args=(--python 3.12 "$package")
 "$uvx_path" --python 3.12 --from "$package" kapa-mcp-setup --workspace "$KAPA_WORKSPACE" &&
   mkdir -p -- "$KAPA_JOBS_DIR"
 ```
 
-성공하면 마지막에 `# Snapshots installed.` 문구가 표시됩니다. 설치 도구가 출력한 환경 변수 예시는 **붙여 넣지 마세요**. 이 안내에서는 1단계에서 지정한 작업 경로를 그대로 씁니다. PyPI 경로는 패키지 버전을 고정하지만 저장소의 `uv.lock`을 적용하지 않습니다. Windows MCPB는 릴리스의 잠금 파일을 사용합니다.
+성공하면 마지막에 `# Snapshots installed.` 문구가 표시됩니다. 설치 도구가 출력한 환경 변수 예시는 **붙여 넣지 마세요**. 출력 예시의 작업 폴더는 `<workspace>/_kapa_jobs`이지만, 이 안내는 `<home>/kapa-jobs`를 사용합니다. PyPI 경로는 패키지 버전을 고정하지만 저장소의 `uv.lock`을 적용하지 않습니다. Windows MCPB는 릴리스의 잠금 파일을 사용합니다.
 
 ### 기존 조직 주소에서 이전 { #organization-migration }
 
@@ -171,6 +186,8 @@ New-Item -ItemType Directory -Force -Path $env:KAPA_JOBS_DIR -ErrorAction Stop |
 해시가 일치한 뒤 다음 블록으로 다운로드 폴더를 열고 설정에 넣을 두 절대 경로를 출력하세요.
 
 ```powershell
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
 Write-Output "KAPA workspace: $env:KAPA_WORKSPACE"
 Write-Output "KAPA jobs directory: $env:KAPA_JOBS_DIR"
 Invoke-Item -LiteralPath (Join-Path $env:USERPROFILE 'kapa-downloads/v0.2.1')
@@ -184,11 +201,19 @@ MCPB 0.4의 `uv` 런타임을 지원하는 앱이 필요합니다. 첫 실행에
 
 ### Claude Code 연결 { #use-with-claude-code }
 
-Claude Code를 사용할 프로젝트 폴더에서 터미널을 열고 1·2단계에 이어 아래 블록을 실행하세요. `--scope local`은 현재 프로젝트에만 적용됩니다. 같은 이름의 등록이 이미 있으면 덮어쓰지 않습니다. 바꾸려면 [기존 등록을 제거](maintenance.md#uninstall)한 뒤 다시 실행하세요.
+앞에서 프로젝트 폴더에 연 같은 터미널에서 1·2단계에 이어 아래 블록을 실행하세요. `--scope local`은 현재 프로젝트에만 적용됩니다. 같은 이름의 등록이 이미 있으면 덮어쓰지 않습니다. 바꾸려면 [기존 등록을 제거](maintenance.md#uninstall)한 뒤 다시 실행하세요.
 
 **PowerShell**
 
 ```powershell
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
+$env:KAPA_TRANSPORT = 'stdio'
+$uvBin = Join-Path $env:USERPROFILE '.local/bin'
+if (($env:Path -split ';') -notcontains $uvBin) { $env:Path = "$uvBin;$env:Path" }
+$uvx = (Get-Command uvx -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+$package = 'kapa-mcp==0.2.1'
+$serverArgs = @('--python', '3.12', $package)
 Get-Command claude -ErrorAction Stop | Out-Null
 & { $ErrorActionPreference = "Continue"; claude mcp get kapa *> $null }
 if ($LASTEXITCODE -ne 0) {
@@ -200,9 +225,18 @@ if ($LASTEXITCODE -ne 0) {
 **bash·zsh**
 
 ```bash
+export KAPA_WORKSPACE="$HOME/kapa-workspace-pypi"
+export KAPA_JOBS_DIR="$HOME/kapa-jobs"
+export KAPA_TRANSPORT=stdio
+export PATH="$HOME/.local/bin:$PATH"
+uvx_path=$(command -v uvx) || return 1 2>/dev/null || exit 1
+package='kapa-mcp==0.2.1'
+server_args=(--python 3.12 "$package")
 claude mcp get kapa >/dev/null 2>&1 ||
   claude mcp add --scope local --transport stdio kapa --env "KAPA_WORKSPACE=$KAPA_WORKSPACE" --env "KAPA_JOBS_DIR=$KAPA_JOBS_DIR" --env KAPA_TRANSPORT=stdio -- "$uvx_path" "${server_args[@]}"
 ```
+
+성공하면 새 등록 시 `Added` 메시지가 나오며, 이미 등록된 경우 출력 없이 기존 설정을 유지합니다.
 
 ### Codex 연결 { #use-with-codex }
 
@@ -211,6 +245,14 @@ claude mcp get kapa >/dev/null 2>&1 ||
 **PowerShell**
 
 ```powershell
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
+$env:KAPA_TRANSPORT = 'stdio'
+$uvBin = Join-Path $env:USERPROFILE '.local/bin'
+if (($env:Path -split ';') -notcontains $uvBin) { $env:Path = "$uvBin;$env:Path" }
+$uvx = (Get-Command uvx -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+$package = 'kapa-mcp==0.2.1'
+$serverArgs = @('--python', '3.12', $package)
 Get-Command codex -ErrorAction Stop | Out-Null
 & { $ErrorActionPreference = "Continue"; codex mcp get kapa *> $null }
 if ($LASTEXITCODE -ne 0) {
@@ -222,9 +264,18 @@ if ($LASTEXITCODE -ne 0) {
 **bash·zsh**
 
 ```bash
+export KAPA_WORKSPACE="$HOME/kapa-workspace-pypi"
+export KAPA_JOBS_DIR="$HOME/kapa-jobs"
+export KAPA_TRANSPORT=stdio
+export PATH="$HOME/.local/bin:$PATH"
+uvx_path=$(command -v uvx) || return 1 2>/dev/null || exit 1
+package='kapa-mcp==0.2.1'
+server_args=(--python 3.12 "$package")
 codex mcp get kapa >/dev/null 2>&1 ||
   codex mcp add kapa --env "KAPA_WORKSPACE=$KAPA_WORKSPACE" --env "KAPA_JOBS_DIR=$KAPA_JOBS_DIR" --env KAPA_TRANSPORT=stdio -- "$uvx_path" "${server_args[@]}"
 ```
+
+성공하면 새 등록 시 등록 성공 메시지가 나오며, 이미 등록된 경우 출력 없이 기존 설정을 유지합니다.
 
 #### Codex TOML 위치 { #codex-toml-alternative }
 
@@ -237,6 +288,14 @@ MCPB 확장을 설치하지 않은 경우에만 실행하세요. **Claude Deskto
 **PowerShell**
 
 ```powershell
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
+$env:KAPA_TRANSPORT = 'stdio'
+$uvBin = Join-Path $env:USERPROFILE '.local/bin'
+if (($env:Path -split ';') -notcontains $uvBin) { $env:Path = "$uvBin;$env:Path" }
+$uvx = (Get-Command uvx -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+$package = 'kapa-mcp==0.2.1'
+$serverArgs = @('--python', '3.12', $package)
 $config = Join-Path $env:APPDATA 'Claude/claude_desktop_config.json'
 @'
 import json, os, sys, tempfile
@@ -265,6 +324,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Desktop configuration failed' }
 **macOS bash·zsh**
 
 ```bash
+export KAPA_WORKSPACE="$HOME/kapa-workspace-pypi"
+export KAPA_JOBS_DIR="$HOME/kapa-jobs"
+export KAPA_TRANSPORT=stdio
+export PATH="$HOME/.local/bin:$PATH"
+uvx_path=$(command -v uvx) || return 1 2>/dev/null || exit 1
+package='kapa-mcp==0.2.1'
+server_args=(--python 3.12 "$package")
 uv run --no-project --python 3.12 python -I - "$HOME/Library/Application Support/Claude/claude_desktop_config.json" "$uvx_path" "${server_args[@]}" <<'PY'
 import json, os, sys, tempfile
 from pathlib import Path
