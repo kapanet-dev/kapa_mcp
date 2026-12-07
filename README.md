@@ -237,6 +237,12 @@ SHA-256은 다시 확인하고, 계획 시작 시 원문 해시와 요구된 근
 로컬 stdio로 읽은 자료도 클라이언트가 선택한 모델 서비스에 전달될 수 있으므로
 자료 공유 범위는 해당 조직 정책을 따른다.
 
+## Codespaces
+
+GitHub 저장소의 **Code → Codespaces**에서 개발 환경을 열면 CI와 같은 Python 3.12 테스트·문서 빌드 의존성이 설치됩니다.
+긴 합성 테스트도 Codespace 터미널에서 `python -m uv run --locked --extra test python -I -B -m pytest -p no:cacheprovider`로 시작할 수 있습니다.
+Hugging Face(HF)·데이터 API 자격증명과 운영 데이터는 제공되지 않습니다. 서버 포트를 공개하거나 터널을 열지 않습니다.
+
 ## 검증
 
 테스트 의존성을 포함하여 설치한 뒤 전체 synthetic suite를 실행한다.
