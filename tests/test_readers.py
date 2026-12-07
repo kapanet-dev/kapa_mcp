@@ -98,6 +98,13 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(result["common_content"], "공통 지시문")
         self.assertEqual(result["sha256"], hashlib.sha256(self.q1.encode()).hexdigest())
 
+    def test_read_question_preserves_tabular_line_breaks(self):
+        table = (r"\begin{tabular}{cc}\begin{tabular}[c]{@{}c@{}}공시지가\\(원/m$^2$)\end{tabular} & "
+                 r"\begin{tabular}[c]{@{}c@{}}지리적\\위치\end{tabular} \\ \hline\end{tabular}")
+        self.write("kapa_edu_1", "civil_law/37/01.tex", self.q1 + table)
+        result = self.catalog.read_question("edu/1/civil_law/37/01")
+        self.assertEqual(result["content"], self.q1 + table)
+
     def test_answers_cannot_cross_subject_block_or_use_wrong_subject_row(self):
         rows = [f"37,1,A,민법,{i},2" for i in range(1, 41)]
         rows += [f"37,1,A,경제학,{i},4" for i in range(1, 41)]
@@ -617,7 +624,12 @@ class ReaderTests(unittest.TestCase):
         catalog.settings = SimpleNamespace(workspace=catalog.workspace, jobs_dir=PurePosixPath("/root/project"))
         forbidden = ("/workspace/account/kapa", "source /workspace/account/kapa/laws/source.md",
                      "/root/project", "job (/root/project/output.pdf)", "saved /root/project.",
-                     r"\\server\share\file.md", "//server/share/file.md", r'json {"path":"\\\\server\\share\\file"}',
+                     r"\\server\share", r"\\server\share\dir", r"\\?\C:\x", r"\\.\pipe\name",
+                     r"\\192.168.0.1\c$", r"\\서버\공유", r"\\123\%share", r"\\server\share\file.md",
+                     r"\\서버\end{tabular}\dir", r"\\server\\share", r"\\\\서버\\공유",
+                     "//server/share/file.md", r"\\server/share/private.md", r"\\server\share/private.md",
+                     r"\\192.168.1.2/share/private.md", r"\\?\C:/private.md", r"\\.\pipe/name",
+                     r'json {"path":"\\\\server\\share\\file"}',
                      "file:///workspace/account/kapa/source.md", "C:/Users/fixture/data")
         for value in forbidden:
             for as_key in (False, True):
@@ -627,7 +639,12 @@ class ReaderTests(unittest.TestCase):
                    "/workspace/account/kapa-public/README.md", "/root/project-archive/README.md",
                    "prefix/workspace/account/kapa/file.md", "/wiki/root/project",
                    "https://example.test/workspace/account/kapa/source.md", "https://example.test/root/project",
-                   "https://example.test/home/manual", r"\begin{question}{1} text \\ \hline")
+                   "https://example.test/home/manual", r"\begin{question}{1} text \\ \hline",
+                   r"\\(원/m$^2$)\end{tabular}", r"\\[x/y]", r"\\,", r"\\text{a/b}",
+                   r"\\frac{a}{b}", r"\\text{원/m$^2$}", r"일단지 \\ \hline", r"\\\hline",
+                   r"\\위치\end{tabular} &", r"\makecell{사용부문\\제공부문\hfill}",
+                   r"\makecell{도로\\15\%저촉}", r"\makecell{시\\B동\\115}",
+                   r"\begin{tabular}[c]{@{}c@{}}공시지가\\(원/m$^2$)\end{tabular}")
         for value in allowed:
             with self.subTest(value=value):
                 self.assertEqual(catalog.echo(value)["items"][0]["content"], value)
