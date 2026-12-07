@@ -1,0 +1,7 @@
+SPDX-License-Identifier: AGPL-3.0-only
+
+KAPA MCP adapter — see LICENSE for the adapter license.
+
+The MCPB contains the adapter source and a uv dependency lockfile, not Python,
+third-party dependency files, upstream KAPA repositories, or retrieved materials.
+Dependencies installed by uv remain under their respective licenses.

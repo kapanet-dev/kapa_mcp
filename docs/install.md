@@ -16,6 +16,51 @@ locked dependencies, clone the reviewed adapter revision and use
 `uv sync --locked --python 3.12`, then the installed `kapa-mcp` executable.
 The SDK direct requirement stays `mcp==2.3.0`.
 
+## MCPB pilot (Windows)
+
+**No MCPB release or Registry listing is available yet.** The pilot uses an
+MCPB 0.4 client with `uv` runtime support and provisions Python 3.12 and the
+locked dependencies (`mcp==2.3.0`); Python and wheels are not in the bundle.
+The first launch normally needs access to PyPI and, if Python 3.12 is not
+already available to uv, access to the client's Python provisioning source.
+The client must honor the manifest's `uv run --locked --no-build` launch
+arguments. The builder generates a dependency-only uv project from the
+reviewed repository lock. uv installs only locked runtime wheels; the launcher
+runs the bundled source directly without building or installing the adapter.
+If a required wheel is unavailable, installation fails rather than building
+from a source distribution.
+
+When a reviewed release is available, compare the file's SHA-256 to the
+trusted release checksum before opening it. The pilot is unsigned: the hash
+checks integrity, not publisher identity. Open the `.mcpb` in a compatible
+local client, then provide two absolute directories in its extension settings:
+
+- `KAPA_WORKSPACE`: the existing parent of the four reviewed upstream
+  checkouts (prepare them separately using the reviewed revision below).
+- `KAPA_JOBS_DIR`: an isolated output directory outside the source checkouts
+  and the extracted bundle. Create an empty directory first if the client
+  requires an existing directory for its picker.
+
+No token is needed. The bundle runs only via local stdio and does not clone
+sources or change client settings by itself. An empty existing workspace is
+sufficient for the protocol smoke test (`initialize` and `tools/list`), not
+for source lookup or typesetting. No Desktop UI installation, upgrade,
+uninstall, or other client behavior is established by that smoke test.
+
+Maintainers can build locally with Python 3.12 (no dependency installation
+needed for the build):
+
+```powershell
+python -I -B scripts/build_mcpb.py --output dist/mcpb
+```
+
+Use a new output directory for each build. The builder writes the unsigned
+bundle, `.sha256`, and a resolved `server.json` with the hash of that exact
+bundle. The tracked `server.json` is a template: its URL is a placeholder and
+its current pilot hash is informational; always use the generated output for
+a later authorized release. See the official [MCPB manifest specification](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md)
+and [Registry package types](https://modelcontextprotocol.io/registry/package-types#mcpb-packages).
+
 ## Windows PowerShell
 
 Run in a normal terminal. Choose a new dedicated directory on a local disk,

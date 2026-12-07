@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: MCPB release (disabled draft)
+
+on:
+  workflow_dispatch:
+  # Only after separate approval: replace the manual trigger with
+  # push:
+  #   tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    # Keep the entire job disabled, including for manual dispatch. After approval,
+    # replace this with a tag-push guard and grant contents: write to this job only.
+    if: ${{ false }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build and compare two independent outputs
+        shell: pwsh
+        run: |
+          python -I -B scripts/build_mcpb.py --tag "$env:GITHUB_REF_NAME" --output dist/first
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -I -B scripts/build_mcpb.py --tag "$env:GITHUB_REF_NAME" --output dist/second
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bundle = Get-Item dist/first/*.mcpb
+          $second = Get-Item dist/second/*.mcpb
+          if ((Get-FileHash $bundle).Hash -cne (Get-FileHash $second).Hash) {
+            throw 'MCPB builds differ'
+          }
+      - name: Attach artifacts to the existing release (disabled)
+        if: ${{ false }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $bundle = Get-Item dist/first/*.mcpb
+          gh release upload "$env:GITHUB_REF_NAME" $bundle.FullName "$($bundle.FullName).sha256" dist/first/server.json
