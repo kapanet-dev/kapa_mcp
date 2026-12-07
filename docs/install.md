@@ -4,10 +4,10 @@
 ## Choose a reviewed revision
 
 Replace `REVIEWED_TAG_OR_FULL_COMMIT` below with a published tag or full commit
-SHA containing this installer. Prefer an immutable full SHA; do not use `main`
-for reproducible installations. Use the **same ref** for setup and every client.
-These instructions become available when this change is merged/published; no
-release tag is assumed to exist.
+SHA containing this installer. The current reviewed tag is `v0.2.0-rc.1`
+(commit `b482319bb02fd1d92879e1f8f83963ec160cba02`). Prefer an immutable full
+SHA; do not use `main` for reproducible installations. Use the **same ref** for
+setup and every client.
 
 `uvx --from git+https://github.com/kapanet-dev/kapa_mcp@<ref> kapa-mcp` runs the
 existing console entry point. Git installation resolves Python dependencies;
@@ -18,8 +18,10 @@ The SDK direct requirement stays `mcp==2.3.0`.
 
 ## MCPB pilot (Windows)
 
-**No MCPB release or Registry listing is available yet.** The pilot uses an
-MCPB 0.4 client with `uv` runtime support and provisions Python 3.12 and the
+The [v0.2.0-rc.1 pre-release](https://github.com/kapanet-dev/kapa_mcp/releases/tag/v0.2.0-rc.1)
+provides `kapa-mcp-0.2.0.mcpb`, its `.sha256` file, and `server.json`. There is
+no MCP Registry listing yet. The pilot uses an MCPB 0.4 client with `uv` runtime
+support and provisions Python 3.12 and the
 locked dependencies (`mcp==2.3.0`); Python and wheels are not in the bundle.
 The first launch normally needs access to PyPI and, if Python 3.12 is not
 already available to uv, access to the client's Python provisioning source.
@@ -30,22 +32,45 @@ runs the bundled source directly without building or installing the adapter.
 If a required wheel is unavailable, installation fails rather than building
 from a source distribution.
 
-When a reviewed release is available, compare the file's SHA-256 to the
-trusted release checksum before opening it. The pilot is unsigned: the hash
-checks integrity, not publisher identity. Open the `.mcpb` in a compatible
-local client, then provide two absolute directories in its extension settings:
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+   [Git](https://git-scm.com/downloads). In PowerShell, prepare a new dedicated
+   workspace on a local disk (not a redirected or symlinked home folder), using
+   the same release ref as the bundle:
 
-- `KAPA_WORKSPACE`: the existing parent of the four reviewed upstream
-  checkouts (prepare them separately using the reviewed revision below).
-- `KAPA_JOBS_DIR`: an isolated output directory outside the source checkouts
-  and the extracted bundle. Create an empty directory first if the client
-  requires an existing directory for its picker.
+   ```powershell
+   $workspace = Join-Path $HOME 'kapa-workspace'
+   $jobs = Join-Path $workspace '_kapa_jobs'
+   uvx --from git+https://github.com/kapanet-dev/kapa_mcp@v0.2.0-rc.1 kapa-mcp-setup --workspace $workspace
+   if ($LASTEXITCODE -ne 0) { throw 'Setup failed; do not install the extension' }
+   ```
+
+   This prepares the four pinned upstream checkouts. Set `$workspace` to a new
+   absolute path on a local disk if the example home directory is redirected.
+2. Download `kapa-mcp-0.2.0.mcpb` from the pre-release link above. In
+   PowerShell, verify the downloaded file before opening it (replace the path):
+
+   ```powershell
+   $bundle = 'C:\path\to\kapa-mcp-0.2.0.mcpb'
+   $expected = 'a4e39b801fc1dea564a6e119ea590bfc130bb5fd075c92fb79e34f277c1e179d'
+   if ((Get-FileHash -Algorithm SHA256 -LiteralPath $bundle).Hash -ne $expected) { throw 'SHA-256 mismatch; do not open the bundle' }
+   ```
+
+   The bundle is unsigned: the hash checks integrity, not publisher identity.
+3. Open the `.mcpb` in Claude Desktop, or drag it into **Settings → Extensions**.
+   Follow the installation prompts and set these absolute paths in the extension
+   settings:
+
+   - `KAPA_WORKSPACE`: the workspace prepared above, parent of the four checkouts.
+   - `KAPA_JOBS_DIR`: an isolated output directory outside the source checkouts
+     and extracted bundle, such as `$jobs` above. Create an empty directory first
+     if the client requires an existing directory for its picker.
 
 No token is needed. The bundle runs only via local stdio and does not clone
 sources or change client settings by itself. An empty existing workspace is
 sufficient for the protocol smoke test (`initialize` and `tools/list`), not
-for source lookup or typesetting. No Desktop UI installation, upgrade,
-uninstall, or other client behavior is established by that smoke test.
+for source lookup or typesetting. On 2026-12-07 the maintainer verified the hash
+and installed the extension successfully in Claude Desktop on Windows. Upgrade
+and uninstall remain untested; macOS and Linux have not been tested.
 
 Maintainers can build locally with Python 3.12 (no dependency installation
 needed for the build):
@@ -147,6 +172,14 @@ Use forward slashes for Windows paths, or escape backslashes as `\\`.
 ```
 
 Quit and restart Desktop after saving. No token or model API key belongs here.
+
+## Use with Codex
+
+The `.mcpb` is for Claude Desktop, not a Codex installation format. Register the
+same local stdio server with `codex mcp add` using the current reviewed tag
+`v0.2.0-rc.1`: follow the [Windows](#windows-powershell) or
+[macOS / Linux](#macos-linux) setup and Codex registration commands above, using
+that tag for `$ref` or `ref`.
 
 ## Codex TOML alternative
 

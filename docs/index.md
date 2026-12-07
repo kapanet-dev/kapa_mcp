@@ -3,6 +3,9 @@
 
 Connect stored Korean appraisal-exam questions and research sources to Claude Code,
 Claude Desktop or Codex. Start with [installation](install.md), then [verification](maintenance.md).
+A Windows Claude Desktop MCPB pilot is available in the
+[v0.2.0-rc.1 pre-release](https://github.com/kapanet-dev/kapa_mcp/releases/tag/v0.2.0-rc.1);
+see the [MCPB instructions](install.md#mcpb-pilot-windows) for setup and verification status.
 
 ## Safety boundaries
 
