@@ -1002,9 +1002,12 @@ class Catalog:
 
     @_bounded
     def route_task(self, task):
+        snapshots, warnings = self._skill_comparisons.try_begin_route(task)
         result = self.search_knowledge(task, limit=10)
         self._refresh_provenance(result)
-        comparisons, warnings = self._skill_comparisons.route(task, result["dependency"])
+        comparisons = []
+        if snapshots is not None:
+            comparisons, warnings = self._skill_comparisons.route(task, result, snapshots)
         return {"task": task, "entry_documents": list(ENTRY_DOCUMENTS), "candidates": result["items"],
                 "comparisons": comparisons,
                 "repositories": result["repositories"],

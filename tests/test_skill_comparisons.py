@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from kapa_mcp.config import Settings
+from kapa_mcp import skill_comparisons as consumer
 from kapa_mcp.readers import Catalog, ENTRY_DOCUMENTS
 from kapa_mcp.skill_comparisons import BLOB_URL, COMPENSATION, INDEX, PAGE, PURPOSES, RELATIONS, WORKFLOW, Snapshot
 
@@ -42,7 +43,7 @@ def commit(root):
 
 
 @pytest.fixture
-def pilot(tmp_path):
+def pilot(tmp_path, monkeypatch):
     workspace = tmp_path.resolve()
     skills, knowledge = workspace / "kapa_skills", workspace / "kapa_knowledge"
     for root in (skills, knowledge):
@@ -52,7 +53,7 @@ def pilot(tmp_path):
     source = ("부 칙 <법률 제123호, 2007. 10. 17.> ① 본문이다. 다만, " + QUOTE +
               " 부 칙 <법률 제123호, 2008. 10. 17.> ① 본문이다. 다만, 다른 공포 묶음이다.\n")
     source_hash = hashlib.sha256(save(skills, ADDENDUM, source).read_bytes()).hexdigest()
-    save(skills, "00-kapa-start/SKILL.md", f"[Workflow](../{WORKFLOW})\n")
+    save(skills, "00-kapa-start/SKILL.md", f"[Workflow](../{WORKFLOW})\n[Practitioner](../docs/PRACTITIONER.md)\n")
     save(skills, WORKFLOW, "[Land](../../../docs/comparisons/land.md)\n")
     save(skills, "docs/PRACTITIONER.md", "[Land](comparisons/land.md)\n")
     pin = commit(skills)
@@ -92,8 +93,11 @@ def pilot(tmp_path):
                 "claims": [claim], "edges": edges, "external_checks": {}, "checks": [{"id": "check/land/purpose",
                     "claim_refs": [cid], "allowed_values": [1], "fact_key": "purpose_count", "question": "Confirm purpose?",
                     "unknown_action": "hold"}], "relation_refs": [{"type": "cites", "from": NODE, "to": "skill/land"}]}]}
-    write_json(skills, INDEX, data)
+    index_path = write_json(skills, INDEX, data)
     revision = commit(skills)
+    # Substitute a reviewed producer fixture, never a trust-on-first-use production path.
+    monkeypatch.setattr(consumer, "PRODUCER_REVISION", revision)
+    monkeypatch.setattr(consumer, "PRODUCER_HASHES", {INDEX: consumer.digest(index_path.read_bytes()), PAGE: page_hash})
     write_json(knowledge, "deps.lock", {"kapa_skills": {"commit": revision}})
     save(knowledge, "issues/land/README.md", "# 토지\n보상 근거\n")
     save(knowledge, "relations/relations.jsonl", "")
@@ -119,7 +123,11 @@ def test_navigation_and_exact_source_range(pilot):
     candidate, = route["comparisons"]
     assert {p["purpose"] for p in candidate["purpose_candidates"]} == {"general", "collateral"}
     assert candidate["knowledge_join_allowed"] is True
-    assert WORKFLOW in catalog.read_document(route["entry_documents"][0])["content"]
+    entry = catalog.read_document(route["entry_documents"][0])["content"]
+    assert WORKFLOW in entry and consumer.PRACTITIONER in entry
+    guide = catalog.read_document(candidate["practitioner_id"])
+    assert guide["head_verified"] and guide["revision"] == revision
+    assert "(comparisons/land.md)" in guide["content"]
     assert PAGE in catalog.read_document(candidate["workflow_id"])["content"]
     assert candidate["page_id"] == PAGE_ID
     assert "`addendum.selected`" in catalog.read_document(PAGE_ID)["content"]
@@ -177,25 +185,51 @@ def test_bad_snapshot_falls_back(pilot, failure):
     assert_fallback(catalog)
 
 
-def test_revision_change_during_read_falls_back(pilot):
-    catalog, skills, _, _, _ = pilot
-    original = Snapshot.read
+@pytest.mark.parametrize("changed_repo", ["skills", "knowledge"])
+@pytest.mark.parametrize("stage", ["search-skills", "search-lock", "search-knowledge", INDEX, RELATIONS, PAGE,
+                                   ADDENDUM, "final-lock", "recheck-skills", "recheck-knowledge"])
+def test_revision_change_between_reads_falls_back(pilot, changed_repo, stage):
+    catalog, skills, knowledge, _, _ = pilot
+    root = skills if changed_repo == "skills" else knowledge
     changed = False
+    counts = {}
+    legacy = Catalog._read
+    comparison = Snapshot.read
 
-    def read(self, path, oid):
+    def mutate():
         nonlocal changed
-        result = original(self, path, oid)
-        if path == INDEX and not changed:
+        if not changed:
             changed = True
-            save(skills, "new.txt", "new revision")
-            commit(skills)
+            save(root, "new.txt", "new revision")
+            commit(root)
+
+    def read_legacy(self, repo, path):
+        result = legacy(self, repo, path)
+        if (stage, repo, path) in {
+            ("search-skills", "kapa_skills", "00-kapa-start/SKILL.md"),
+            ("search-lock", "kapa_knowledge", "deps.lock"),
+            ("search-knowledge", "kapa_knowledge", "issues/land/README.md"),
+        }:
+            mutate()
         return result
 
-    with patch.object(Snapshot, "read", read):
+    def read_comparison(self, path, oid):
+        result = comparison(self, path, oid)
+        counts[path] = counts.get(path, 0) + 1
+        boundary = path
+        if path == "deps.lock":
+            boundary = "final-lock" if counts[path] == 1 else "recheck-knowledge"
+        elif path == INDEX and counts[path] == 2:
+            boundary = "recheck-skills"
+        if boundary == stage:
+            mutate()
+        return result
+
+    with patch.object(Catalog, "_read", read_legacy), patch.object(Snapshot, "read", read_comparison):
         route = catalog.route_task("토지")
     assert changed and route["comparisons"] == []
     assert route["entry_documents"] == list(ENTRY_DOCUMENTS)
-    assert "skill_comparisons_withheld: revision_changed" in route["warnings"]
+    assert any(w.startswith("skill_comparisons_withheld:") for w in route["warnings"])
 
 
 def test_lock_mismatch_keeps_skills_only(pilot):
@@ -228,3 +262,76 @@ def test_relation_cursor_is_bound_and_expires(pilot):
     save(skills, "new.txt", "different revision")
     commit(skills)
     assert catalog.get_skill_relations(NODE, ["cites"], cursor)["status"] == "withheld"
+
+
+@pytest.mark.parametrize("field", ["table", "scope", "intake", "method-role", "claim", "locator", "gate-edge",
+                                   "wrong-target", "evidence", "coverage", "external", "relation-ref"])
+def test_rehashed_producer_mutations_do_not_become_approved(pilot, field):
+    catalog, skills, _, _, data = pilot
+    asset = data["assets"][0]
+    use = asset["uses"][0]
+    page = (skills / PAGE).read_text(encoding="utf-8")
+    claim = asset["claims"][0]
+    evidence = asset["evidence"][0]
+    target = VERSION + "#a70-p5"
+    if field == "table":
+        page = page.replace("# Pilot", "# Pilot\n| stale | table |")
+    elif field in {"scope", "intake"}:
+        use[{"scope": "object_scope", "intake": "intake"}[field]] = "changed"
+        page = page.replace("### general", "### general\n| changed |")
+    elif field == "method-role":
+        use["method_uses"] = [{"id": "method_use/land/general/fixture", "role": "cross_check",
+                               "label": "Fixture", "claim_refs": [claim["claim_id"]]}]
+        page = page.replace("### general", "### general\n| Fixture (cross_check) |")
+    elif field == "claim":
+        claim["text"] = "changed"
+        page = page.replace("fixture → fixture", "fixture → changed")
+    elif field == "locator":
+        evidence["locator"]["paragraph"] = 2
+        evidence["locator_label"] = evidence["locator_label"].replace("①", "②")
+        page = page.replace("①", "②")
+    elif field in {"gate-edge", "wrong-target"}:
+        source = "use/land/tax" if field == "gate-edge" else NODE
+        asset["edges"].append({"type": "governed_by", "from": source, "to": target, "role": "primary",
+                               "status": "source_checked", "claim_refs": [claim["claim_id"]]})
+        page = page.replace("### tax" if source.endswith("tax") else "### general", f"### {source.split('/')[-1]}\n{target}")
+        registry = json.loads((skills / RELATIONS).read_bytes())
+        registry[0]["from"] = target
+        data["relations_sha256"] = consumer.digest(write_json(skills, RELATIONS, registry).read_bytes())
+    elif field == "evidence":
+        excerpt = QUOTE.replace("선택한 ", "")
+        evidence["quote"] = evidence["sentences"][0]["quote"] = excerpt
+        page = page.replace(QUOTE, excerpt)
+    elif field == "coverage":
+        asset["uses"][-1]["coverage"] = "direct"
+        page = page.replace("### tax", "### tax\nDirect")
+    elif field == "external":
+        asset["external_checks"]["tax"] = [{"label": "Unreviewed"}]
+        page = page.replace("### tax", "### tax\nUnreviewed")
+    else:
+        asset["relation_refs"][0]["to"] = "skill/item-2"
+        page = page.replace("### general", "### general\nskill/item-2")
+    data["page_sha256"] = consumer.digest(save(skills, PAGE, page).read_bytes())
+    write_json(skills, INDEX, data)
+    commit(skills)
+    assert_fallback(catalog)
+
+
+def test_exact_law_and_standard_locators_reject_truncated_provisos():
+    for kind, heading, version, path, prefix, selector in (
+        ("law", "### 제12조(비교)", "law/006140@254883", "laws/example/example/source.md",
+         "## 법 — 예\n<https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=254883>\n", {"article": 12}),
+        ("standard", "## [610-1] 비교", "apps@2100000229230", "appraisal-practice-standards/example/example/source.md",
+         "# 예\n<https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000229230>\n", {"section": "610-1"}),
+    ):
+        sentence = "다만, 조건을 모두 충족해야 예외를 적용한다."
+        source = f"{prefix}{heading}\n\n① 본문이다. {sentence} <개정 2025. 1. 1.>\n\n1. 별도 항목\n"
+        row = {"kind": kind, "line": 5, "quote": sentence, "heading": heading, "version": version}
+        if kind == "law":
+            row["instrument"] = "## 법 — 예"
+        data = {"kind": "source", "path": path, "quote": sentence, "sentences": [row],
+                "locator": {"kind": kind, "version": version, "paragraph": 1, "sentence_part": "proviso", **selector}}
+        assert consumer.evidence_ranges(data, source)[0]["content"] == sentence
+        data["quote"] = row["quote"] = "예외를 적용한다."
+        with pytest.raises(consumer.Withheld, match="evidence_locator_mismatch"):
+            consumer.evidence_ranges(data, source)

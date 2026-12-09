@@ -130,6 +130,8 @@ if ($LASTEXITCODE -ne 0) { throw '설치 버전 확인 실패' }
 - 토지 비교는 비교 색인이 있는 깨끗한 skills 체크아웃과 인용 고정본 Git 이력이 필요하다.
   `kapa_route_task(task='공익사업 보상 취득 토지')`에서 비교 페이지와 리비전을 받은 뒤
   해당 페이지 및 `kapa_read_skill_evidence(evidence_id='act70.version.effective', revision=…)`를 확인한다.
+  비교 리더는 `ad46a72`의 검토된 생성 색인·페이지 전체 SHA-256을 독립적으로 고정한다.
+  새 산출물은 skills 생성기 검사와 독립 검토를 거쳐 리더의 생성물 해시를 함께 갱신해야 한다.
   배포판의 기존 upstream 고정값은 이 소스 변경으로 자동 갱신되지 않는다.
 - 읽은 원문의 revision·sha256·head_verified와 경고를 보존한다.
   어댑터 HEAD와 원본 revision은 서로 다른 값이다. SDK 점검만으로 실제 제품 연결을 단정하지 않는다.
