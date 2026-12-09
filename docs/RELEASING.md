@@ -74,3 +74,13 @@
 > **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.
 >
 > *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*
+
+### 마켓 계약 v2: 두 저장소를 한 단위로 검토
+
+먼저 허브 PR(기준 `10f4bd6`, v2 원본 `97c89ba8223526aafcd2c6f2d64dfe200077052b`)을 병합한다. 이 단계만으로는 게시가 바뀌지 않는다. 허브 main의 `tools/update_sync/marketplace_v2.py` SHA-256이 `7804b21a0ee8f118944b396393cf5765d73637a8cece733f85f0290d073e8a46`인지 확인한 뒤 MCP PR을 병합한다. squash로 commit이 달라져도 검증기 바이트는 일치해야 한다. MCP `tools/vendor/marketplace_v2.py`는 그 파일의 무수정 사본이다. 양쪽의 보호 CI/리뷰와 producer→verifier→gate 왕복 전에는 운영 환경을 열지 않는다. v1은 허브의 기존 조합용으로만 남고 v2 실패 시 fallback하지 않는다.
+
+`candidate-staging`의 `REQUIRED_CLAUDE_VERSION`은 시험할 실제 Claude Code 버전이다. 현재 생성 행은 Linux x86_64/Python 3.12/Claude Code 하나(두 플랫폼 시험은 fixture)이며, Codex에는 MCP 행을 만들지 않는다. `payload.v2.json`은 B의 실행 파일과 네 Git bundle, A closure digest, release identity, 행별 파일 전체를 고정한다. U4 승인 전에는 패키지나 호스트 합격을 주장하지 않는다.
+
+이전 단일 `row` approval은 폐기한다. `APPROVED_HANDOFF`에는 `candidate`, `u4`, `release_id`, `evidence_sha256`에 더해 `package_sha256`, `payload_sha256`, `required_rows`(행별 closure digest), `report_digests`(정렬 키·compact ASCII JSON 보고서별 digest), `sequence`, `withdrawn_sequences`가 필요하다. 후보가 아닌 보호 환경에서 가져온다. `u4-<run>-<attempt>`의 `evidence.json`은 `{ "reports": { "행 ID": { ... } } }`다. 실제 U4 runner는 각 호스트에서 시작한 패키지 바이트·contained bootstrap·wheel·네 HEAD·읽기·복구를 확인해야 한다. 기존 합격 필드만 옮기거나 단일 행을 복제하지 않는다.
+
+U4 전용 `tools/u4_trial.py:rehearse`에는 보호 staging 쪽에서만 issuer/candidate receipts, 승인 digest, 신뢰한 현재 run/attempt, 시험할 패키지 바이트와 격리 시험 콜백을 넘긴다. `authorize-u4.yml`의 성공 run 산출물 `authorization-<run>-<attempt>`에는 `authorization.json` 하나만 허용한다. 승인은 `schema=2`, `audience=kapa-u4`, `binding`(후보 receipt, payload/package digest, 전체 row closure digest), run/attempt, 만료 epoch 초를 고정한다. 이 runner는 stable.lock·production jobs·배포 권한을 받지 않는다. 운영 플러그인 기동 시에는 별도로 인증한 `stable.lock` digest와 `promotion.v2.json`만 hub verifier의 `serve`에 넘긴다. U4 승인으로 대체할 환경변수나 플래그는 없다. 실제 issuer/U4와 플러그인·허브 운영 연결은 후속 PR 및 실호스트 시험 전까지 비활성으로 둔다.

@@ -44,6 +44,7 @@ def witnesses(tmp):
         'downloaded artifact digest':dict(p=f,receipt=ident),'protected candidate tag':dict(c=ident,tag='main'),
         'tag target':dict(api=SimpleNamespace(get=lambda _:dict(sha='b'*40)),tag='v0.3.0',c=ident),
         'staging ref':dict(run={'head_branch':'main'},tag='v0.3.0'),
+        'authorization artifact contents':dict(z=SimpleNamespace(namelist=lambda:['x'])),
         'unexpected proof contents':dict(z=SimpleNamespace(namelist=lambda:['x'])),
         'U4 evidence digest':dict(raw=b'x',approval={'evidence_sha256':invalid}),
         'unverified U4 closure':dict(evidence={'candidate':{}},c=ident),
@@ -57,7 +58,7 @@ def witnesses(tmp):
 
 
 def gates():
-    for module in ('stage_candidate','staged_handoff','promote_candidate'):
+    for module in ('stage_candidate','staged_handoff','promote_candidate','u4_trial'):
         for n in ast.walk(ast.parse((TOOLS/(module+'.py')).read_text('utf8'))):
             if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='need':
                 label=n.args[1]; name=label.value if isinstance(label,ast.Constant) else ast.unparse(label)

@@ -16,7 +16,7 @@ CASES = {
     'unowned artifact': lambda api,a: api.responses['actions/artifacts/5']['workflow_run'].update(id=11),
     'tag target': lambda api,a: api.responses['commits/v0.3.0'].update(sha='c'*40),
     'U4 evidence digest': lambda api,a: a.update(evidence_sha256='0'*64),
-    'unverified U4 closure': lambda api,a: a.update(row='other host'),
+    'unverified U4 closure': lambda api,a: a.update(required_rows={'other':'0'*64}),
     'release identity': lambda api,a: api.release.update(tag_name='v0.3.1'),
     'immutable release required': lambda api,a: api.release.update(immutable=False),
     'release asset digest': lambda api,a: api.release['assets'][0].update(digest='sha256:'+'0'*64),
@@ -27,7 +27,7 @@ def compile_mutant(label):
     tree=ast.parse(inspect.getsource(pc)); replaced=[]
     class Remove(ast.NodeTransformer):
         def visit_Call(self,n):
-            if (isinstance(n.func,ast.Name) and n.func.id=='need' and isinstance(n.args[1],ast.Constant)
+            if (((isinstance(n.func,ast.Name) and n.func.id=='need') or (isinstance(n.func,ast.Attribute) and n.func.attr=='gate')) and isinstance(n.args[1],ast.Constant)
                     and n.args[1].value==label):
                 replaced.append(n.lineno)
                 return ast.copy_location(ast.Constant(None),n)
