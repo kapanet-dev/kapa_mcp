@@ -2,6 +2,10 @@
 <!-- mcp-name: io.github.kapanet-dev/kapa-mcp -->
 # Local KAPA MCP adapter
 
+> **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.
+>
+> *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*
+
 [![PyPI 버전](https://img.shields.io/pypi/v/kapa-mcp)](https://pypi.org/project/kapa-mcp/)
 [![PyPI 월간 다운로드](https://img.shields.io/pypi/dm/kapa-mcp)](https://clickpy.clickhouse.com/dashboard/kapa-mcp)
 [![PyPI 누적 다운로드](https://static.pepy.tech/badge/kapa-mcp)](https://clickpy.clickhouse.com/dashboard/kapa-mcp)
