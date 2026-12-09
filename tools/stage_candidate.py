@@ -24,6 +24,22 @@ def need(ok, message):
         raise ValueError(message)
 
 
+def check_baseline(actual):
+    need(actual == BASE_HASH, 'baseline wheel digest')
+
+
+def check_head(actual, expected):
+    need(actual == expected, 'installed revision')
+
+
+def check_lock(lock, skills):
+    need(lock['commit'] == lock['vendor']['commit'] == skills, 'knowledge skills pin')
+
+
+def check_vendor(blob, approved):
+    need(hashlib.sha256(blob).hexdigest() == approved, 'vendor bytes')
+
+
 def run(*args, cwd=None):
     return subprocess.check_output([str(a) for a in args], cwd=cwd)
 
@@ -73,7 +89,7 @@ def stage(out, dist, tag, mirrors=None):
             wheel = assets/BASE_WHEEL.rsplit('/',1)[1]
             with urllib.request.urlopen(BASE_WHEEL, timeout=90) as r, wheel.open('xb') as f:
                 shutil.copyfileobj(r,f)
-            need(digest(wheel) == BASE_HASH, 'baseline wheel digest')
+            check_baseline(digest(wheel))
             for name in ('uv.lock','pyproject.toml'):
                 (work/name).write_bytes(run('git','show',f'{BASE}:{name}',cwd=ROOT))
         else:
@@ -95,11 +111,13 @@ def stage(out, dist, tag, mirrors=None):
             run('git','bundle','create',assets/(repo+'.bundle'),'refs/heads/snapshot',cwd=target)
         skills = pins['kapa_skills']['commit']; knowledge = pins['kapa_knowledge']['commit']
         lock = json.loads(run('git','show',knowledge+':deps.lock',cwd=work/'kapa_knowledge'))['kapa_skills']
-        need(lock['commit'] == lock['vendor']['commit'] == skills,'knowledge skills pin')
+        check_lock(lock,skills)
         if slot == 'B':
+            run('git','-c','core.longpaths=true','checkout','--detach',skills,cwd=work/'kapa_skills')
+            run(sys.executable,'-I','-B',work/'kapa_skills/tools/comparisons.py','--check',cwd=work/'kapa_skills')
             for path, h in lock['vendor']['files'].items():
                 for repo, spec in [('kapa_skills',skills+':'+path),('kapa_knowledge',knowledge+':vendor/kapa_skills/'+path)]:
-                    need(hashlib.sha256(run('git','cat-file','blob',spec,cwd=work/repo)).hexdigest()==h,'vendor bytes')
+                    check_vendor(run('git','cat-file','blob',spec,cwd=work/repo),h)
         files = {p.name:{'size':p.stat().st_size,'sha256':digest(p),'url':f'https://github.com/kapanet-dev/kapa_mcp/releases/download/{tag}/{slot}-{p.name}'} for p in assets.iterdir()}
         locks[slot] = {'files':files,'pins':{r:v['commit'] for r,v in pins.items()},'wheel':wheel.name}
     write(out/'closures.json',locks)
@@ -118,10 +136,17 @@ def dry_run(staged, sandbox):
             run(python,'-I','-m','pip','--isolated','install','--no-index','--only-binary=:all:','--find-links',assets,assets/closure['wheel'])
             for repo,rev in closure['pins'].items():
                 run('git','-c','core.longpaths=true','clone','-qb','snapshot',assets/(repo+'.bundle'),root/repo)
-                need(run('git','rev-parse','HEAD',cwd=root/repo).decode().strip()==rev,'installed revision')
+                check_head(run('git','rev-parse','HEAD',cwd=root/repo).decode().strip(),rev)
         run(python,'-I','-B',ROOT/'tools/stage_probe.py',root,jobs,slot)
 
 
 if __name__ == '__main__':
-    p=argparse.ArgumentParser(); p.add_argument('stage',type=Path); p.add_argument('dist',type=Path); p.add_argument('tag'); p.add_argument('--mirrors',type=Path); a=p.parse_args()
-    stage(a.stage.resolve(),a.dist.resolve(),a.tag,a.mirrors); dry_run(a.stage.resolve(),a.stage.resolve().with_name(a.stage.name+'-trial'))
+    p=argparse.ArgumentParser(); sub=p.add_subparsers(dest='operation',required=True)
+    make=sub.add_parser('prepare'); make.add_argument('stage',type=Path); make.add_argument('dist',type=Path); make.add_argument('tag'); make.add_argument('--mirrors',type=Path)
+    trial=sub.add_parser('rehearse'); trial.add_argument('stage',type=Path); trial.add_argument('sandbox',type=Path)
+    a=p.parse_args()
+    if a.operation=='prepare': stage(a.stage.resolve(),a.dist.resolve(),a.tag,a.mirrors)
+    else:
+        need(sys.platform=='linux' and Path('/proc/self/ns/net').readlink()!=Path('/proc/1/ns/net').readlink()
+             and {line.split(':',1)[0].strip() for line in Path('/proc/net/dev').read_text().splitlines()[2:]} == {'lo'}, 'isolated network namespace required')
+        dry_run(a.stage.resolve(),a.sandbox.resolve())
