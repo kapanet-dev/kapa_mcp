@@ -348,7 +348,11 @@ def evidence_ranges(record, source):
                                else f'[{text(locator["section"], 40)}]')
                     require(re.sub(r"^#+ ", "", key[0]).startswith(heading), "evidence_locator_mismatch")
                     # The indexed sentence is always on the exact registered line as well.
-                    require(quote in select_unit("\n".join(lines[start:end]), locator), "evidence_locator_mismatch")
+                    unit = select_unit("\n".join(lines[start:end]), locator)
+                    # Top-level items quote the body; inventory locators retain the number.
+                    if locator is top and "item" in locator:
+                        unit = re.sub(r"^\d+(?:의\d+)?\. ", "", unit)
+                    require(quote == unit, "evidence_locator_mismatch")
         # Verify the normalized range against the blob, then return only that range.
         out.append({"content": quote, "line": line + 1, "edition": version, "source_url": source_url,
                     "promulgation_id": promulgation_id})
