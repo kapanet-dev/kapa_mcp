@@ -318,35 +318,41 @@ def _capture_git(command, env):
     _request_budget(require_bytes=1)
     query = _QUERY.get()
     limit = min(MAX_BYTES, query["byte_limit"] - query["bytes_read"]) if query is not None else MAX_BYTES
+    separator = query.get("git_record_separator") if query is not None else None
+    record_limit = query["entry_limit"] - query["entries_visited"] if separator else None
+    records = 0
     overflow, complete, failed = threading.Event(), threading.Event(), threading.Event()
     proc = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
     def drain():
+        nonlocal records
         try:
             while True:
                 block = proc.stdout.read(min(65536, limit + 1 - len(data)))
                 if not block:
                     break
                 data.extend(block)
-                if len(data) > limit:
+                if separator:
+                    records += block.count(separator)
+                if len(data) > limit or (record_limit is not None and records > record_limit):
                     overflow.set()
                     break
-        except (OSError, ValueError):
+        except BaseException:
             failed.set()
         finally:
             complete.set()
     try:
         reader = threading.Thread(target=drain, daemon=True)
         reader.start()
-    except Exception:
+    except BaseException:
         try:
             proc.kill()
             proc.wait(timeout=1)
         finally:
             proc.stdout.close()
         raise
-    deadline = time.monotonic() + GIT_TIMEOUT
     try:
+        deadline = time.monotonic() + GIT_TIMEOUT
         while not (complete.is_set() and proc.poll() is not None):
             _request_budget()
             if overflow.is_set():
@@ -368,7 +374,7 @@ def _capture_git(command, env):
             pass
         proc.stdout.close()
         reader.join(timeout=1)
-        _request_budget(read_bytes=len(data))
+        _request_budget(read_bytes=len(data), entries=records)
 
 
 class Catalog:

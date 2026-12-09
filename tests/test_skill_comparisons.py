@@ -109,12 +109,11 @@ def pilot(tmp_path, monkeypatch):
 def assert_fallback(catalog):
     route = catalog.get_comparisons("토지 경매")
     assert route["status"] == "withheld"
-    assert route["entry_documents"] == list(ENTRY_DOCUMENTS)
-    assert any(s.startswith("skill_comparisons_withheld:") for s in route["warnings"])
+    assert encoded(route) == consumer._FALLBACK_BYTES
     assert any(item["repo"] == "kapa_knowledge" for item in catalog.route_task("토지 경매")["candidates"])
     relations = catalog.get_skill_relations(NODE)
     assert "items" not in relations and relations["status"] == "withheld"
-    assert relations["entry_documents"] == list(ENTRY_DOCUMENTS)
+    assert encoded(relations) == consumer._FALLBACK_BYTES
     assert not catalog.get_relations("issue/land")["items"]
 
 
@@ -128,6 +127,8 @@ def test_navigation_and_exact_source_range(pilot):
     assert WORKFLOW in entry and consumer.PRACTITIONER in entry
     guide = catalog.read_skill_page(candidate["practitioner_id"], revision)
     assert guide["head_verified"] and guide["revision"] == revision
+    first = catalog.read_skill_page(candidate["practitioner_id"], revision, max_chars=5)
+    assert first["next_offset"] == 5 and "next_cursor" not in first
     assert "(comparisons/land.md)" in guide["content"]
     assert PAGE in catalog.read_skill_page(candidate["workflow_id"], revision)["content"]
     assert candidate["page_id"] == PAGE_ID
@@ -208,8 +209,8 @@ def test_relation_cursor_is_bound_and_expires(pilot):
                                (NODE, ["cites", "overrides"], cursor),
                                (NODE, ["cites"], cursor[:-1] + ("0" if cursor[-1] != "0" else "1"))):
         failed = catalog.get_skill_relations(node, types, token)
-        assert "items" not in failed and failed["entry_documents"] == list(ENTRY_DOCUMENTS)
-        assert failed["warnings"] == ["skill_comparisons_withheld: invalid_cursor"]
+        assert "items" not in failed
+        assert failed["warnings"] == ["comparison_withheld"]
     with patch("kapa_mcp.skill_comparisons.time", wraps=__import__("time")) as clock:
         clock.monotonic.return_value = int(cursor.split(".")[1])
         assert catalog.get_skill_relations(NODE, ["cites"], cursor)["status"] == "withheld"
@@ -342,13 +343,11 @@ def test_bad_digest_never_enters_parse_cache(pilot, rejected):
     if rejected == INDEX:
         data["assets"][0]["aliases"].append("unreviewed alias")
         write_json(skills, INDEX, data)
-        reason = "unapproved_comparison_index"
     else:
         save(skills, PAGE, "# Unreviewed page")
-        reason = "page_hash_mismatch"
     revision = commit(skills)
     result = catalog.read_skill_evidence("addendum.selected", revision)
-    assert result["warnings"] == [f"skill_comparisons_withheld: {reason}"]
+    assert encoded(result) == consumer._FALLBACK_BYTES
     assert consumer.parse_index.cache_info() == before
 
 
@@ -418,8 +417,7 @@ def test_final_validation_faults_and_limits(pilot, monkeypatch, operation):
     with patch.object(consumer, "_encoded_size", fail):
         assert request()["status"] == "withheld"
     with patch.object(readers, "MAX_REQUEST_ENTRIES", 2):
-        result = request()
-        assert result["status"] == "withheld" and "request_budget_exhausted" in result["warnings"][0]
+        assert encoded(request()) == consumer._FALLBACK_BYTES
     from types import SimpleNamespace
     now = 0
     real_size = consumer._encoded_size
@@ -452,10 +450,14 @@ def test_final_validation_faults_and_limits(pilot, monkeypatch, operation):
           patch.object(consumer, "_capture_git", replay), patch.object(consumer, "_encoded_size", late)):
         result = request()
     assert reached_serialization and result["status"] == "withheld"
-    assert result["warnings"] == ["skill_comparisons_withheld: request_budget_exhausted"]
-    monkeypatch.setattr(readers, "MAX_RESPONSE_BYTES", 64)
-    result = request()
-    assert result["status"] == "withheld" and result["warnings"] and len(encoded(result)) <= 64
+    assert result["warnings"] == ["comparison_withheld"]
+    settings = Settings(catalog.settings.workspace, catalog.settings.jobs_dir, consumer.MIN_SKILL_RESPONSE_BYTES)
+    result = requests(Catalog(settings), revision)[operation]()
+    assert encoded(result) == consumer._FALLBACK_BYTES
+    import pydantic_core
+    wire_text = pydantic_core.to_json(result, fallback=str, indent=2)
+    assert json.loads(wire_text) == result
+    assert len(wire_text) <= settings.skill_response_bytes
 
 
 def test_commit_reads_hold_resolved_revisions_through_head_and_worktree_changes(pilot):
@@ -491,3 +493,50 @@ def test_commit_reads_hold_resolved_revisions_through_head_and_worktree_changes(
         assert sum("HEAD^{commit}" in command for command in calls) == 2
         assert (actual | {"next_cursor": None} if operation == "relations" else actual) == (
             expected | {"next_cursor": None} if operation == "relations" else expected)
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_full_tree_entry_boundary_includes_unselected_siblings(pilot, monkeypatch, delta):
+    catalog, skills, _, _, _ = pilot
+    for i in range(16):
+        save(skills, f"a-{i}/not-a-page", "irrelevant")
+    revision = commit(skills)
+    rows = subprocess.check_output(["git", "-C", str(skills), "ls-tree", "-rtz", "--full-tree", revision]).count(b"\0")
+    # Two HEAD resolutions, one enumeration, one blob, and every raw tree row.
+    monkeypatch.setattr(readers, "MAX_REQUEST_ENTRIES", rows + 4 + delta)
+    result = catalog.read_skill_page("kapa_skills:" + consumer.PRACTITIONER, revision)
+    assert result["status"] == ("withheld" if delta < 0 else "ok")
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+@pytest.mark.parametrize("filename,limit_name", [(INDEX, "INDEX_JSON_BYTES"), (RELATIONS, "REGISTRY_JSON_BYTES"),
+                                                  ("deps.lock", "LOCK_JSON_BYTES")])
+def test_json_parse_size_boundary(pilot, monkeypatch, delta, filename, limit_name):
+    catalog, skills, knowledge, _, _ = pilot
+    size = ((knowledge if filename == "deps.lock" else skills) / filename).stat().st_size
+    monkeypatch.setattr(consumer, limit_name, size + delta)
+    result = catalog.get_comparisons("land")
+    assert result["status"] == ("withheld" if delta < 0 else "ok")
+
+
+@pytest.mark.parametrize("site", ["clock", "serializer", "spawn", "thread", "base_exception"])
+def test_external_failures_use_precomputed_response(pilot, site):
+    catalog, _, _, revision, _ = pilot
+    sites = {"clock": (consumer.time, "monotonic", OSError("clock failed")),
+             "serializer": (consumer.json, "dumps", MemoryError()),
+             "spawn": (subprocess, "Popen", OSError("spawn failed")),
+             "thread": (readers.threading.Thread, "start", RuntimeError("thread failed")),
+             "base_exception": (consumer, "_capture_git", BaseException("injected"))}
+    owner, attribute, fault = sites[site]
+    for request in requests(catalog, revision).values():
+        with patch.object(owner, attribute, side_effect=fault) as injected:
+            result = request()
+            assert injected.called
+        assert encoded(result) == consumer._FALLBACK_BYTES
+
+
+def test_configuration_enforces_response_floor(pilot):
+    from kapa_mcp.config import ConfigurationError
+    catalog, _, _, _, _ = pilot
+    with pytest.raises(ConfigurationError, match="between 80 and 1048576"):
+        Settings(catalog.settings.workspace, catalog.settings.jobs_dir, consumer.MIN_SKILL_RESPONSE_BYTES - 1)

@@ -132,7 +132,9 @@ if ($LASTEXITCODE -ne 0) { throw '설치 버전 확인 실패' }
   호출마다 두 HEAD를 한 번씩 확정하며 Git 커밋 객체만 읽는다. 작업 트리 변경은 무시하고 별도 상태 경고를 붙이지 않는다.
   knowledge 결합은 확정된 knowledge 커밋의 잠금이 확정된 skills 리비전과 일치할 때만 허용한다.
   비교 리더는 `ad46a72`의 검토된 색인·페이지 SHA-256을 파싱 전에 확인한다. 갱신에는 skills 생성기 검사와 독립 검토가 필요하다.
-  비교 조회 실패나 한도 초과는 `withheld`와 경고로 끝난다. 기존 라우팅·검색 및 배포판의 upstream 고정값은 바뀌지 않는다.
+  비교 도구는 Git 출력 전체(트리의 미선택 항목 포함)를 읽기 한도에 포함한다. JSON 파싱 전 크기 한도는 비교 색인 512 KiB, 관계 색인 2 MiB, 잠금 64 KiB다.
+  `Settings.skill_response_bytes`는 80–1,048,576바이트(기본 1 MiB)다. 이 한도는 도구 결과 JSON에 적용하며 MCP 전송 봉투는 포함하지 않는다.
+  실패나 한도 초과는 항상 같은 `withheld` 결과와 `comparison_withheld` 경고를 반환한다. 기존 라우팅·검색 및 배포판의 upstream 고정값은 바뀌지 않는다.
 - 읽은 원문의 revision·sha256·head_verified와 경고를 보존한다.
   어댑터 HEAD와 원본 revision은 서로 다른 값이다. SDK 점검만으로 실제 제품 연결을 단정하지 않는다.
 

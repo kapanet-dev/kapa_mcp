@@ -14,6 +14,7 @@ from datetime import date
 from functools import lru_cache, wraps
 
 from . import readers
+from .config import MIN_SKILL_RESPONSE_BYTES
 from .readers import _capture_git, _json, _no_links, _parts, _request_budget
 
 ENTRY_DOCUMENTS = ("kapa_skills:00-kapa-start/SKILL.md", "kapa_skills:rules/skill-reading-rules/SKILL.md",
@@ -106,50 +107,50 @@ def word_present(query, word):
     return word in query
 
 
-def _withheld(reason, revisions=None):
-    return {"status": "withheld", "warnings": [f"skill_comparisons_withheld: {reason}"],
-            "entry_documents": list(ENTRY_DOCUMENTS), "legal_verified": False, **(revisions or {})}
+# Precompute the wire representation and its object equivalent at import time.
+# Exceptions never reenter the serializer, clock, or request budget.
+_FALLBACK_BYTES = b'{"status": "withheld", "warnings": ["comparison_withheld"]}'
+_FALLBACK = json.loads(_FALLBACK_BYTES)
+assert len(json.dumps(_FALLBACK, indent=2).encode("ascii")) <= MIN_SKILL_RESPONSE_BYTES
+INDEX_JSON_BYTES = 512 * 1024
+REGISTRY_JSON_BYTES = 2 * 1024 * 1024
+LOCK_JSON_BYTES = 64 * 1024
+
+
+def _json_text(raw, cap):
+    require(len(raw) <= cap, "json_parse_limit")
+    return raw.decode("utf-8")
 
 
 def _encoded_size(value):
-    return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8"))
+    return len(json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2).encode("utf-8"))
 
 
 def _tool(method):
     """One failure and resource boundary for all commit-object tools."""
     @wraps(method)
     def run(self, *args, **kwargs):
-        query = {"catalog": self.catalog, "bytes_read": 0, "entries_visited": 0, "budget_error": None,
-                 "byte_limit": readers.MAX_REQUEST_BYTES, "entry_limit": readers.MAX_REQUEST_ENTRIES,
-                 "deadline": time.monotonic() + readers.REQUEST_TIMEOUT}
-        token = readers._QUERY.set(query)
-        summary = {}
         try:
-            _request_budget()
-            skills = Snapshot(self.catalog._root(REPO))
-            summary["skills_revision"] = skills.revision
-            knowledge = Snapshot(self.catalog._root("kapa_knowledge"))
-            summary["knowledge_revision"] = knowledge.revision
-            result = method(self, skills, knowledge, *args, **kwargs) | summary
-            require(self.catalog._content_safe(result), "unsafe_response")
-            require(_encoded_size(result) <= readers.MAX_RESPONSE_BYTES, "response_limit")
-            _request_budget()
-            return result
-        except Exception as error:
-            if isinstance(error, readers.RequestBudgetExceeded):
-                reason = "request_budget_exhausted"
-            elif isinstance(error, Withheld):
-                reason = str(error)
-            else:
-                reason = "comparison_content_unavailable"
-            # Do not reenter exhausted guards. Only bounded, static fields and
-            # verified SHA strings can occur in this response.
-            result = _withheld(reason, summary)
-            if len(json.dumps(result, ensure_ascii=True).encode("ascii")) <= readers.MAX_RESPONSE_BYTES:
+            query = {"catalog": self.catalog, "bytes_read": 0, "entries_visited": 0, "budget_error": None,
+                     "byte_limit": readers.MAX_REQUEST_BYTES, "entry_limit": readers.MAX_REQUEST_ENTRIES,
+                     "deadline": time.monotonic() + readers.REQUEST_TIMEOUT}
+            token = readers._QUERY.set(query)
+            try:
+                _request_budget()
+                skills = Snapshot(self.catalog._root(REPO))
+                knowledge = Snapshot(self.catalog._root("kapa_knowledge"))
+                result = method(self, skills, knowledge, *args, **kwargs) | {
+                    "skills_revision": skills.revision, "knowledge_revision": knowledge.revision}
+                require(self.catalog._content_safe(result), "unsafe_response")
+                require(_encoded_size(result) <= self.catalog.settings.skill_response_bytes, "response_limit")
+                _request_budget()
                 return result
-            return {"status": "withheld", "warnings": ["comparison_withheld"]}
-        finally:
-            readers._QUERY.reset(token)
+            finally:
+                readers._QUERY.reset(token)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException:
+            return {"status": _FALLBACK["status"], "warnings": _FALLBACK["warnings"].copy()}
     return run
 
 
@@ -168,29 +169,45 @@ class Snapshot:
                         "--no-replace-objects", "--literal-pathspecs", "-C", str(root)]
         self.revision = self.git("rev-parse", "--verify", "HEAD^{commit}").decode("ascii").strip()
         require(matches(r"[a-f0-9]{40}|[a-f0-9]{64}", self.revision), "git_unavailable")
+        self.trees = {}
         self.fmt = "sha1" if len(self.revision) == 40 else "sha256"
         self.oid_pattern = rf"[a-f0-9]{{{len(self.revision)}}}"
 
     def git(self, *args):
         _request_budget(entries=1)
-        output = _capture_git(self.command + list(args), self.env)
+        query = readers._QUERY.get()
+        if query is not None and args[0] == "ls-tree":
+            query["git_record_separator"] = b"\0"
+        try:
+            output = _capture_git(self.command + list(args), self.env)
+        finally:
+            if query is not None:
+                query.pop("git_record_separator", None)
         _request_budget()
         return output
 
     def manifest(self, revision, paths):
         require(matches(self.oid_pattern, revision), "revision_unavailable")
+        # No pathspec filtering in Git: every emitted row, including sibling
+        # directories, is charged before selecting any path. Keep raw bytes so
+        # unrelated names never need UTF-8 decoding or filesystem access.
+        if revision not in self.trees:
+            raw = self.git("ls-tree", "-rtz", "--full-tree", revision)
+            _request_budget(entries=raw.count(b"\0"))
+            require(not raw or raw.endswith(b"\0"), "invalid_tree")
+            self.trees[revision] = raw
+        wanted = {path.encode("utf-8"): path for path in paths}
         result = {}
-        ancestors = {path[:i] for path in paths for i, ch in enumerate(path) if ch == "/"}
-        for row in self.git("ls-tree", "-rtz", "--full-tree", revision, "--", *sorted(paths)).split(b"\0"):
+        for row in self.trees[revision].split(b"\0"):
             if not row:
                 continue
-            _request_budget(entries=1)
             header, sep, name = row.partition(b"\t")
-            mode, kind, oid = header.decode("ascii").split(" ")
-            path = name.decode("utf-8")
-            if sep and mode == "040000" and kind == "tree" and path in ancestors and matches(self.oid_pattern, oid):
+            require(sep, "invalid_tree")
+            if name not in wanted:
                 continue
-            require(sep and path in paths and path not in result and mode in {"100644", "100755"}
+            mode, kind, oid = header.decode("ascii").split(" ")
+            path = wanted[name]
+            require(path not in result and mode in {"100644", "100755"}
                     and kind == "blob" and matches(self.oid_pattern, oid), "unsafe_tracked_path")
             result[path] = oid
         require(result.keys() == paths, "missing_tracked_content")
@@ -583,7 +600,7 @@ class SkillComparisons:
         page = snapshot.read(fixed[PAGE])
         page_hash = digest(page)
         require(page_hash == PRODUCER_HASHES[PAGE], "page_hash_mismatch")
-        index, asset, uses, evidence, claims, edges, relation_refs = parse_index(revision, index_hash, raw.decode("utf-8"))
+        index, asset, uses, evidence, claims, edges, relation_refs = parse_index(revision, index_hash, _json_text(raw, INDEX_JSON_BYTES))
         snapshot.git("merge-base", "--is-ancestor", PRODUCER_REVISION, revision)
         pin = index["source_commit"]
         require(matches(snapshot.oid_pattern, pin), "revision_unavailable")
@@ -591,8 +608,7 @@ class SkillComparisons:
         relation_bytes = snapshot.read(fixed[RELATIONS])
         registry_hash = digest(relation_bytes)
         require(registry_hash == index["relations_sha256"], "relations_hash_mismatch")
-        registry = parse_registry(revision, registry_hash, relation_bytes.decode("utf-8"))
-        _request_budget(entries=len(registry) + len(edges) + len(claims) + len(evidence) + len(uses) + len(relation_refs))
+        registry = parse_registry(revision, registry_hash, _json_text(relation_bytes, REGISTRY_JSON_BYTES))
         require(all(key in registry and registry[key]["status"] == "confirmed" for key in relation_refs), "registry_index_mismatch")
         nodes = {node for _, source, target in registry for node in (source, target)}
         require(all(target in nodes for kind, _, target in edges if kind in {"governed_by", "reference"})
@@ -623,7 +639,7 @@ class SkillComparisons:
         query = text(task).casefold()
         revision = skills.revision
         lock = knowledge.manifest(knowledge.revision, {"deps.lock"})
-        locked = _json(knowledge.read(lock["deps.lock"]).decode("utf-8"))[REPO]["commit"]
+        locked = _json(_json_text(knowledge.read(lock["deps.lock"]), LOCK_JSON_BYTES))[REPO]["commit"]
         require(locked == "WORKTREE" or matches(r"[a-f0-9]{40}|[a-f0-9]{64}", locked), "invalid_lock")
         pin, asset, uses, *_ = self.load(skills)
         if not any(word_present(query, word.casefold()) for word in (*asset["aliases"], "용지")):
@@ -680,7 +696,7 @@ class SkillComparisons:
                 "head_verified": True, "content_kind": "summary", "content": page[offset:end],
                 "coverage": "land pilot only" if asset else "skill navigation",
                 "metadata": {"review": dict(asset["review"])} if asset else {}, "status": "ok", "warnings": [],
-                "offset": offset, "total_chars": len(page), "next_offset": nxt, "next_cursor": nxt,
+                "offset": offset, "total_chars": len(page), "next_offset": nxt,
                 "truncated": nxt is not None, "legal_verified": False}
 
     def token(self, revisions, node, types, offset, expiry):

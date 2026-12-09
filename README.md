@@ -110,7 +110,7 @@ prompt `kapa_research_and_render(task)`는 선택 가능한 업무 양식이다.
 근거법 특례·적용판본 → 토지보상법령 → 실무기준 [800]을 먼저 확인합니다.
 
 - 시작 문서에서 실무자 안내를 따르려면 `practitioner_id`를 `kapa_read_skill_page(page_id, revision)`으로 읽습니다. `revision`은 `skills_revision`입니다.
-- 반환된 `page_id`도 같은 `kapa_read_skill_page`로 읽습니다. 비교 색인 JSON과 부칙 파일 전체는 공개 문서가 아닙니다.
+- 반환된 `page_id`도 같은 `kapa_read_skill_page`로 읽습니다. 다음 부분은 같은 `revision`과 `next_offset`으로 요청합니다(페이지 커서는 제공하지 않습니다). 비교 색인 JSON과 부칙 파일 전체는 공개 문서가 아닙니다.
 - `kapa_get_skill_relations({"node_id":"use/land/general","types":["same_asset_other_purpose"]})`는 한 홉을 반환합니다. `next_cursor`는 같은 노드·필터 및 두 저장소의 동일 커밋에서만 쓸 수 있으며 10분 후 또는 서버 재시작 시 만료됩니다. `same_asset_other_purpose`는 다른 의뢰의 비교 경로입니다.
 - `kapa_read_skill_evidence`에는 페이지에 명시된 `evidence_id`와 비교 페이지의 `revision`을 전달합니다. 원문 범위, 판본, 출처 URL, 부칙 공포 식별자(해당할 때), 파일 해시를 돌려줍니다. `source_revision`은 인용 고정본으로, 요청의 `revision`과 다를 수 있습니다.
 - 각 호출은 두 HEAD를 한 번씩 확정한 뒤 Git 객체만 읽습니다. 미커밋 변경은 읽거나 검사하지 않습니다. 검증이나 자원 한도에 실패하면 `status: withheld`와 경고를 반환합니다. 고정 knowledge 커밋의 잠금만 맞지 않으면 두 리비전을 표시하고 skills 단독 탐색만 허용합니다. 후보·참고·과세 관문은 법적 결론이 아닙니다 (`legal_verified=false`).
