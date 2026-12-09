@@ -21,6 +21,7 @@ import threading
 import time
 import uuid
 
+from .config import CHECKOUT_ALIASES
 from .readers import REPOS, MAX_RESPONSE_BYTES, _json, _no_links
 
 
@@ -57,7 +58,7 @@ class WorkflowManager:
         self.settings, self.catalog = settings, catalog
         jobs = Path(os.path.abspath(settings.jobs_dir))
         workspace = Path(os.path.abspath(settings.workspace))
-        for repo in (*REPOS, "kapa_mcp"):
+        for repo in (*REPOS, *CHECKOUT_ALIASES, "kapa_mcp"):
             source = workspace / repo
             if jobs.is_relative_to(source) or source.is_relative_to(jobs):
                 raise ValueError("Evidence storage must be separate from source repositories")
