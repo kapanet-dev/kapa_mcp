@@ -20,10 +20,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  pending-evidence:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Reject production releases until protected U4 handoff is implemented
+        run: exit 1
   build:
     if: >-
       github.repository == 'kapanet-dev/kapa_mcp' && github.ref_type == 'tag' &&
-      (github.event_name == 'release' || inputs.target == 'testpypi')
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -64,6 +71,7 @@ jobs:
           overwrite: true
 
   publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

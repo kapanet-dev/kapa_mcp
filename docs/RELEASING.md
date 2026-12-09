@@ -58,3 +58,12 @@
 [MCP Registry GitHub OIDC](https://modelcontextprotocol.io/registry/github-actions),
 [Registry 패키지 형식과 소유권 검증](https://modelcontextprotocol.io/registry/package-types),
 [`server.json` 스키마](https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json).
+
+## 업데이트 후보 (staging만, production 차단)
+
+관리자는 `v*` 보호 태그와 `candidate-staging` 환경의 태그 제한·승인을 먼저 설정한다. 설정이 확인되지 않으면 실행하지 않는다. 태그에서 **Stage update candidate**를 수동 실행한다. Linux x86-64/Python 3.12/stdio SDK 하나를 시험한다. A는 기존 PyPI wheel의 고정 SHA-256과 v0.2.1 커밋의 의존성 lock, B는 해당 태그에서 한 번 빌드한 wheel을 쓴다. A와 B 각각 네 Git bundle과 적용 플랫폼의 잠금 의존 wheel들을 저장한다. 실제 로컬 stdio 클라이언트로 A→B→A를 확인한다. 이 결과는 호스트별 U4 승인을 대신하지 않는다.
+
+선택한 실행의 저장소·workflow 경로·run ID·attempt·tag·peeled commit·artifact ID·archive SHA-256을 보호 승인 레코드에 보존한다. 만료·재실행은 다른 후보이며 재시험한다. 이후 승격 작업에서 승인 레코드와 별개로 Actions API의 성공 실행/시도 및 소속 artifact 메타데이터를 확인한 뒤 `tools/staged_handoff.py EXPECTED.json OBSERVED.json ARTIFACT.zip NEW_DIRECTORY`에 전달한다(두 JSON 모두 후보 zip에서 받지 않는다). 이 도구는 검증 후 파일별로 복사만 한다. 출시 담당 workflow는 향후 그 디렉터리의 `A-`/`B-` 자산과 `closures.json`을 같은 태그의 불변 Release에 **바이트 그대로** 첨부하고, PyPI에는 B wheel 원래 파일명으로 동일 바이트를 전달해야 한다. 이 PR에는 게시 권한도 stable 포인터도 없다. 기존 수동 TestPyPI 경로는 별도이고 Registry 게이트/MCPB 비교는 그대로다. 실제 부트스트랩은 PR ③에서 추가·동결하며, PR ④의 익명 다운로드/U4 검증까지 production을 열지 않는다.
+> **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.
+>
+> *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*

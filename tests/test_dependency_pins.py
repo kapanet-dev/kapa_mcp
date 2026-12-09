@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Offline pin contract; fixture copied from knowledge a023555fd288718a84e592bf463d407b4dd52cfa."""
+"""Offline pin contract; fixture copied from knowledge 6196877847116d66cb9cf5129c0975c4432e23dc."""
 import json
 from pathlib import Path
 
