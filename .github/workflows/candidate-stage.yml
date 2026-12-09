@@ -27,7 +27,8 @@ jobs:
           uv build --no-create-gitignore --out-dir "$RUNNER_TEMP/dist"
           python -I -B tools/check_release_dist.py --tag "$GITHUB_REF_NAME" --dist "$RUNNER_TEMP/dist"
           python -I -B tools/stage_candidate.py prepare "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/dist" "$GITHUB_REF_NAME"
-          sudo unshare --net -- sudo -u "$(id -un)" "$(command -v python)" -I -B tools/stage_candidate.py rehearse "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/trial"
+          parent_netns="$(python -I -B tools/stage_candidate.py namespace-id)"
+          sudo unshare --net -- sudo -u "$(id -un)" "$(command -v python)" -I -B tools/stage_candidate.py rehearse --parent-netns "$parent_netns" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/trial"
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -140,13 +140,26 @@ def dry_run(staged, sandbox):
         run(python,'-I','-B',ROOT/'tools/stage_probe.py',root,jobs,slot)
 
 
+def network_namespace_id():
+    stat = Path('/proc/self/ns/net').stat()
+    return f'{stat.st_dev}:{stat.st_ino}'
+
+
+def check_network_isolation(parent):
+    need(sys.platform == 'linux' and re.fullmatch(r'[0-9]+:[0-9]+', parent), 'invalid parent network namespace')
+    need(network_namespace_id() != parent, 'unchanged network namespace')
+    interfaces = {line.split(':', 1)[0].strip() for line in Path('/proc/net/dev').read_text().splitlines()[2:]}
+    need(interfaces == {'lo'}, 'loopback-only namespace required')
+
+
 if __name__ == '__main__':
     p=argparse.ArgumentParser(); sub=p.add_subparsers(dest='operation',required=True)
     make=sub.add_parser('prepare'); make.add_argument('stage',type=Path); make.add_argument('dist',type=Path); make.add_argument('tag'); make.add_argument('--mirrors',type=Path)
-    trial=sub.add_parser('rehearse'); trial.add_argument('stage',type=Path); trial.add_argument('sandbox',type=Path)
+    sub.add_parser('namespace-id')
+    trial=sub.add_parser('rehearse'); trial.add_argument('--parent-netns',required=True); trial.add_argument('stage',type=Path); trial.add_argument('sandbox',type=Path)
     a=p.parse_args()
     if a.operation=='prepare': stage(a.stage.resolve(),a.dist.resolve(),a.tag,a.mirrors)
+    elif a.operation=='namespace-id': print(network_namespace_id())
     else:
-        need(sys.platform=='linux' and Path('/proc/self/ns/net').readlink()!=Path('/proc/1/ns/net').readlink()
-             and {line.split(':',1)[0].strip() for line in Path('/proc/net/dev').read_text().splitlines()[2:]} == {'lo'}, 'isolated network namespace required')
+        check_network_isolation(a.parent_netns)
         dry_run(a.stage.resolve(),a.sandbox.resolve())

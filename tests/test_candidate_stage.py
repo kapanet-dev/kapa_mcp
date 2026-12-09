@@ -111,3 +111,33 @@ def test_substituted_member_rejected_before_export(tmp_path):
     exec(inspect.getsource(transfer.handoff).replace("digest(p) == info['sha256']",'True'),ns)
     ns['handoff'](expected,expected,zip2,dest)
     assert (dest/'B-x.whl').read_bytes().startswith(b'X')
+
+
+@pytest.mark.parametrize('parent,interfaces,reason', [
+    ('3:20', ['lo'], None),
+    ('4:21', ['lo'], None),
+    ('4:20', ['lo'], 'unchanged network namespace'),
+    ('3:20', ['lo','eth0'], 'loopback-only'),
+    ('3:20', [], 'loopback-only'),
+])
+def test_network_isolation_without_pid1(monkeypatch,parent,interfaces,reason):
+    from types import SimpleNamespace
+    reads=[]
+    class Proc:
+        def __init__(self,path):
+            if path.startswith('/proc/1/'):
+                raise PermissionError(path)
+            self.path=path; reads.append(path)
+        def stat(self):
+            assert self.path=='/proc/self/ns/net'
+            return SimpleNamespace(st_dev=4,st_ino=20)
+        def read_text(self):
+            assert self.path=='/proc/net/dev'
+            return 'header\nheader\n'+''.join(i+': 0 0\n' for i in interfaces)
+    monkeypatch.setattr(stage,'Path',Proc)
+    monkeypatch.setattr(stage,'sys',SimpleNamespace(platform='linux'))
+    if reason:
+        with pytest.raises(ValueError,match=reason): stage.check_network_isolation(parent)
+    else:
+        stage.check_network_isolation(parent)
+        assert reads==['/proc/self/ns/net','/proc/net/dev']
