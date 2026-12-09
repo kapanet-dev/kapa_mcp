@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from kapa_mcp.config import Settings
+from kapa_mcp.config import MIN_SKILL_RESPONSE_BYTES, Settings
 from kapa_mcp import readers, skill_comparisons as consumer
 from kapa_mcp.readers import Catalog
 from kapa_mcp.skill_comparisons import ENTRY_DOCUMENTS
@@ -109,11 +109,11 @@ def pilot(tmp_path, monkeypatch):
 def assert_fallback(catalog):
     route = catalog.get_comparisons("토지 경매")
     assert route["status"] == "withheld"
-    assert encoded(route) == consumer._FALLBACK_BYTES
+    assert encoded(route) == readers.COMPARISON_FALLBACK_BYTES
     assert any(item["repo"] == "kapa_knowledge" for item in catalog.route_task("토지 경매")["candidates"])
     relations = catalog.get_skill_relations(NODE)
     assert "items" not in relations and relations["status"] == "withheld"
-    assert encoded(relations) == consumer._FALLBACK_BYTES
+    assert encoded(relations) == readers.COMPARISON_FALLBACK_BYTES
     assert not catalog.get_relations("issue/land")["items"]
 
 
@@ -347,7 +347,7 @@ def test_bad_digest_never_enters_parse_cache(pilot, rejected):
         save(skills, PAGE, "# Unreviewed page")
     revision = commit(skills)
     result = catalog.read_skill_evidence("addendum.selected", revision)
-    assert encoded(result) == consumer._FALLBACK_BYTES
+    assert encoded(result) == readers.COMPARISON_FALLBACK_BYTES
     assert consumer.parse_index.cache_info() == before
 
 
@@ -417,7 +417,7 @@ def test_final_validation_faults_and_limits(pilot, monkeypatch, operation):
     with patch.object(consumer, "_encoded_size", fail):
         assert request()["status"] == "withheld"
     with patch.object(readers, "MAX_REQUEST_ENTRIES", 2):
-        assert encoded(request()) == consumer._FALLBACK_BYTES
+        assert encoded(request()) == readers.COMPARISON_FALLBACK_BYTES
     from types import SimpleNamespace
     now = 0
     real_size = consumer._encoded_size
@@ -451,9 +451,9 @@ def test_final_validation_faults_and_limits(pilot, monkeypatch, operation):
         result = request()
     assert reached_serialization and result["status"] == "withheld"
     assert result["warnings"] == ["comparison_withheld"]
-    settings = Settings(catalog.settings.workspace, catalog.settings.jobs_dir, consumer.MIN_SKILL_RESPONSE_BYTES)
+    settings = Settings(catalog.settings.workspace, catalog.settings.jobs_dir, MIN_SKILL_RESPONSE_BYTES)
     result = requests(Catalog(settings), revision)[operation]()
-    assert encoded(result) == consumer._FALLBACK_BYTES
+    assert encoded(result) == readers.COMPARISON_FALLBACK_BYTES
     import pydantic_core
     wire_text = pydantic_core.to_json(result, fallback=str, indent=2)
     assert json.loads(wire_text) == result
@@ -532,11 +532,109 @@ def test_external_failures_use_precomputed_response(pilot, site):
         with patch.object(owner, attribute, side_effect=fault) as injected:
             result = request()
             assert injected.called
-        assert encoded(result) == consumer._FALLBACK_BYTES
+        assert encoded(result) == readers.COMPARISON_FALLBACK_BYTES
 
 
 def test_configuration_enforces_response_floor(pilot):
     from kapa_mcp.config import ConfigurationError
     catalog, _, _, _, _ = pilot
     with pytest.raises(ConfigurationError, match="between 80 and 1048576"):
-        Settings(catalog.settings.workspace, catalog.settings.jobs_dir, consumer.MIN_SKILL_RESPONSE_BYTES - 1)
+        Settings(catalog.settings.workspace, catalog.settings.jobs_dir, MIN_SKILL_RESPONSE_BYTES - 1)
+
+
+@pytest.mark.parametrize("fault", ["serializer", "import", "construction"])
+def test_cold_comparison_failure_boundary_through_catalog_and_mcp(pilot, fault):
+    import sys
+
+    catalog, _, _, revision, _ = pilot
+    # The child does not import the comparison module before installing faults.
+    script = r'''
+import asyncio
+import builtins
+import json
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+from mcp import Client
+from kapa_mcp.config import Settings
+from kapa_mcp.readers import Catalog, COMPARISON_FALLBACK_BYTES
+from kapa_mcp.server import create_server
+
+workspace, revision, fault, producer_hashes = sys.argv[1:]
+settings = Settings(Path(workspace), Path(workspace) / "jobs")
+module_name = "kapa_mcp.skill_comparisons"
+expected = json.loads(COMPARISON_FALLBACK_BYTES)
+real_import = builtins.__import__
+real_dumps = json.dumps
+calls = []
+
+
+def fail():
+    calls.append(fault)
+    raise MemoryError(fault)
+
+
+def import_hook(name, globals=None, locals=None, fromlist=(), level=0):
+    if name == "skill_comparisons" and level == 1 and globals["__name__"] == "kapa_mcp.readers":
+        assert module_name not in sys.modules
+        if fault == "import":
+            fail()
+        module = real_import(name, globals, locals, fromlist, level)
+        module.PRODUCER_REVISION = revision
+        module.PRODUCER_HASHES = json.loads(producer_hashes)
+        if fault == "construction":
+            class Unavailable:
+                def __init__(self, catalog):
+                    fail()
+            module.SkillComparisons = Unavailable
+        return module
+    return real_import(name, globals, locals, fromlist, level)
+
+
+def dump_hook(*args, **kwargs):
+    caller = sys._getframe(1)
+    if fault == "serializer" and caller.f_globals.get("__name__") == module_name:
+        calls.append(caller.f_code.co_name)
+        raise MemoryError(fault)
+    return real_dumps(*args, **kwargs)
+
+
+async def main():
+    assert module_name not in sys.modules
+    tools = {
+        "get_comparisons": {"task": "land"},
+        "read_skill_page": {"page_id": "kapa_skills:docs/PRACTITIONER.md", "revision": revision},
+        "get_skill_relations": {"node_id": "use/land/general"},
+        "read_skill_evidence": {"evidence_id": "addendum.selected", "revision": revision},
+    }
+    for name, arguments in tools.items():
+        for protocol in (False, True):
+            # Recreate the cold import state and service for each entry point.
+            sys.modules.pop(module_name, None)
+            calls.clear()
+            catalog = Catalog(settings)
+            if protocol:
+                async with Client(create_server(settings, catalog=catalog), mode="legacy", read_timeout_seconds=20) as client:
+                    with patch.object(builtins, "__import__", import_hook), patch.object(json, "dumps", dump_hook):
+                        result = await client.call_tool("kapa_" + name, arguments)
+                    assert not result.is_error, (name, result)
+                    assert json.loads(result.content[0].text) == expected
+            else:
+                with patch.object(builtins, "__import__", import_hook), patch.object(json, "dumps", dump_hook):
+                    result = getattr(catalog, name)(**arguments)
+                assert result == expected, (name, result)
+            assert calls, (name, protocol, fault)
+            if fault == "serializer":
+                # No serialization (including a cache key) happens during import.
+                assert "<module>" not in calls, calls
+
+
+asyncio.run(main())
+'''
+    completed = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", script, str(catalog.workspace), revision, fault,
+         json.dumps(consumer.PRODUCER_HASHES)],
+        capture_output=True, text=True, timeout=100,
+    )
+    assert completed.returncode == 0, completed.stderr

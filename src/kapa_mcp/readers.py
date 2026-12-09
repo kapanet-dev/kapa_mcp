@@ -29,6 +29,8 @@ MAX_BYTES = 8 * 1024 * 1024
 MAX_CHARS = 24000
 MAX_FILES = 30000
 MAX_RESPONSE_BYTES = 1024 * 1024
+# The comparison failure path must remain available before importing its service.
+COMPARISON_FALLBACK_BYTES = b'{"status": "withheld", "warnings": ["comparison_withheld"]}'
 GIT_TIMEOUT = 15
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
 MAX_REQUEST_ENTRIES = 120000
@@ -392,17 +394,26 @@ class Catalog:
             service = self.__dict__.setdefault("_comparison_service", SkillComparisons(self))
         return service
 
+    def _comparison_read(self, operation, *args):
+        try:
+            return getattr(self._skill_comparisons, operation)(*args)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException:
+            # A fresh object keeps external mutations from changing the fallback.
+            return {"status": "withheld", "warnings": ["comparison_withheld"]}
+
     def get_comparisons(self, task):
-        return self._skill_comparisons.comparisons(task)
+        return self._comparison_read("comparisons", task)
 
     def read_skill_page(self, page_id, revision, offset=0, max_chars=12000):
-        return self._skill_comparisons.page(page_id, revision, offset, max_chars)
+        return self._comparison_read("page", page_id, revision, offset, max_chars)
 
     def get_skill_relations(self, node_id, types=None, cursor=None):
-        return self._skill_comparisons.relations(node_id, types, cursor)
+        return self._comparison_read("relations", node_id, types, cursor)
 
     def read_skill_evidence(self, evidence_id, revision):
-        return self._skill_comparisons.evidence(evidence_id, revision)
+        return self._comparison_read("evidence", evidence_id, revision)
 
     def _content_safe(self, result):
         # Inspect decoded strings, not JSON escape spellings. A single leading

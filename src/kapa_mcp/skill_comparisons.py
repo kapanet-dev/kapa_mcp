@@ -14,7 +14,6 @@ from datetime import date
 from functools import lru_cache, wraps
 
 from . import readers
-from .config import MIN_SKILL_RESPONSE_BYTES
 from .readers import _capture_git, _json, _no_links, _parts, _request_budget
 
 ENTRY_DOCUMENTS = ("kapa_skills:00-kapa-start/SKILL.md", "kapa_skills:rules/skill-reading-rules/SKILL.md",
@@ -107,11 +106,6 @@ def word_present(query, word):
     return word in query
 
 
-# Precompute the wire representation and its object equivalent at import time.
-# Exceptions never reenter the serializer, clock, or request budget.
-_FALLBACK_BYTES = b'{"status": "withheld", "warnings": ["comparison_withheld"]}'
-_FALLBACK = json.loads(_FALLBACK_BYTES)
-assert len(json.dumps(_FALLBACK, indent=2).encode("ascii")) <= MIN_SKILL_RESPONSE_BYTES
 INDEX_JSON_BYTES = 512 * 1024
 REGISTRY_JSON_BYTES = 2 * 1024 * 1024
 LOCK_JSON_BYTES = 64 * 1024
@@ -127,30 +121,25 @@ def _encoded_size(value):
 
 
 def _tool(method):
-    """One failure and resource boundary for all commit-object tools."""
+    """Apply budgets inside the Catalog's comparison failure boundary."""
     @wraps(method)
     def run(self, *args, **kwargs):
+        query = {"catalog": self.catalog, "bytes_read": 0, "entries_visited": 0, "budget_error": None,
+                 "byte_limit": readers.MAX_REQUEST_BYTES, "entry_limit": readers.MAX_REQUEST_ENTRIES,
+                 "deadline": time.monotonic() + readers.REQUEST_TIMEOUT}
+        token = readers._QUERY.set(query)
         try:
-            query = {"catalog": self.catalog, "bytes_read": 0, "entries_visited": 0, "budget_error": None,
-                     "byte_limit": readers.MAX_REQUEST_BYTES, "entry_limit": readers.MAX_REQUEST_ENTRIES,
-                     "deadline": time.monotonic() + readers.REQUEST_TIMEOUT}
-            token = readers._QUERY.set(query)
-            try:
-                _request_budget()
-                skills = Snapshot(self.catalog._root(REPO))
-                knowledge = Snapshot(self.catalog._root("kapa_knowledge"))
-                result = method(self, skills, knowledge, *args, **kwargs) | {
-                    "skills_revision": skills.revision, "knowledge_revision": knowledge.revision}
-                require(self.catalog._content_safe(result), "unsafe_response")
-                require(_encoded_size(result) <= self.catalog.settings.skill_response_bytes, "response_limit")
-                _request_budget()
-                return result
-            finally:
-                readers._QUERY.reset(token)
-        except (KeyboardInterrupt, SystemExit):
-            raise
-        except BaseException:
-            return {"status": _FALLBACK["status"], "warnings": _FALLBACK["warnings"].copy()}
+            _request_budget()
+            skills = Snapshot(self.catalog._root(REPO))
+            knowledge = Snapshot(self.catalog._root("kapa_knowledge"))
+            result = method(self, skills, knowledge, *args, **kwargs) | {
+                "skills_revision": skills.revision, "knowledge_revision": knowledge.revision}
+            require(self.catalog._content_safe(result), "unsafe_response")
+            require(_encoded_size(result) <= self.catalog.settings.skill_response_bytes, "response_limit")
+            _request_budget()
+            return result
+        finally:
+            readers._QUERY.reset(token)
     return run
 
 
