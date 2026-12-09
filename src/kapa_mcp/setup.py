@@ -234,9 +234,10 @@ def main():
     except (SetupError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'kapa-mcp-setup: {error}', file=sys.stderr)
         return 2
-    values = [('KAPA_WORKSPACE', workspace), ('KAPA_JOBS_DIR', workspace / '_kapa_jobs')]
-    if layout != DEFAULT_LAYOUT:
-        values.append(('KAPA_LAYOUT', layout))
+    # KAPA_LAYOUT is always emitted so a stale value in the shell can never
+    # override the layout of the manifest that was just installed.
+    values = [('KAPA_WORKSPACE', workspace), ('KAPA_JOBS_DIR', workspace / '_kapa_jobs'),
+              ('KAPA_LAYOUT', layout)]
     print('# PowerShell')
     for name, value in values:
         print(f"$env:{name} = '" + str(value).replace("'", "''") + "'")

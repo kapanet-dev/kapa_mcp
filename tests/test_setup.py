@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Installer tests use only local bare repositories, with no network calls."""
 import json
+import shlex
 import subprocess
 
 import pytest
@@ -368,7 +369,7 @@ def test_layout_rejects_foreign_repositories(tmp_path, upstream):
 
 
 @pytest.mark.parametrize('layout', [None, 'kapa_exam-first-second-shared'])
-def test_main_prints_layout_only_for_opt_in_manifest(tmp_path, monkeypatch, capsys, layout):
+def test_main_prints_layout_for_both_manifests(tmp_path, monkeypatch, capsys, layout):
     from kapa_mcp import setup
     calls = []
     monkeypatch.setattr(setup, 'setup_workspace', lambda workspace, pins, **kw: calls.append((pins, kw)) or workspace)
@@ -386,9 +387,42 @@ def test_main_prints_layout_only_for_opt_in_manifest(tmp_path, monkeypatch, caps
     assert calls[0][1]['layout'] == (layout or 'legacy')
     assert set(calls[0][0]) == ({'kapa_exam', 'kapa_skills', 'kapa_knowledge'} if layout else
                                 {'kapa_edu_1', 'kapa_edu_2', 'kapa_skills', 'kapa_knowledge'})
-    assert ('KAPA_LAYOUT' in output) == bool(layout)
-    if layout:
-        assert f"$env:KAPA_LAYOUT = '{layout}'" in output and f'export KAPA_LAYOUT={layout}' in output
+    expected = layout or 'legacy'
+    assert f"$env:KAPA_LAYOUT = '{expected}'" in output and f'export KAPA_LAYOUT={expected}' in output
+
+
+def _apply_output(output, env):
+    # Emulates the POSIX lines of the printed configuration over an existing env.
+    for line in output.splitlines():
+        if line.startswith('export '):
+            name, _, value = line[len('export '):].partition('=')
+            env[name] = shlex.split(value)[0]
+    return env
+
+
+@pytest.mark.parametrize('preset,manifest_layout,expected', [
+    ('kapa_exam-first-second-shared', None, 'legacy'),
+    ('legacy', 'kapa_exam-first-second-shared', 'kapa_exam-first-second-shared'),
+])
+def test_applied_setup_output_overrides_stale_layout(tmp_path, monkeypatch, capsys, preset, manifest_layout, expected):
+    from kapa_mcp import setup
+    from kapa_mcp.config import Settings
+    (tmp_path / 'workspace' / '_kapa_jobs').mkdir(parents=True)
+    monkeypatch.setattr(setup, 'setup_workspace', lambda workspace, pins, **kw: workspace)
+    argv = ['kapa-mcp-setup', '--workspace', str(tmp_path / 'workspace')]
+    if manifest_layout:
+        names = ('kapa_exam', 'kapa_skills', 'kapa_knowledge')
+        manifest = tmp_path / 'pins.json'
+        manifest.write_text(json.dumps({'layout': manifest_layout, 'repositories': {
+            name: {'url': f'https://github.com/kapanet-dev/{name}', 'commit': 'b' * 40} for name in names}}),
+            encoding='utf-8')
+        argv += ['--pins', str(manifest)]
+    monkeypatch.setattr('sys.argv', argv)
+    assert setup.main() == 0
+    env = _apply_output(capsys.readouterr().out, {'KAPA_LAYOUT': preset})
+    for name in ('KAPA_WORKSPACE', 'KAPA_JOBS_DIR', 'KAPA_LAYOUT'):
+        monkeypatch.setenv(name, env[name])
+    assert Settings.from_env().layout == expected
 
 
 def test_main_rejects_manifest_without_layout(tmp_path, monkeypatch, capsys):
