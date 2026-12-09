@@ -227,9 +227,17 @@ def test_revision_change_between_reads_falls_back(pilot, changed_repo, stage):
 
     with patch.object(Catalog, "_read", read_legacy), patch.object(Snapshot, "read", read_comparison):
         route = catalog.route_task("토지")
-    assert changed and route["comparisons"] == []
-    assert route["entry_documents"] == list(ENTRY_DOCUMENTS)
-    assert any(w.startswith("skill_comparisons_withheld:") for w in route["warnings"])
+    assert changed and route["entry_documents"] == list(ENTRY_DOCUMENTS)
+    if stage == "search-skills" and changed_repo == "knowledge":
+        # Legacy has not observed knowledge yet: both phases use its new HEAD.
+        # A move after its first read must still withhold enrichment.
+        comparison, = route["comparisons"]
+        observed = next(r for r in route["repositories"] if r["repo"] == "kapa_knowledge")
+        assert observed["revision"] == git(knowledge, "rev-parse", "HEAD")
+        assert comparison["knowledge_join_allowed"] is True
+    else:
+        assert route["comparisons"] == []
+        assert any(w.startswith("skill_comparisons_withheld:") for w in route["warnings"])
 
 
 def test_lock_mismatch_keeps_skills_only(pilot):
