@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from kapa_mcp.config import Settings
-from kapa_mcp import skill_comparisons as consumer
+from kapa_mcp import readers, skill_comparisons as consumer
 from kapa_mcp.readers import Catalog, ENTRY_DOCUMENTS
 from kapa_mcp.skill_comparisons import BLOB_URL, COMPENSATION, INDEX, PAGE, PURPOSES, RELATIONS, WORKFLOW, Snapshot
 
@@ -365,8 +365,6 @@ def test_large_tracked_knowledge_keeps_legacy_route(pilot):
 @pytest.mark.parametrize("failure", ["budget", "io"])
 @pytest.mark.parametrize("stage", ["begin_route", "check_route_search", "load", "final_lock", "verify_reads", "check"])
 def test_optional_route_failure_does_not_spend_legacy_budget(pilot, stage, failure):
-    from kapa_mcp import readers
-
     catalog, _, _, _, _ = pilot
     task = "토지"
     legacy = legacy_route(catalog, task)
@@ -399,8 +397,6 @@ def test_optional_route_failure_does_not_spend_legacy_budget(pilot, stage, failu
 @pytest.mark.parametrize("failure", ["budget", "io"])
 @pytest.mark.parametrize("operation", ["relations", "evidence", "page", "practitioner"])
 def test_optional_readers_withhold_on_failure(pilot, operation, failure):
-    from kapa_mcp import readers
-
     catalog, _, _, revision, _ = pilot
     calls = []
 
@@ -424,3 +420,171 @@ def test_optional_readers_withhold_on_failure(pilot, operation, failure):
     assert not result.get("items") and not result.get("content") and not result.get("next_cursor")
     reason = "optional_budget_exhausted" if failure == "budget" else "comparison_content_unavailable"
     assert result["warnings"] == [f"skill_comparisons_withheld: {reason}"]
+
+
+class BaseRouteCatalog(Catalog):
+    """Frozen f9a1b9a route body with the common, unenriched hard guards."""
+
+    @readers._bounded
+    def route_task(self, task):
+        result = self.search_knowledge(task, limit=10)
+        entries = ["kapa_skills:00-kapa-start/SKILL.md",
+                   "kapa_skills:rules/skill-reading-rules/SKILL.md",
+                   "kapa_knowledge:00-knowledge-start/SKILL.md",
+                   "kapa_knowledge:rules/knowledge-reading-rules/SKILL.md"]
+        return {"task": task, "entry_documents": entries, "candidates": result["items"],
+                "repositories": result["repositories"],
+                "dependency": result["dependency"], "warnings": result["warnings"],
+                "status": result["status"], "next_steps": ["Read entry and topic SKILL documents", "Read complete source sections and applicable versions", "Inspect relations and review evidence"],
+                "coverage": "keyword candidates only; source and applicable-version verification remain required"}
+
+
+def encoded(result):
+    return json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def test_route_is_legacy_at_response_ceiling(pilot, monkeypatch):
+    from kapa_mcp import readers
+
+    catalog, _, _, _, _ = pilot
+    original = BaseRouteCatalog(catalog.settings)
+    task = "land"
+    baseline = original.route_task(task)
+    warning = "skill_comparisons_withheld: comparison_content_unavailable"
+    template = baseline | {"warnings": [""]}
+    fallback = template | {"warnings": ["", warning], "comparisons": []}
+    overhead = len(encoded(fallback)) - len(encoded(template))
+
+    def search(self, task, *, limit):
+        return {"items": baseline["candidates"], "repositories": baseline["repositories"],
+                "dependency": baseline["dependency"], "status": baseline["status"],
+                "warnings": ["a" * padding]}
+
+    def unavailable(*args):
+        raise OSError("optional I/O unavailable")
+
+    monkeypatch.setattr(Catalog, "search_knowledge", search)
+    monkeypatch.setattr(consumer.SkillComparisons, "try_begin_route", unavailable)
+    # Sweep an identical base response toward the actual hard byte cap, including
+    # the exact threshold for adding the optional fields and the exact hard cap.
+    padding = 0
+    size = len(encoded(original.route_task(task)))
+    for remaining in sorted({0, 1, 18, 19, overhead - 20, overhead - 1, overhead, overhead + 1, overhead + 20}):
+        padding = readers.MAX_RESPONSE_BYTES - size - remaining
+        legacy = original.route_task(task)
+        result = catalog.route_task(task)
+        assert len(encoded(legacy)) == readers.MAX_RESPONSE_BYTES - remaining
+        assert len(encoded(result)) <= readers.MAX_RESPONSE_BYTES
+        assert encoded({k: legacy[k] if k == "warnings" else result[k] for k in legacy}) == encoded(legacy)
+        if remaining == 0:
+            assert encoded(result) == encoded(legacy)
+        if remaining >= overhead:
+            assert result["warnings"][-1] == warning and result["comparisons"] == []
+
+
+@pytest.mark.parametrize("stage", ["before_optional", "begin_route", "check_route_search", "load", "final_lock",
+                                   "verify_reads", "check", "validate_output", "serialize_fallback", "serialize_final"])
+def test_late_enrichment_returns_validated_legacy(pilot, monkeypatch, stage):
+    from types import SimpleNamespace
+
+    catalog, _, _, _, _ = pilot
+    task = "land"
+    now = 0.0
+    original = BaseRouteCatalog(catalog.settings)
+    real_time = readers.time
+    clock = SimpleNamespace(monotonic=lambda: now, sleep=real_time.sleep)
+    monkeypatch.setattr(readers, "time", clock)
+    base = original.route_task(task)
+    arrived = []
+    # Give legacy successful but nearly exhausted wall time on both code paths.
+    search = Catalog.search_knowledge
+
+    def slow_search(*args, **kwargs):
+        nonlocal now
+        result = search(*args, **kwargs)
+        now = readers.REQUEST_TIMEOUT - 1
+        return result
+
+    monkeypatch.setattr(Catalog, "search_knowledge", slow_search)
+    assert encoded(original.route_task(task)) == encoded(base)
+    now = 0.0
+
+    def late():
+        arrived.append(stage)
+        now_query = readers._QUERY.get()
+        assert now_query["deadline"] <= readers.REQUEST_TIMEOUT
+        nonlocal now
+        now = float(readers.REQUEST_TIMEOUT)
+
+    if stage in {"begin_route", "check_route_search", "load", "verify_reads", "check"}:
+        owner = Snapshot if stage in {"verify_reads", "check"} else consumer.SkillComparisons
+        original_stage = getattr(owner, stage)
+
+        def delayed(*args, **kwargs):
+            outcome = original_stage(*args, **kwargs)
+            late()
+            return outcome
+
+        monkeypatch.setattr(owner, stage, delayed)
+    elif stage == "final_lock":
+        original_read = Snapshot.read
+
+        def read(self, path, oid):
+            outcome = original_read(self, path, oid)
+            if path == "deps.lock" and not arrived:
+                late()
+            return outcome
+
+        monkeypatch.setattr(Snapshot, "read", read)
+    elif stage in {"before_optional", "validate_output"}:
+        original_method = Catalog._finish_enrichment if stage == "before_optional" else Catalog._content_safe
+        method = "_finish_enrichment" if stage == "before_optional" else "_content_safe"
+
+        def delayed(self, result, *args):
+            if stage == "before_optional" or result.get("comparisons"):
+                late()
+            return original_method(self, result, *args)
+
+        monkeypatch.setattr(Catalog, method, delayed)
+    else:
+        original_size = readers._response_size
+        seen = 0
+        if stage == "serialize_fallback":
+            def unavailable(*args):
+                raise OSError("optional I/O unavailable")
+
+            monkeypatch.setattr(consumer.SkillComparisons, "try_begin_route", unavailable)
+
+        def size(result):
+            nonlocal seen
+            value = original_size(result)
+            if "comparisons" in result:
+                seen += 1
+                if seen == (1 if stage == "serialize_fallback" else 2):
+                    late()
+            return value
+
+        monkeypatch.setattr(readers, "_response_size", size)
+
+    result = catalog.route_task(task)
+    assert arrived and encoded(result) == encoded(base)
+
+
+@pytest.mark.parametrize("rejected", [INDEX, PAGE])
+def test_bad_digest_never_enters_parse_cache(pilot, rejected):
+    catalog, skills, _, _, data = pilot
+    consumer.parse_index.cache_clear()
+    approved = catalog.route_task("land")
+    assert approved["comparisons"]
+    before = consumer.parse_index.cache_info()
+    if rejected == INDEX:
+        data["assets"][0]["aliases"].append("unreviewed alias")
+        write_json(skills, INDEX, data)
+        reason = "unapproved_comparison_index"
+    else:
+        save(skills, PAGE, "# Unreviewed page")
+        reason = "page_hash_mismatch"
+    revision = commit(skills)
+    result = catalog.read_skill_evidence("addendum.selected", revision)
+    assert result["warnings"] == [f"skill_comparisons_withheld: {reason}"]
+    assert consumer.parse_index.cache_info() == before

@@ -71,20 +71,14 @@ def _request_budget(*, read_bytes=0, entries=0, require_bytes=0):
 class _OptionalRead:
     """Speculative reads cannot spend or poison the legacy request budget."""
 
-    def __init__(self):
-        self.bytes = self.entries = 0
-        self.seconds = 0.0
-
     def run(self, operation, fallback):
         parent = _QUERY.get()
-        _request_budget()
         started = time.monotonic()
-        # Borrow verified search metadata without changing its provenance.
         child = parent | {
             "bytes_read": 0, "entries_visited": 0, "budget_error": None,
-            "byte_limit": max(0, min(OPTIONAL_READ_BYTES, parent["byte_limit"] - parent["bytes_read"]) - self.bytes),
-            "entry_limit": max(0, min(OPTIONAL_READ_ENTRIES, parent["entry_limit"] - parent["entries_visited"]) - self.entries),
-            "deadline": started + max(0, OPTIONAL_TIMEOUT - self.seconds),
+            "byte_limit": min(OPTIONAL_READ_BYTES, parent["byte_limit"] - parent["bytes_read"]),
+            "entry_limit": min(OPTIONAL_READ_ENTRIES, parent["entry_limit"] - parent["entries_visited"]),
+            "deadline": min(parent["deadline"], started + OPTIONAL_TIMEOUT),
         }
         token = _QUERY.set(child)
         try:
@@ -97,13 +91,7 @@ class _OptionalRead:
         except (ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError, subprocess.SubprocessError):
             return fallback("comparison_content_unavailable")
         finally:
-            elapsed = time.monotonic() - started
-            self.bytes += child["bytes_read"]
-            self.entries += child["entries_visited"]
-            self.seconds += elapsed
             _QUERY.reset(token)
-            # Preserve legacy CPU/IO time even when opening the bracket fails.
-            parent["deadline"] += elapsed
 
 
 def _parts(relative):
@@ -327,7 +315,9 @@ def _response_size(result):
     return len(json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8"))
 
 
-def _bounded(method):
+def _bounded(method=None, *, enrich=None):
+    if method is None:
+        return lambda wrapped: _bounded(wrapped, enrich=enrich)
     @wraps(method)
     def invoke(self, *args, **kwargs):
         if any(isinstance(v, str) and len(v) > 4096 for v in (*args, *kwargs.values())):
@@ -351,6 +341,8 @@ def _bounded(method):
             if not self._content_safe(result):
                 raise ValueError("Content contains an absolute local path; response withheld")
             _request_budget()
+            if enrich is not None:
+                return self._finish_enrichment(result, getattr(self, enrich))
             return result
         except (OSError, UnicodeError, KeyError, TypeError, AttributeError):
             raise ValueError("Reader data unavailable or malformed") from None
@@ -1045,37 +1037,56 @@ class Catalog:
         except (KeyError, ValueError, TypeError, AttributeError):
             return False
 
-    @_bounded
+    @_bounded(enrich="_enrich_route")
     def route_task(self, task):
-        optional = _OptionalRead()
-
-        def withhold(reason):
-            return None, self._skill_comparisons.withheld(reason)["warnings"]
-
-        snapshots, warnings = optional.run(lambda: self._skill_comparisons.try_begin_route(task), withhold)
         result = self.search_knowledge(task, limit=10)
-        self._refresh_provenance(result)
-        legacy = {"task": task, "entry_documents": list(ENTRY_DOCUMENTS), "candidates": result["items"],
-                  "comparisons": [], "repositories": result["repositories"],
-                  "dependency": result["dependency"], "warnings": result["warnings"],
-                  "status": result["status"], "next_steps": ["Read entry and topic SKILL documents", "Read complete source sections and applicable versions", "Inspect relations and review evidence"],
-                  "coverage": "keyword candidates only; source and applicable-version verification remain required"}
-        if snapshots is not None:
-            def enrich():
-                comparisons, notices = self._skill_comparisons.route(task, result, snapshots)
-                candidate = legacy | {"comparisons": comparisons, "warnings": legacy["warnings"] + notices}
-                if _response_size(candidate) > MAX_RESPONSE_BYTES or not self._content_safe(comparisons):
-                    return withhold("optional_response_unavailable")
-                return candidate, []
+        return {"task": task, "entry_documents": list(ENTRY_DOCUMENTS), "candidates": result["items"],
+                "repositories": result["repositories"], "dependency": result["dependency"],
+                "warnings": result["warnings"], "status": result["status"],
+                "next_steps": ["Read entry and topic SKILL documents", "Read complete source sections and applicable versions", "Inspect relations and review evidence"],
+                "coverage": "keyword candidates only; source and applicable-version verification remain required"}
 
-            enriched, warnings = optional.run(enrich, withhold)
-            if enriched is not None:
-                return enriched
-        if warnings:
-            warned = legacy | {"warnings": legacy["warnings"] + warnings}
-            if _response_size(warned) <= MAX_RESPONSE_BYTES:
-                return warned
+    def _finish_enrichment(self, legacy, enrich):
+        # Only the legacy answer has passed the outer request guard. The
+        # transaction may replace it, but must never invalidate it.
+        def checked():
+            candidate = enrich(legacy)
+            if _response_size(candidate) > MAX_RESPONSE_BYTES or not self._content_safe(candidate):
+                return fallback("optional_response_unavailable")
+            return candidate
+
+        def fallback(reason):
+            return self._route_with_notice(legacy, self._skill_comparisons.withheld(reason)["warnings"])
+
+        parent = self._query()
+        candidate = _OptionalRead().run(checked, fallback)
+        # Serialize after committing the optional transaction, including any fallback.
+        if time.monotonic() >= parent["deadline"]:
+            return legacy
+        size = _response_size(candidate)
+        if size > MAX_RESPONSE_BYTES or time.monotonic() >= parent["deadline"]:
+            return legacy
+        return candidate
+
+    @staticmethod
+    def _route_with_notice(legacy, notices):
+        warned = legacy | {"warnings": legacy["warnings"] + notices}
+        candidate = warned | {"comparisons": []}
+        if _response_size(candidate) <= MAX_RESPONSE_BYTES:
+            return candidate
+        if notices and _response_size(warned) <= MAX_RESPONSE_BYTES:
+            return warned
         return legacy
+
+    def _enrich_route(self, legacy):
+        task = legacy["task"]
+        snapshots, warnings = self._skill_comparisons.try_begin_route(task)
+        if snapshots is None:
+            return self._route_with_notice(legacy, warnings)
+        comparisons, warnings = self._skill_comparisons.route(task, legacy, snapshots)
+        if not comparisons:
+            return self._route_with_notice(legacy, warnings)
+        return legacy | {"comparisons": comparisons, "warnings": legacy["warnings"] + warnings}
 
     def _optional_skill_read(self, operation, **empty):
         def withhold(reason):

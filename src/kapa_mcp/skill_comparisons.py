@@ -593,11 +593,13 @@ class SkillComparisons:
             raise Withheld("index_missing") from None
         revision = snapshot.revision
         require(expected_revision is None or revision == expected_revision, "revision_changed")
-        fixed_paths = {INDEX, RELATIONS}
+        fixed_paths = {INDEX, PAGE, RELATIONS}
         fixed = snapshot.manifest(revision, fixed_paths)
         raw, index_hash = snapshot.read(INDEX, fixed[INDEX])
-        index, asset, uses, evidence, claims, edges, relation_refs = parse_index(revision, index_hash, raw)
         require(index_hash == PRODUCER_HASHES[INDEX], "unapproved_comparison_index")
+        page, page_hash = snapshot.read(PAGE, fixed[PAGE])
+        require(page_hash == PRODUCER_HASHES[PAGE], "page_hash_mismatch")
+        index, asset, uses, evidence, claims, edges, relation_refs = parse_index(revision, index_hash, raw)
         snapshot.git("merge-base", "--is-ancestor", PRODUCER_REVISION, revision)
         pin = index["source_commit"]
         require(matches(snapshot.oid_pattern, pin), "revision_unavailable")
@@ -611,10 +613,9 @@ class SkillComparisons:
         require(all(target in nodes for kind, _, target in edges if kind in {"governed_by", "reference"})
                 and all(skill in nodes for use in uses.values() for skill in use["skill_ids"]), "registry_index_mismatch")
         evidence_paths = {e["path"] for e in evidence.values()}
-        live = snapshot.manifest(revision, evidence_paths | {asset["page"]})
+        live = snapshot.manifest(revision, evidence_paths)
         baseline = snapshot.manifest(pin, evidence_paths)
-        page, page_hash = snapshot.read(asset["page"], live[asset["page"]])
-        require(page_hash == index["page_sha256"] == PRODUCER_HASHES[PAGE], "page_hash_mismatch")
+        require(page_hash == index["page_sha256"], "page_hash_mismatch")
         verify_page(page, index, uses, evidence, claims)
         # Pin and clean HEAD can differ, but every exposed source blob must be identical.
         sources = {path: snapshot.read(path, live[path]) for path in sorted(evidence_paths)}
