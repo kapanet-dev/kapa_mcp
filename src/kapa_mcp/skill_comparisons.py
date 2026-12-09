@@ -193,7 +193,6 @@ class Snapshot:
         # unrelated names never need UTF-8 decoding or filesystem access.
         if revision not in self.trees:
             raw = self.git("ls-tree", "-rtz", "--full-tree", revision)
-            _request_budget(entries=raw.count(b"\0"))
             require(not raw or raw.endswith(b"\0"), "invalid_tree")
             self.trees[revision] = raw
         wanted = {path.encode("utf-8"): path for path in paths}
