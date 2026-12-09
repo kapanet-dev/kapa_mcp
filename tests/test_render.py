@@ -373,13 +373,20 @@ class RenderTests(unittest.TestCase):
 
     def test_timeout_terminates_compiler_descendant(self):
         child = "import time; time.sleep(30)"
-        mode = ("import subprocess\nchild = subprocess.Popen([sys.executable, '-I', '-B', '-c', "
+        mode = ("import subprocess, time\ntime.sleep(float(os.environ.get('FAKE_COMPILER_STARTUP_DELAY', '0')))\n"
+                "child = subprocess.Popen([sys.executable, '-I', '-B', '-c', "
                 + repr(child) + "])\n(ROOT / 'child.pid').write_text(str(child.pid))\ntime.sleep(30)")
         self._fake_build(mode)
-        self.manager.TIMEOUT_SECONDS = 0.3
-        job = self._wait(self._start())
+        self.manager.TIMEOUT_SECONDS = 1.0
+        job = self._start()
+        child_pid_path = self.settings.jobs_dir / job["job_id"] / "snapshot" / "child.pid"
+        ready_deadline = time.monotonic() + 5
+        while not child_pid_path.exists() and time.monotonic() < ready_deadline:
+            time.sleep(0.01)
+        self.assertTrue(child_pid_path.exists(), "Fake compiler descendant did not become ready")
+        job = self._wait(job)
         self.assertEqual(job["status"], "timed_out", job)
-        pid = int((self.settings.jobs_dir / job["job_id"] / "snapshot" / "child.pid").read_text())
+        pid = int(child_pid_path.read_text())
         if os.name == "nt":
             import ctypes
             from ctypes import wintypes
