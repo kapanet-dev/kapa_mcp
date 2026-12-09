@@ -7,6 +7,10 @@ from pathlib import Path
 import stat
 
 
+MIN_SKILL_RESPONSE_BYTES = 80
+MAX_SKILL_RESPONSE_BYTES = 1024 * 1024
+
+
 REPOSITORIES = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge")
 
 
@@ -49,8 +53,12 @@ def transport_from_env() -> str:
 class Settings:
     workspace: Path
     jobs_dir: Path
+    skill_response_bytes: int = MAX_SKILL_RESPONSE_BYTES
 
     def __post_init__(self) -> None:
+        if (type(self.skill_response_bytes) is not int or
+                not MIN_SKILL_RESPONSE_BYTES <= self.skill_response_bytes <= MAX_SKILL_RESPONSE_BYTES):
+            raise ConfigurationError("Comparison response limit must be between 80 and 1048576 bytes")
         for field, variable in (("workspace", "KAPA_WORKSPACE"), ("jobs_dir", "KAPA_JOBS_DIR")):
             path = Path(getattr(self, field))
             if not path.is_absolute():

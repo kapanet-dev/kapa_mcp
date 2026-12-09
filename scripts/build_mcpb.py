@@ -29,6 +29,7 @@ FILES = (
     "src/kapa_mcp/render.py",
     "src/kapa_mcp/server.py",
     "src/kapa_mcp/setup.py",
+    "src/kapa_mcp/skill_comparisons.py",
     "src/kapa_mcp/upstream_pins.json",  # Reviewed public commit pins, not upstream content.
     "src/kapa_mcp/workflow.py",
     "uv.lock",
