@@ -34,7 +34,7 @@ PDF 조판에만 XeLaTeX, 원본이 요구하는 TeX 패키지와 한글 글꼴�
 
 ## 토지 비교 파일럿 (미출시) { #land-comparison-pilot }
 
-개발 소스는 `kapa_route_task`에 비교 후보를 추가합니다. 먼저 반환된 업무 흐름에서 목적과 기준을 확인한 후 `kapa_read_document`로 비교 페이지를 읽으세요. `kapa_get_skill_relations`는 skills 관계, `kapa_read_skill_evidence`는 색인에 등록된 원문 범위만 조회합니다. 검증에 실패하면 기존 4개 입구로 돌아갑니다. 법적 판단·현행성 보증이 아니며 v0.2.1 설치에는 포함되지 않습니다. [도구 사용법과 경계](https://github.com/kapanet-dev/kapa_mcp#토지-비교-파일럿-미출시)를 참고하세요.
+개발 소스의 `kapa_get_comparisons`는 기존 `kapa_route_task`와 별개로 토지 비교 후보와 skills·knowledge 커밋을 반환합니다. 목적과 기준을 확인한 후 `kapa_read_skill_page`에 페이지 ID와 skills 리비전을 전달하세요. 이 도구들은 Git 커밋 객체만 읽고 미커밋 변경은 무시합니다. `kapa_get_skill_relations`는 skills 관계, `kapa_read_skill_evidence`는 색인에 등록된 원문 범위만 조회합니다. 검증에 실패하면 기존 4개 입구로 돌아갑니다. 법적 판단·현행성 보증이 아니며 v0.2.1 설치에는 포함되지 않습니다. [도구 사용법과 경계](https://github.com/kapanet-dev/kapa_mcp#토지-비교-파일럿-미출시)를 참고하세요.
 
 ## 시장자료 MCP는 별도입니다 { #market-data-coming-later }
 

@@ -25,10 +25,6 @@ if TYPE_CHECKING:
     from .config import Settings
 
 REPOS = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge")
-ENTRY_DOCUMENTS = ("kapa_skills:00-kapa-start/SKILL.md",
-                   "kapa_skills:rules/skill-reading-rules/SKILL.md",
-                   "kapa_knowledge:00-knowledge-start/SKILL.md",
-                   "kapa_knowledge:rules/knowledge-reading-rules/SKILL.md")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_CHARS = 24000
 MAX_FILES = 30000
@@ -37,9 +33,6 @@ GIT_TIMEOUT = 15
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
 MAX_REQUEST_ENTRIES = 120000
 REQUEST_TIMEOUT = 60
-OPTIONAL_READ_BYTES = 24 * 1024 * 1024
-OPTIONAL_READ_ENTRIES = 40000
-OPTIONAL_TIMEOUT = 15
 _QUERY = ContextVar("reader_query", default=None)
 _QUESTION = re.compile(r"edu/([12])/([a-z][a-z0-9_]*)/([0-9]{1,3})/([0-9]{2})\Z")
 
@@ -66,32 +59,6 @@ def _request_budget(*, read_bytes=0, entries=0, require_bytes=0):
     if reason:
         query["budget_error"] = reason
         raise RequestBudgetExceeded(reason)
-
-
-class _OptionalRead:
-    """Speculative reads cannot spend or poison the legacy request budget."""
-
-    def run(self, operation, fallback):
-        parent = _QUERY.get()
-        started = time.monotonic()
-        child = parent | {
-            "bytes_read": 0, "entries_visited": 0, "budget_error": None,
-            "byte_limit": min(OPTIONAL_READ_BYTES, parent["byte_limit"] - parent["bytes_read"]),
-            "entry_limit": min(OPTIONAL_READ_ENTRIES, parent["entry_limit"] - parent["entries_visited"]),
-            "deadline": min(parent["deadline"], started + OPTIONAL_TIMEOUT),
-        }
-        token = _QUERY.set(child)
-        try:
-            _request_budget()
-            result = operation()
-            _request_budget()
-            return result
-        except RequestBudgetExceeded:
-            return fallback("optional_budget_exhausted")
-        except (ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError, subprocess.SubprocessError):
-            return fallback("comparison_content_unavailable")
-        finally:
-            _QUERY.reset(token)
 
 
 def _parts(relative):
@@ -311,13 +278,7 @@ def _metadata_projection(value, schema):
     return {key: _metadata_projection(value[key], rule) for key, rule in schema.items() if key in value}
 
 
-def _response_size(result):
-    return len(json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8"))
-
-
-def _bounded(method=None, *, enrich=None):
-    if method is None:
-        return lambda wrapped: _bounded(wrapped, enrich=enrich)
+def _bounded(method):
     @wraps(method)
     def invoke(self, *args, **kwargs):
         if any(isinstance(v, str) and len(v) > 4096 for v in (*args, *kwargs.values())):
@@ -336,13 +297,12 @@ def _bounded(method=None, *, enrich=None):
             result = method(self, *args, **kwargs)
             if token is not None:
                 self._refresh_provenance(result)
-            if _response_size(result) > MAX_RESPONSE_BYTES:
+            encoded = json.dumps(result, ensure_ascii=False, allow_nan=False)
+            if len(encoded.encode("utf-8")) > MAX_RESPONSE_BYTES:
                 raise ValueError("Response exceeds size limit; narrow the query or range")
             if not self._content_safe(result):
                 raise ValueError("Content contains an absolute local path; response withheld")
             _request_budget()
-            if enrich is not None:
-                return self._finish_enrichment(result, getattr(self, enrich))
             return result
         except (OSError, UnicodeError, KeyError, TypeError, AttributeError):
             raise ValueError("Reader data unavailable or malformed") from None
@@ -375,8 +335,16 @@ def _capture_git(command, env):
             failed.set()
         finally:
             complete.set()
-    reader = threading.Thread(target=drain, daemon=True)
-    reader.start()
+    try:
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+    except Exception:
+        try:
+            proc.kill()
+            proc.wait(timeout=1)
+        finally:
+            proc.stdout.close()
+        raise
     deadline = time.monotonic() + GIT_TIMEOUT
     try:
         while not (complete.is_set() and proc.poll() is not None):
@@ -403,50 +371,32 @@ def _capture_git(command, env):
         _request_budget(read_bytes=len(data))
 
 
-def _read_bytes(root, relative):
-    path = root.joinpath(*_parts(relative))
-    _no_links(path)
-    try:
-        info = path.lstat()
-        if (not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES or info.st_nlink != 1
-                or getattr(info, "st_file_attributes", 0) & 0x400):
-            raise ValueError("Content is not a bounded regular file")
-        # Reject the next file before opening it when the aggregate cannot
-        # accommodate its known size. Repeated reads count again as real IO.
-        _request_budget(require_bytes=info.st_size)
-        with path.open("rb") as stream:
-            opened = os.fstat(stream.fileno())
-            _no_links(path)
-            if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
-                    or opened.st_size != info.st_size
-                    or (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino)):
-                raise ValueError("Content file changed or is hardlinked")
-            data = bytearray()
-            while len(data) < info.st_size:
-                _request_budget()
-                block = stream.read(min(65536, info.st_size - len(data)))
-                _request_budget(read_bytes=len(block))
-                if not block:
-                    raise ValueError("Content size changed during read")
-                data.extend(block)
-            if os.fstat(stream.fileno()).st_size != len(data):
-                raise ValueError("Content size changed during read")
-            _request_budget()
-        if b"\0" in data:
-            raise ValueError("Content exceeds size or encoding limits")
-        return bytes(data)
-    except OSError:
-        raise ValueError("Content unavailable") from None
-
-
 class Catalog:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.workspace = Path(os.path.abspath(settings.workspace))
         _no_links(self.workspace)
-        # The comparison reader reuses the bounded primitives in this module.
+
+    @property
+    def _skill_comparisons(self):
+        # Keep the cursor key for this Catalog, without involving legacy reads.
         from .skill_comparisons import SkillComparisons
-        self._skill_comparisons = SkillComparisons(self)
+        service = self.__dict__.get("_comparison_service")
+        if service is None:
+            service = self.__dict__.setdefault("_comparison_service", SkillComparisons(self))
+        return service
+
+    def get_comparisons(self, task):
+        return self._skill_comparisons.comparisons(task)
+
+    def read_skill_page(self, page_id, revision, offset=0, max_chars=12000):
+        return self._skill_comparisons.page(page_id, revision, offset, max_chars)
+
+    def get_skill_relations(self, node_id, types=None, cursor=None):
+        return self._skill_comparisons.relations(node_id, types, cursor)
+
+    def read_skill_evidence(self, evidence_id, revision):
+        return self._skill_comparisons.evidence(evidence_id, revision)
 
     def _content_safe(self, result):
         # Inspect decoded strings, not JSON escape spellings. A single leading
@@ -536,10 +486,36 @@ class Catalog:
         _request_budget()
         if not _allowed(repo, relative):
             raise ValueError("Document is outside content allowlist")
-        data = _read_bytes(self._root(repo), relative)
+        path = self._root(repo).joinpath(*_parts(relative))
+        _no_links(path)
         try:
+            info = path.stat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+                raise ValueError("Content is not a bounded regular file")
+            # Reject the next file before opening it when the aggregate cannot
+            # accommodate its known size. Repeated reads count again as real IO.
+            _request_budget(require_bytes=info.st_size)
+            with path.open("rb") as stream:
+                opened = os.fstat(stream.fileno())
+                if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
+                        or opened.st_size != info.st_size
+                        or (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino)):
+                    raise ValueError("Content file changed or is hardlinked")
+                data = bytearray()
+                while len(data) < info.st_size:
+                    _request_budget()
+                    block = stream.read(min(65536, info.st_size - len(data)))
+                    _request_budget(read_bytes=len(block))
+                    if not block:
+                        raise ValueError("Content size changed during read")
+                    data.extend(block)
+                if os.fstat(stream.fileno()).st_size != len(data):
+                    raise ValueError("Content size changed during read")
+                _request_budget()
+            if b"\0" in data:
+                raise ValueError("Content exceeds size or encoding limits")
             text = data.decode("utf-8-sig")
-        except UnicodeError:
+        except (OSError, UnicodeError):
             raise ValueError("Content unavailable or invalid UTF-8") from None
         digest = hashlib.sha256(data).hexdigest()
         query = self._query()
@@ -888,9 +864,6 @@ class Catalog:
         repo, sep, path = document_id.partition(":")
         if not sep:
             raise ValueError("Invalid document ID")
-        if repo == "kapa_skills" and self._skill_comparisons.is_page_id(path):
-            return self._optional_skill_read(lambda: self._skill_comparisons.read_page(path, offset, max_chars),
-                                             content="", next_offset=None, next_cursor=None)
         text, digest = self._read(repo, path)
         meta = _metadata(text) if path.endswith(".md") else {}
         result = self._envelope(repo, path, digest, self._git_state(repo), meta)
@@ -1037,78 +1010,18 @@ class Catalog:
         except (KeyError, ValueError, TypeError, AttributeError):
             return False
 
-    @_bounded(enrich="_enrich_route")
+    @_bounded
     def route_task(self, task):
         result = self.search_knowledge(task, limit=10)
-        return {"task": task, "entry_documents": list(ENTRY_DOCUMENTS), "candidates": result["items"],
-                "repositories": result["repositories"], "dependency": result["dependency"],
-                "warnings": result["warnings"], "status": result["status"],
-                "next_steps": ["Read entry and topic SKILL documents", "Read complete source sections and applicable versions", "Inspect relations and review evidence"],
+        entries = ["kapa_skills:00-kapa-start/SKILL.md",
+                   "kapa_skills:rules/skill-reading-rules/SKILL.md",
+                   "kapa_knowledge:00-knowledge-start/SKILL.md",
+                   "kapa_knowledge:rules/knowledge-reading-rules/SKILL.md"]
+        return {"task": task, "entry_documents": entries, "candidates": result["items"],
+                "repositories": result["repositories"],
+                "dependency": result["dependency"], "warnings": result["warnings"],
+                "status": result["status"], "next_steps": ["Read entry and topic SKILL documents", "Read complete source sections and applicable versions", "Inspect relations and review evidence"],
                 "coverage": "keyword candidates only; source and applicable-version verification remain required"}
-
-    def _finish_enrichment(self, legacy, enrich):
-        # Only the legacy answer has passed the outer request guard. The
-        # transaction may replace it, but must never invalidate it.
-        def checked():
-            candidate = enrich(legacy)
-            if _response_size(candidate) > MAX_RESPONSE_BYTES or not self._content_safe(candidate):
-                return fallback("optional_response_unavailable")
-            return candidate
-
-        def fallback(reason):
-            return self._route_with_notice(legacy, self._skill_comparisons.withheld(reason)["warnings"])
-
-        parent = self._query()
-        candidate = _OptionalRead().run(checked, fallback)
-        # Serialize after committing the optional transaction, including any fallback.
-        if time.monotonic() >= parent["deadline"]:
-            return legacy
-        size = _response_size(candidate)
-        if size > MAX_RESPONSE_BYTES or time.monotonic() >= parent["deadline"]:
-            return legacy
-        return candidate
-
-    @staticmethod
-    def _route_with_notice(legacy, notices):
-        warned = legacy | {"warnings": legacy["warnings"] + notices}
-        candidate = warned | {"comparisons": []}
-        if _response_size(candidate) <= MAX_RESPONSE_BYTES:
-            return candidate
-        if notices and _response_size(warned) <= MAX_RESPONSE_BYTES:
-            return warned
-        return legacy
-
-    def _enrich_route(self, legacy):
-        task = legacy["task"]
-        snapshots, warnings = self._skill_comparisons.try_begin_route(task)
-        if snapshots is None:
-            return self._route_with_notice(legacy, warnings)
-        comparisons, warnings = self._skill_comparisons.route(task, legacy, snapshots)
-        if not comparisons:
-            return self._route_with_notice(legacy, warnings)
-        return legacy | {"comparisons": comparisons, "warnings": legacy["warnings"] + warnings}
-
-    def _optional_skill_read(self, operation, **empty):
-        def withhold(reason):
-            return self._skill_comparisons.withheld(reason) | empty
-
-        def checked():
-            result = operation()
-            if _response_size(result) > MAX_RESPONSE_BYTES or not self._content_safe(result):
-                return withhold("optional_response_unavailable")
-            return result
-
-        return _OptionalRead().run(checked, withhold)
-
-    @_bounded
-    def get_skill_relations(self, node_id, types=None, cursor=None):
-        normalized = self._skill_comparisons.normalize_relation_request(node_id, types)
-        return self._optional_skill_read(lambda: self._skill_comparisons.relations(node_id, normalized, cursor),
-                                         items=[], next_cursor=None)
-
-    @_bounded
-    def read_skill_evidence(self, evidence_id, revision):
-        return self._optional_skill_read(lambda: self._skill_comparisons.evidence(evidence_id, revision))
 
     @_bounded
     def pinned_catalog(self, as_of=None):

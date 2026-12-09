@@ -11,9 +11,13 @@ import secrets
 import time
 from copy import deepcopy
 from datetime import date
-from functools import lru_cache
+from functools import lru_cache, wraps
 
-from .readers import ENTRY_DOCUMENTS, _capture_git, _json, _no_links, _parts, _read_bytes, _request_budget
+from . import readers
+from .readers import _capture_git, _json, _no_links, _parts, _request_budget
+
+ENTRY_DOCUMENTS = ("kapa_skills:00-kapa-start/SKILL.md", "kapa_skills:rules/skill-reading-rules/SKILL.md",
+                   "kapa_knowledge:00-knowledge-start/SKILL.md", "kapa_knowledge:rules/knowledge-reading-rules/SKILL.md")
 
 INDEX = "docs/comparison-index.json"
 RELATIONS = "docs/relations.json"
@@ -47,7 +51,7 @@ ADDENDA = {f"sources/laws/land-compensation-act/{file}.addenda.txt": version for
 CIRCLES = "①②③④⑤⑥⑦⑧⑨⑩"
 PAGE_SIZE = 20
 CURSOR_TTL = 600
-_DATA_ERRORS = (ValueError, OSError, UnicodeError, KeyError, TypeError, AttributeError, RecursionError)
+
 
 
 class Withheld(ValueError):
@@ -102,13 +106,59 @@ def word_present(query, word):
     return word in query
 
 
+def _withheld(reason, revisions=None):
+    return {"status": "withheld", "warnings": [f"skill_comparisons_withheld: {reason}"],
+            "entry_documents": list(ENTRY_DOCUMENTS), "legal_verified": False, **(revisions or {})}
+
+
+def _encoded_size(value):
+    return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8"))
+
+
+def _tool(method):
+    """One failure and resource boundary for all commit-object tools."""
+    @wraps(method)
+    def run(self, *args, **kwargs):
+        query = {"catalog": self.catalog, "bytes_read": 0, "entries_visited": 0, "budget_error": None,
+                 "byte_limit": readers.MAX_REQUEST_BYTES, "entry_limit": readers.MAX_REQUEST_ENTRIES,
+                 "deadline": time.monotonic() + readers.REQUEST_TIMEOUT}
+        token = readers._QUERY.set(query)
+        summary = {}
+        try:
+            _request_budget()
+            skills = Snapshot(self.catalog._root(REPO))
+            summary["skills_revision"] = skills.revision
+            knowledge = Snapshot(self.catalog._root("kapa_knowledge"))
+            summary["knowledge_revision"] = knowledge.revision
+            result = method(self, skills, knowledge, *args, **kwargs) | summary
+            require(self.catalog._content_safe(result), "unsafe_response")
+            require(_encoded_size(result) <= readers.MAX_RESPONSE_BYTES, "response_limit")
+            _request_budget()
+            return result
+        except Exception as error:
+            if isinstance(error, readers.RequestBudgetExceeded):
+                reason = "request_budget_exhausted"
+            elif isinstance(error, Withheld):
+                reason = str(error)
+            else:
+                reason = "comparison_content_unavailable"
+            # Do not reenter exhausted guards. Only bounded, static fields and
+            # verified SHA strings can occur in this response.
+            result = _withheld(reason, summary)
+            if len(json.dumps(result, ensure_ascii=True).encode("ascii")) <= readers.MAX_RESPONSE_BYTES:
+                return result
+            return {"status": "withheld", "warnings": ["comparison_withheld"]}
+        finally:
+            readers._QUERY.reset(token)
+    return run
+
+
 class Snapshot:
-    """One clean HEAD bracket; expose only bytes independently matched to tracked objects."""
+    """Resolve HEAD once. Later reads use only validated full commit or blob IDs."""
 
     def __init__(self, root):
         _no_links(root / ".git")
         require((root / ".git").is_dir(), "git_unavailable")
-        self.root = root
         self.env = {k: v for k, v in os.environ.items() if k.upper() in
                     {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATHEXT"}}
         self.env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0",
@@ -116,64 +166,42 @@ class Snapshot:
         self.command = ["git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
                         "-c", "protocol.allow=never", "-c", f"safe.directory={root.as_posix()}",
                         "--no-replace-objects", "--literal-pathspecs", "-C", str(root)]
-        self.fmt = self.git("rev-parse", "--show-object-format").decode("ascii").strip()
-        require(self.fmt in {"sha1", "sha256"}, "git_unavailable")
-        self.oid_pattern = r"[a-f0-9]{%d}" % (hashlib.new(self.fmt).digest_size * 2)
-        self.revision = self.state()
-        self.files = {}
+        self.revision = self.git("rev-parse", "--verify", "HEAD^{commit}").decode("ascii").strip()
+        require(matches(r"[a-f0-9]{40}|[a-f0-9]{64}", self.revision), "git_unavailable")
+        self.fmt = "sha1" if len(self.revision) == 40 else "sha256"
+        self.oid_pattern = rf"[a-f0-9]{{{len(self.revision)}}}"
 
     def git(self, *args):
-        return _capture_git(self.command + list(args), self.env)
-
-    def head(self):
-        raw = self.git("rev-parse", "--verify", "HEAD^{commit}").decode("ascii").strip()
-        require(matches(self.oid_pattern, raw), "git_unavailable")
-        return raw
-
-    def state(self):
-        _no_links(self.root / ".git")
-        before = self.head()
-        require(not self.git("status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none"),
-                "dirty_checkout")
-        require(self.head() == before, "revision_changed")
-        return before
+        _request_budget(entries=1)
+        output = _capture_git(self.command + list(args), self.env)
+        _request_budget()
+        return output
 
     def manifest(self, revision, paths):
         require(matches(self.oid_pattern, revision), "revision_unavailable")
         result = {}
-        for row in self.git("ls-tree", "-rz", "--full-tree", revision, "--", *sorted(paths)).split(b"\0"):
+        ancestors = {path[:i] for path in paths for i, ch in enumerate(path) if ch == "/"}
+        for row in self.git("ls-tree", "-rtz", "--full-tree", revision, "--", *sorted(paths)).split(b"\0"):
             if not row:
                 continue
+            _request_budget(entries=1)
             header, sep, name = row.partition(b"\t")
             mode, kind, oid = header.decode("ascii").split(" ")
             path = name.decode("utf-8")
+            if sep and mode == "040000" and kind == "tree" and path in ancestors and matches(self.oid_pattern, oid):
+                continue
             require(sep and path in paths and path not in result and mode in {"100644", "100755"}
                     and kind == "blob" and matches(self.oid_pattern, oid), "unsafe_tracked_path")
             result[path] = oid
         require(result.keys() == paths, "missing_tracked_content")
         return result
 
-    def read(self, path, oid):
-        raw = _read_bytes(self.root, path)
+    def read(self, oid):
+        require(matches(self.oid_pattern, oid), "unsafe_tracked_path")
+        raw = self.git("cat-file", "blob", oid)
         actual = hashlib.new(self.fmt, f"blob {len(raw)}\0".encode() + raw).hexdigest()
-        require(actual == oid, "head_content_mismatch")
-        value = raw.decode("utf-8")
-        self.files[path] = (oid, digest(raw))
-        return value, self.files[path][1]
-
-    def verify_reads(self):
-        # Check even paths with assume-unchanged/skip-worktree bits; status is not proof.
-        expected = self.files.copy()
-        for path, (oid, _) in expected.items():
-            self.read(path, oid)
-        require(self.files == expected, "head_content_mismatch")
-
-    def check(self):
-        require(self.state() == self.revision, "revision_changed")
-
-    def finish(self):
-        self.verify_reads()
-        self.check()
+        require(actual == oid and b"\0" not in raw, "object_content_mismatch")
+        return raw
 
 
 def evidence_path(path, kind):
@@ -544,144 +572,77 @@ def verify_page(page, index, uses, evidence, claims):
 class SkillComparisons:
     def __init__(self, catalog):
         self.catalog = catalog
-        self.cursor_key = secrets.token_bytes(32)
+        self._cursor_state = {}
 
-    @staticmethod
-    def is_page_id(path):
-        return path in {PAGE, PRACTITIONER}
-
-    @staticmethod
-    def relevant(task):
-        return any(word_present(task.casefold(), word) for word in ("토지", "land", "보상", "compensation", "용지"))
-
-    def begin_route(self):
-        return (Snapshot(self.catalog._root(REPO)), Snapshot(self.catalog._root("kapa_knowledge")))
-
-    def try_begin_route(self, task):
-        if not self.relevant(task):
-            return None, []
-        try:
-            return self.begin_route(), []
-        except _DATA_ERRORS as error:
-            return None, self.fallback(error)["warnings"]
-
-    def check_route_search(self, snapshots, repositories):
-        skills, knowledge = snapshots
-        states = {row["repo"]: row for row in repositories}
-        query = self.catalog._query()
-        for repo, snapshot in ((REPO, skills), ("kapa_knowledge", knowledge)):
-            state = states[repo]
-            require(state["revision"] == snapshot.revision and state["dirty"] is False
-                    and state["content_head_verified"] and state["object_format"] == snapshot.fmt,
-                    "search_snapshot_changed")
-            manifest = query["manifests"][repo]
-            for (alias, path, sha), identity in query["reads"].items():
-                if alias == repo:
-                    oid = manifest.get(path)
-                    require(oid is not None and oid == identity[snapshot.fmt], "search_snapshot_changed")
-                    snapshot.files[path] = oid, sha
-        return knowledge
-
-    def load(self, expected_revision=None, *, snapshot=None):
-        snapshot, owned = (Snapshot(self.catalog._root(REPO)), True) if snapshot is None else (snapshot, False)
-        root = snapshot.root
-        # Missing indexes are ordinary on pre-pilot installations.
-        try:
-            _no_links(root / INDEX)
-        except ValueError:
-            require(not (root / INDEX).exists(), "unsafe_index_path")
-            raise Withheld("index_missing") from None
+    def load(self, snapshot):
         revision = snapshot.revision
-        require(expected_revision is None or revision == expected_revision, "revision_changed")
-        fixed_paths = {INDEX, PAGE, RELATIONS}
-        fixed = snapshot.manifest(revision, fixed_paths)
-        raw, index_hash = snapshot.read(INDEX, fixed[INDEX])
+        fixed = snapshot.manifest(revision, {INDEX, PAGE, RELATIONS})
+        raw = snapshot.read(fixed[INDEX])
+        index_hash = digest(raw)
         require(index_hash == PRODUCER_HASHES[INDEX], "unapproved_comparison_index")
-        page, page_hash = snapshot.read(PAGE, fixed[PAGE])
+        page = snapshot.read(fixed[PAGE])
+        page_hash = digest(page)
         require(page_hash == PRODUCER_HASHES[PAGE], "page_hash_mismatch")
-        index, asset, uses, evidence, claims, edges, relation_refs = parse_index(revision, index_hash, raw)
+        index, asset, uses, evidence, claims, edges, relation_refs = parse_index(revision, index_hash, raw.decode("utf-8"))
         snapshot.git("merge-base", "--is-ancestor", PRODUCER_REVISION, revision)
         pin = index["source_commit"]
         require(matches(snapshot.oid_pattern, pin), "revision_unavailable")
-        # Producer provenance is historical; require it to be in this checkout's history.
         snapshot.git("merge-base", "--is-ancestor", pin, revision)
-        raw, registry_hash = snapshot.read(RELATIONS, fixed[RELATIONS])
+        relation_bytes = snapshot.read(fixed[RELATIONS])
+        registry_hash = digest(relation_bytes)
         require(registry_hash == index["relations_sha256"], "relations_hash_mismatch")
-        registry = parse_registry(revision, registry_hash, raw)
+        registry = parse_registry(revision, registry_hash, relation_bytes.decode("utf-8"))
+        _request_budget(entries=len(registry) + len(edges) + len(claims) + len(evidence) + len(uses) + len(relation_refs))
         require(all(key in registry and registry[key]["status"] == "confirmed" for key in relation_refs), "registry_index_mismatch")
         nodes = {node for _, source, target in registry for node in (source, target)}
         require(all(target in nodes for kind, _, target in edges if kind in {"governed_by", "reference"})
                 and all(skill in nodes for use in uses.values() for skill in use["skill_ids"]), "registry_index_mismatch")
+        page = page.decode("utf-8")
+        require(page_hash == index["page_sha256"], "page_hash_mismatch")
+        verify_page(page, index, uses, evidence, claims)
         evidence_paths = {e["path"] for e in evidence.values()}
         live = snapshot.manifest(revision, evidence_paths)
         baseline = snapshot.manifest(pin, evidence_paths)
-        require(page_hash == index["page_sha256"], "page_hash_mismatch")
-        verify_page(page, index, uses, evidence, claims)
-        # Pin and clean HEAD can differ, but every exposed source blob must be identical.
-        sources = {path: snapshot.read(path, live[path]) for path in sorted(evidence_paths)}
+        # A historical navigation excerpt may predate the addition of backlinks;
+        # actual source excerpts must exist byte-for-byte in both commits.
+        sources = {}
         ranges = {}
         for eid, e in evidence.items():
-            source, sha = sources[e["path"]]
-            # Navigation workflow can gain a comparison backlink after the source baseline.
-            if e["kind"] != "source" and live[e["path"]] != baseline[e["path"]]:
-                require(snapshot.git("cat-file", "-t", baseline[e["path"]]).strip() == b"blob", "unsafe_tracked_path")
-                raw = snapshot.git("cat-file", "blob", baseline[e["path"]])
-                source, sha = raw.decode("utf-8"), digest(raw)
-            else:
-                require(live[e["path"]] == baseline[e["path"]], "source_revision_mismatch")
+            path = e["path"]
+            require(e["kind"] != "source" or live[path] == baseline[path], "source_revision_mismatch")
+            if path not in sources:
+                data = snapshot.read(baseline[path])
+                sources[path] = data.decode("utf-8"), digest(data)
+            source, sha = sources[path]
             require(sha == e["source_sha256"], "source_hash_mismatch")
             ranges[eid] = evidence_ranges(e, source)
-        if owned:
-            snapshot.finish()
-        return revision, pin, asset, uses, evidence, ranges, edges, registry, page, page_hash
+        return pin, asset, uses, evidence, ranges, edges, registry, page, page_hash
 
-    @staticmethod
-    def fallback(error):
-        code = str(error) if isinstance(error, Withheld) else "comparison_content_unavailable"
-        return SkillComparisons.withheld(code)
-
-    @staticmethod
-    def withheld(code):
-        return {"status": "withheld", "warnings": [f"skill_comparisons_withheld: {code}"],
-                "entry_documents": list(ENTRY_DOCUMENTS), "legal_verified": False}
-
-    def route(self, task, result, snapshots):
-        dependency = result["dependency"]
-        query = task.casefold()
-        matched = [p for p, words in PURPOSES.items() if any(word_present(query, word) for word in words)]
-        try:
-            skills, _ = snapshots
-            knowledge = self.check_route_search(snapshots, result["repositories"])
-            revision, pin, asset, uses, *_ = self.load(snapshot=skills)
-            lock = "deps.lock"
-            oid = knowledge.manifest(knowledge.revision, {lock})[lock]
-            raw, sha = knowledge.read(lock, oid)
-            require(("kapa_knowledge", lock, sha) in self.catalog._query()["reads"], "search_snapshot_changed")
-            locked = _json(raw)[REPO]["commit"]
-            require(locked == dependency["locked_revision"], "search_snapshot_changed")
-            # Neither snapshot closes before the last read in either repository.
-            for snapshot in snapshots:
-                snapshot.verify_reads()
-            for snapshot in reversed(snapshots):
-                snapshot.check()
-            require(knowledge.head() == knowledge.revision, "revision_changed")
-        except _DATA_ERRORS as error:
-            return [], self.fallback(error)["warnings"]
+    @_tool
+    def comparisons(self, skills, knowledge, task):
+        query = text(task).casefold()
+        revision = skills.revision
+        lock = knowledge.manifest(knowledge.revision, {"deps.lock"})
+        locked = _json(knowledge.read(lock["deps.lock"]).decode("utf-8"))[REPO]["commit"]
+        require(locked == "WORKTREE" or matches(r"[a-f0-9]{40}|[a-f0-9]{64}", locked), "invalid_lock")
+        pin, asset, uses, *_ = self.load(skills)
         if not any(word_present(query, word.casefold()) for word in (*asset["aliases"], "용지")):
-            return [], []
+            warnings = [] if locked == revision else ["knowledge_join_withheld: the knowledge lock does not verify this skills revision"]
+            return {"comparisons": [], "status": "not_indexed", "warnings": warnings,
+                    "locked_revision": locked, "knowledge_join_allowed": locked == revision,
+                    "entry_documents": list(ENTRY_DOCUMENTS), "legal_verified": False}
+        matched = [p for p, words in PURPOSES.items() if any(word_present(query, word) for word in words)]
         if not matched and any(word_present(query, word) for word in ("보상", "compensation")):
             matched = ["public-acquisition", "public-use"]
         candidates = [uses[p] for p in matched or uses]
         warnings = ["comparison_candidates_only: do not infer the purpose, methods, law, or applicability from keywords"]
         if len(matched) > 1:
             warnings.append("multiple_purpose_candidates: confirm purpose with the client; separate distinct assignments")
-        # Existing search may have observed a verified lock earlier in this request. Check
-        # the actual tracked lock again before allowing any cross-repository combination.
-        joined = bool(dependency["resolved"] and locked == revision)
+        joined = locked == revision
         if not joined:
             warnings.append("knowledge_join_withheld: the knowledge lock does not verify this skills revision")
         page_id = f"{REPO}:{asset['page']}"
-        return [{"page_id": page_id, "asset_candidates": [asset["asset_id"]],
+        candidates = [{"page_id": page_id, "asset_candidates": [asset["asset_id"]],
                  "purpose_candidates": [{"id": u["id"], "purpose": u["purpose"], "label": u["label"],
                                          "coverage": u["coverage"], "intake": u["intake"]} for u in candidates],
                  "clarifying_questions": ["상담·자문인가, 감정평가서 의뢰인가?", "물건·기준가치·조건·기준시점은 무엇인가?"]
@@ -689,38 +650,45 @@ class SkillComparisons:
                     or ("/project-" in c["id"] and any(u["purpose"].startswith("public-") for u in candidates))
                     or (c["id"].endswith("/collateral-rights") and any(u["purpose"] == "collateral" for u in candidates))],
                  "coverage": {u["purpose"]: u["coverage"] for u in candidates}, "revision": revision,
-                 "source_revision": pin, "locked_revision": dependency["locked_revision"],
+                 "source_revision": pin, "locked_revision": locked,
                  "knowledge_join_allowed": joined, "warnings": warnings,
                  "workflow_id": f"{REPO}:{WORKFLOW}", "practitioner_id": f"{REPO}:{PRACTITIONER}",
                  "compensation_workflow_id": f"{REPO}:{COMPENSATION}",
-                 "review": dict(asset["review"]), "legal_verified": False}], warnings
+                 "review": dict(asset["review"]), "legal_verified": False}]
 
-    def read_page(self, path, offset, max_chars):
-        try:
-            if path == PRACTITIONER:
-                snapshot = Snapshot(self.catalog._root(REPO))
-                oid = snapshot.manifest(snapshot.revision, {PRACTITIONER})[PRACTITIONER]
-                page, sha = snapshot.read(PRACTITIONER, oid)
-                snapshot.finish()
-                revision, pin, asset = snapshot.revision, None, {"review": None}
-            else:
-                revision, pin, asset, _, _, _, _, _, page, sha = self.load()
-                require(path == asset["page"], "unregistered_page")
-        except _DATA_ERRORS as error:
-            return self.fallback(error) | {"content": "", "next_offset": None, "next_cursor": None}
+        return {"comparisons": candidates, "status": "ok", "warnings": warnings,
+                "locked_revision": locked, "knowledge_join_allowed": joined,
+                "entry_documents": list(ENTRY_DOCUMENTS), "legal_verified": False}
+
+    @_tool
+    def page(self, skills, knowledge, page_id, revision, offset, max_chars):
+        require(revision == skills.revision, "revision_changed")
+        require(type(offset) is int and offset >= 0 and type(max_chars) is int
+                and 1 <= max_chars <= readers.MAX_CHARS, "invalid_page_range")
+        allowed = {f"{REPO}:{path}": path for path in (PAGE, PRACTITIONER, WORKFLOW, COMPENSATION, "00-kapa-start/SKILL.md")}
+        require(isinstance(page_id, str) and page_id in allowed, "unregistered_page")
+        path = allowed[page_id]
+        if path == PAGE:
+            pin, asset, _, _, _, _, _, page, sha = self.load(skills)
+        else:
+            oid = skills.manifest(revision, {path})[path]
+            raw = skills.read(oid)
+            page, sha, pin, asset = raw.decode("utf-8"), digest(raw), None, None
         end = min(offset + max_chars, len(page))
         nxt = end if end < len(page) else None
-        return {"id": f"{REPO}:{path}", "repo": REPO, "path": path, "revision": revision,
-                "source_revision": pin, "dirty": False, "head_verified": True, "sha256": sha,
-                "content_kind": "summary", "coverage": "land pilot only" if path == PAGE else "practitioner navigation",
-                "metadata": {"review": dict(asset["review"])} if path == PAGE else {},
-                "source_url": None, "version": None, "progress": None, "reference_status": None,
-                "warnings": [], "content": page[offset:end], "offset": offset, "total_chars": len(page),
-                "next_offset": nxt, "next_cursor": nxt, "truncated": nxt is not None, "legal_verified": False}
+        return {"id": page_id, "revision": revision, "source_revision": pin, "sha256": sha,
+                "head_verified": True, "content_kind": "summary", "content": page[offset:end],
+                "coverage": "land pilot only" if asset else "skill navigation",
+                "metadata": {"review": dict(asset["review"])} if asset else {}, "status": "ok", "warnings": [],
+                "offset": offset, "total_chars": len(page), "next_offset": nxt, "next_cursor": nxt,
+                "truncated": nxt is not None, "legal_verified": False}
 
-    def token(self, revision, node, types, offset, expiry):
-        parts = json.dumps([revision, node, types, offset, expiry], ensure_ascii=True, separators=(",", ":")).encode()
-        return f"{offset}.{expiry}.{hmac.new(self.cursor_key, parts, 'sha256').hexdigest()}"
+    def token(self, revisions, node, types, offset, expiry):
+        key = self._cursor_state.get("key")
+        if key is None:
+            key = self._cursor_state.setdefault("key", secrets.token_bytes(32))
+        parts = json.dumps([revisions, node, types, offset, expiry], ensure_ascii=True, separators=(",", ":")).encode()
+        return f"{offset}.{expiry}.{hmac.new(key, parts, 'sha256').hexdigest()}"
 
     @staticmethod
     def normalize_relation_request(node, types):
@@ -732,37 +700,39 @@ class SkillComparisons:
             raise ValueError("Invalid skill relation type filter")
         return sorted({t.strip().lower() for t in types}) if types else sorted(allowed)
 
-    def relations(self, node, normalized, cursor):
-        try:
-            revision, _, _, _, _, _, edges, registry, _, _ = self.load()
-            offset = 0
-            now = int(time.monotonic())
-            if cursor is not None:
-                require(matches(r"[1-9][0-9]{0,5}\.[0-9]{1,12}\.[a-f0-9]{64}", cursor), "invalid_cursor")
-                offset, expiry = map(int, cursor.split(".")[:2])
-                require(now < expiry <= now + CURSOR_TTL and offset % PAGE_SIZE == 0
-                        and hmac.compare_digest(cursor, self.token(revision, node, normalized, offset, expiry)), "invalid_cursor")
-            items = [edge for (kind, source, target), edge in sorted((edges | registry).items())
-                     if kind in normalized and node in (source, target)]
-            require(offset == 0 or offset < len(items), "invalid_cursor")
-        except _DATA_ERRORS as error:
-            return self.fallback(error) | {"items": [], "next_cursor": None}
+    @_tool
+    def relations(self, skills, knowledge, node, types, cursor):
+        normalized = self.normalize_relation_request(node, types)
+        revisions = skills.revision, knowledge.revision
+        _, _, _, _, _, edges, registry, _, _ = self.load(skills)
+        offset = 0
+        now = int(time.monotonic())
+        if cursor is not None:
+            require(matches(r"[1-9][0-9]{0,5}\.[0-9]{1,12}\.[a-f0-9]{64}", cursor), "invalid_cursor")
+            offset, expiry = map(int, cursor.split(".")[:2])
+            require(now < expiry <= now + CURSOR_TTL and offset % PAGE_SIZE == 0
+                    and hmac.compare_digest(cursor, self.token(revisions, node, normalized, offset, expiry)), "invalid_cursor")
+        items = []
+        for (kind, source, target), edge in sorted((edges | registry).items()):
+            _request_budget(entries=1)
+            if kind in normalized and node in (source, target):
+                items.append(edge)
+        require(offset == 0 or offset < len(items), "invalid_cursor")
         end = offset + PAGE_SIZE
-        return {"node_id": node, "types": normalized, "revision": revision, "items": deepcopy(items[offset:end]), "total": len(items),
-                "next_cursor": self.token(revision, node, normalized, end, now + CURSOR_TTL) if end < len(items) else None,
+        return {"node_id": node, "types": normalized, "revision": skills.revision,
+                "items": deepcopy(items[offset:end]), "total": len(items),
+                "next_cursor": self.token(revisions, node, normalized, end, now + CURSOR_TTL) if end < len(items) else None,
                 "warnings": [], "status": "ok", "legal_verified": False}
 
-    def evidence(self, eid, revision):
-        try:
-            require(matches(r"[a-z0-9][a-z0-9.-]{0,127}", eid), "unregistered_evidence")
-            require(matches(r"[a-f0-9]{40}|[a-f0-9]{64}", revision), "revision_unavailable")
-            _, pin, _, _, evidence, ranges, *_ = self.load(revision)
-            require(eid in evidence and evidence[eid]["kind"] == "source", "unregistered_source_evidence")
-            e = evidence[eid]
-            selected = ranges[eid]
-            require(all(r["source_url"] for r in selected), "evidence_edition_mismatch")
-        except _DATA_ERRORS as error:
-            return self.fallback(error)
+    @_tool
+    def evidence(self, skills, knowledge, eid, revision):
+        require(matches(r"[a-z0-9][a-z0-9.-]{0,127}", eid), "unregistered_evidence")
+        require(revision == skills.revision, "revision_changed")
+        pin, _, _, evidence, ranges, *_ = self.load(skills)
+        require(eid in evidence and evidence[eid]["kind"] == "source", "unregistered_source_evidence")
+        e = evidence[eid]
+        selected = ranges[eid]
+        require(all(r["source_url"] for r in selected), "evidence_edition_mismatch")
         return {"evidence_id": eid, "revision": revision, "source_revision": pin,
                 "path": e["path"], "locator": e["locator_label"], "sha256": e["source_sha256"],
                 "content_kind": "source", "content": "\n".join(r["content"] for r in selected), "ranges": selected,

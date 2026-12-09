@@ -164,7 +164,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(client.server_info.name, "kapa-mcp")
                 listed = await client.list_tools()
                 tools = {tool.name: tool for tool in listed.tools}
-                self.assertEqual(len(tools), 20)
+                self.assertEqual(len(tools), 22)
                 self.assertIn("kapa_render_citation_table", tools)
                 for name, tool in tools.items():
                     self.assertTrue(name.startswith("kapa_"))
@@ -190,6 +190,9 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                      catalog, "read_document", ("kapa_skills:entry/SKILL.md",), {"offset": 4, "max_chars": 100}),
                     ("kapa_get_relations", {"material_id": "case/demo", "review": "confirmed"}, catalog,
                      "get_relations", ("case/demo",), {"review": "confirmed"}),
+                    ("kapa_get_comparisons", {"task": "토지"}, catalog, "get_comparisons", ("토지",), {}),
+                    ("kapa_read_skill_page", {"page_id": "kapa_skills:docs/PRACTITIONER.md", "revision": "a" * 40},
+                     catalog, "read_skill_page", ("kapa_skills:docs/PRACTITIONER.md", "a" * 40, 0, 12000), {}),
                     ("kapa_get_skill_relations", {"node_id": "use/land/general", "types": ["prerequisite"]}, catalog,
                      "get_skill_relations", ("use/land/general", ["prerequisite"], None), {}),
                     ("kapa_read_skill_evidence", {"evidence_id": "act70.version.post", "revision": "a" * 40}, catalog,

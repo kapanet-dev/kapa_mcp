@@ -122,19 +122,17 @@ if ($LASTEXITCODE -ne 0) { throw '설치 버전 확인 실패' }
 
 ## 재시작 후 읽기 전용 확인
 
-- 실제 사용하는 클라이언트에서 초기화와 도구 발견을 확인한다. v0.2.1 릴리스는 **18개**, 토지 비교 파일럿을 포함한 소스 트리는 **20개 도구**다.
+- 실제 사용하는 클라이언트에서 초기화와 도구 발견을 확인한다. v0.2.1 릴리스는 **18개**, 토지 비교 파일럿을 포함한 소스 트리는 **22개 도구**다.
 - `kapa_list_repositories()`로 네 저장소의 revision, dirty, warnings를 확인한다.
   기대한 승인 원본 SHA와 비교하고 불명확한 revision·dirty·경고를 성공으로 숨기지 않는다.
 - `kapa_route_task(task='<READ_ONLY_CHECK_TASK>')`와 반환된 입구 문서 읽기를 확인한다.
   필요한 문항 읽기·검색·관계 조회도 기존 ID로 확인한다. 조판은 기본 점검에 포함하지 않는다.
-- 토지 비교는 비교 색인이 있는 깨끗한 skills 체크아웃과 인용 고정본 Git 이력이 필요하다.
-  `kapa_route_task(task='공익사업 보상 취득 토지')`에서 비교 페이지와 리비전을 받은 뒤
-  해당 페이지 및 `kapa_read_skill_evidence(evidence_id='act70.version.effective', revision=…)`를 확인한다.
-  비교 리더는 `ad46a72`의 검토된 생성 색인·페이지 전체 SHA-256을 독립적으로 고정한다.
-  새 산출물은 skills 생성기 검사와 독립 검토를 거쳐 리더의 생성물 해시를 함께 갱신해야 한다.
-  기존 검색 응답과 4개 입구를 먼저 검증한 뒤 남은 읽기·응답 크기·시간 한도에서만 비교를 시도한다.
-  비교가 보류되면 여유가 있을 때만 경고와 빈 `comparisons`를 넣는다. 한도가 빠듯하면 두 필드가 모두 생략될 수 있으며, 기존 응답은 그대로 반환한다.
-  배포판의 기존 upstream 고정값은 이 소스 변경으로 자동 갱신되지 않는다.
+- `kapa_get_comparisons(task='공익사업 보상 취득 토지')`로 후보와 두 커밋을 확인한다.
+  `kapa_read_skill_page(page_id=…, revision=…)`와 `kapa_read_skill_evidence(evidence_id='act70.version.effective', revision=…)`에는 skills 리비전을 전달한다.
+  호출마다 두 HEAD를 한 번씩 확정하며 Git 커밋 객체만 읽는다. 작업 트리 변경은 무시하고 별도 상태 경고를 붙이지 않는다.
+  knowledge 결합은 확정된 knowledge 커밋의 잠금이 확정된 skills 리비전과 일치할 때만 허용한다.
+  비교 리더는 `ad46a72`의 검토된 색인·페이지 SHA-256을 파싱 전에 확인한다. 갱신에는 skills 생성기 검사와 독립 검토가 필요하다.
+  비교 조회 실패나 한도 초과는 `withheld`와 경고로 끝난다. 기존 라우팅·검색 및 배포판의 upstream 고정값은 바뀌지 않는다.
 - 읽은 원문의 revision·sha256·head_verified와 경고를 보존한다.
   어댑터 HEAD와 원본 revision은 서로 다른 값이다. SDK 점검만으로 실제 제품 연결을 단정하지 않는다.
 

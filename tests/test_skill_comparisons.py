@@ -9,7 +9,8 @@ import pytest
 
 from kapa_mcp.config import Settings
 from kapa_mcp import readers, skill_comparisons as consumer
-from kapa_mcp.readers import Catalog, ENTRY_DOCUMENTS
+from kapa_mcp.readers import Catalog
+from kapa_mcp.skill_comparisons import ENTRY_DOCUMENTS
 from kapa_mcp.skill_comparisons import BLOB_URL, COMPENSATION, INDEX, PAGE, PURPOSES, RELATIONS, WORKFLOW, Snapshot
 
 ADDENDUM = "sources/laws/land-compensation-act/act.addenda.txt"
@@ -106,44 +107,46 @@ def pilot(tmp_path, monkeypatch):
 
 
 def assert_fallback(catalog):
-    route = catalog.route_task("토지 경매")
-    assert route["comparisons"] == []
+    route = catalog.get_comparisons("토지 경매")
+    assert route["status"] == "withheld"
     assert route["entry_documents"] == list(ENTRY_DOCUMENTS)
     assert any(s.startswith("skill_comparisons_withheld:") for s in route["warnings"])
-    assert any(item["repo"] == "kapa_knowledge" for item in route["candidates"])
+    assert any(item["repo"] == "kapa_knowledge" for item in catalog.route_task("토지 경매")["candidates"])
     relations = catalog.get_skill_relations(NODE)
-    assert relations["items"] == [] and relations["status"] == "withheld"
+    assert "items" not in relations and relations["status"] == "withheld"
     assert relations["entry_documents"] == list(ENTRY_DOCUMENTS)
     assert not catalog.get_relations("issue/land")["items"]
 
 
 def test_navigation_and_exact_source_range(pilot):
     catalog, _, _, revision, _ = pilot
-    route = catalog.route_task("토지 일반 또는 담보")
+    route = catalog.get_comparisons("토지 일반 또는 담보")
     candidate, = route["comparisons"]
     assert {p["purpose"] for p in candidate["purpose_candidates"]} == {"general", "collateral"}
     assert candidate["knowledge_join_allowed"] is True
-    entry = catalog.read_document(route["entry_documents"][0])["content"]
+    entry = catalog.read_skill_page(route["entry_documents"][0], revision)["content"]
     assert WORKFLOW in entry and consumer.PRACTITIONER in entry
-    guide = catalog.read_document(candidate["practitioner_id"])
+    guide = catalog.read_skill_page(candidate["practitioner_id"], revision)
     assert guide["head_verified"] and guide["revision"] == revision
     assert "(comparisons/land.md)" in guide["content"]
-    assert PAGE in catalog.read_document(candidate["workflow_id"])["content"]
+    assert PAGE in catalog.read_skill_page(candidate["workflow_id"], revision)["content"]
     assert candidate["page_id"] == PAGE_ID
-    assert "`addendum.selected`" in catalog.read_document(PAGE_ID)["content"]
+    assert "`addendum.selected`" in catalog.read_skill_page(PAGE_ID, revision)["content"]
     response = catalog.read_skill_evidence("addendum.selected", revision)
     assert response["content"] == QUOTE and response["content_kind"] == "source"
     assert response["edition"] == VERSION and response["promulgation_id"]["date"] == "2007-10-17"
     assert response["source_url"].startswith("https://www.law.go.kr/") and response["legal_verified"] is False
     assert catalog.read_skill_evidence("addendum.selected", "f" * 40)["status"] == "withheld"
     assert catalog.read_skill_evidence("unregistered", revision)["status"] == "withheld"
-    for path in (ADDENDUM, INDEX, RELATIONS, "docs/comparisons/unregistered.md"):
+    for path in (ADDENDUM, INDEX, RELATIONS, consumer.PRACTITIONER, PAGE, "docs/comparisons/unregistered.md"):
         with pytest.raises(ValueError, match="allowlist"):
             catalog.read_document("kapa_skills:" + path)
+        if path != PAGE and path != consumer.PRACTITIONER:
+            assert catalog.read_skill_page("kapa_skills:" + path, revision)["status"] == "withheld"
 
 
 @pytest.mark.parametrize("failure", ["missing", "parse", "schema", "page_hash", "page_consistency", "claim_consistency", "source_hash",
-                                    "registry_hash", "escape", "symlink", "dirty", "wrong_promulgation"])
+                                    "registry_hash", "escape", "symlink", "wrong_promulgation"])
 def test_bad_snapshot_falls_back(pilot, failure):
     catalog, skills, _, _, data = pilot
     e = data["assets"][0]["evidence"][0]
@@ -174,70 +177,13 @@ def test_bad_snapshot_falls_back(pilot, failure):
         git(skills, "-c", "core.symlinks=false", "update-index", "--cacheinfo", f"120000,{link},{PAGE}")
         git(skills, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "link")
         git(skills, "-c", "core.symlinks=false", "checkout-index", "-f", "--", PAGE)
-    elif failure == "dirty":
-        save(skills, "dirty.txt", "untracked")
     else:
         e["locator"]["promulgated"] = "2008-10-17"
-    if failure not in {"missing", "parse", "symlink", "dirty"}:
+    if failure not in {"missing", "parse", "symlink"}:
         write_json(skills, INDEX, data)
-    if failure not in {"dirty", "symlink"}:
+    if failure != "symlink":
         commit(skills)
     assert_fallback(catalog)
-
-
-@pytest.mark.parametrize("changed_repo", ["skills", "knowledge"])
-@pytest.mark.parametrize("stage", ["search-skills", "search-lock", "search-knowledge", INDEX, RELATIONS, PAGE,
-                                   ADDENDUM, "final-lock", "recheck-skills", "recheck-knowledge"])
-def test_revision_change_between_reads_falls_back(pilot, changed_repo, stage):
-    catalog, skills, knowledge, _, _ = pilot
-    root = skills if changed_repo == "skills" else knowledge
-    changed = False
-    counts = {}
-    legacy = Catalog._read
-    comparison = Snapshot.read
-
-    def mutate():
-        nonlocal changed
-        if not changed:
-            changed = True
-            save(root, "new.txt", "new revision")
-            commit(root)
-
-    def read_legacy(self, repo, path):
-        result = legacy(self, repo, path)
-        if (stage, repo, path) in {
-            ("search-skills", "kapa_skills", "00-kapa-start/SKILL.md"),
-            ("search-lock", "kapa_knowledge", "deps.lock"),
-            ("search-knowledge", "kapa_knowledge", "issues/land/README.md"),
-        }:
-            mutate()
-        return result
-
-    def read_comparison(self, path, oid):
-        result = comparison(self, path, oid)
-        counts[path] = counts.get(path, 0) + 1
-        boundary = path
-        if path == "deps.lock":
-            boundary = "final-lock" if counts[path] == 1 else "recheck-knowledge"
-        elif path == INDEX and counts[path] == 2:
-            boundary = "recheck-skills"
-        if boundary == stage:
-            mutate()
-        return result
-
-    with patch.object(Catalog, "_read", read_legacy), patch.object(Snapshot, "read", read_comparison):
-        route = catalog.route_task("토지")
-    assert changed and route["entry_documents"] == list(ENTRY_DOCUMENTS)
-    if stage == "search-skills" and changed_repo == "knowledge":
-        # Legacy has not observed knowledge yet: both phases use its new HEAD.
-        # A move after its first read must still withhold enrichment.
-        comparison, = route["comparisons"]
-        observed = next(r for r in route["repositories"] if r["repo"] == "kapa_knowledge")
-        assert observed["revision"] == git(knowledge, "rev-parse", "HEAD")
-        assert comparison["knowledge_join_allowed"] is True
-    else:
-        assert route["comparisons"] == []
-        assert any(w.startswith("skill_comparisons_withheld:") for w in route["warnings"])
 
 
 def test_lock_mismatch_keeps_skills_only(pilot):
@@ -245,7 +191,7 @@ def test_lock_mismatch_keeps_skills_only(pilot):
     locked = "f" * 40
     write_json(knowledge, "deps.lock", {"kapa_skills": {"commit": locked}})
     commit(knowledge)
-    comparison, = catalog.route_task("토지 보상")["comparisons"]
+    comparison, = catalog.get_comparisons("토지 보상")["comparisons"]
     assert comparison["revision"] == revision and comparison["locked_revision"] == locked
     assert comparison["knowledge_join_allowed"] is False
     assert any(s.startswith("knowledge_join_withheld:") for s in comparison["warnings"])
@@ -262,7 +208,7 @@ def test_relation_cursor_is_bound_and_expires(pilot):
                                (NODE, ["cites", "overrides"], cursor),
                                (NODE, ["cites"], cursor[:-1] + ("0" if cursor[-1] != "0" else "1"))):
         failed = catalog.get_skill_relations(node, types, token)
-        assert failed["items"] == [] and failed["entry_documents"] == list(ENTRY_DOCUMENTS)
+        assert "items" not in failed and failed["entry_documents"] == list(ENTRY_DOCUMENTS)
         assert failed["warnings"] == ["skill_comparisons_withheld: invalid_cursor"]
     with patch("kapa_mcp.skill_comparisons.time", wraps=__import__("time")) as clock:
         clock.monotonic.return_value = int(cursor.split(".")[1])
@@ -345,91 +291,6 @@ def test_exact_law_and_standard_locators_reject_truncated_provisos():
             consumer.evidence_ranges(data, source)
 
 
-def legacy_route(catalog, task):
-    with patch.object(consumer.SkillComparisons, "relevant", return_value=False):
-        return catalog.route_task(task)
-
-
-def assert_legacy_preserved(result, legacy, reason):
-    assert result["warnings"] == legacy["warnings"] + [f"skill_comparisons_withheld: {reason}"]
-    assert (result | {"warnings": legacy["warnings"]}) == legacy
-    assert result["entry_documents"] == list(ENTRY_DOCUMENTS)
-    assert result["comparisons"] == []
-
-
-def test_large_tracked_knowledge_keeps_legacy_route(pilot):
-    catalog, _, knowledge, _, _ = pilot
-    # Legacy reads these notes twice (verification and search), so it can finish
-    # under 64 MiB but cannot afford the optional third read. No large fixture is committed.
-    chunk = (b"fixture padding\n" * (2 * 1024 * 1024 // 16))
-    for i in range(14):
-        save(knowledge, f"issues/large-{i}/README.md", chunk)
-    commit(knowledge)
-    legacy = legacy_route(catalog, "토지")
-    assert legacy["candidates"] and legacy["dependency"]["resolved"]
-    assert_legacy_preserved(catalog.route_task("토지"), legacy, "optional_budget_exhausted")
-
-
-@pytest.mark.parametrize("failure", ["budget", "io"])
-@pytest.mark.parametrize("stage", ["begin_route", "check_route_search", "load", "final_lock", "verify_reads", "check"])
-def test_optional_route_failure_does_not_spend_legacy_budget(pilot, stage, failure):
-    catalog, _, _, _, _ = pilot
-    task = "토지"
-    legacy = legacy_route(catalog, task)
-    calls = []
-
-    def fail(*args, **kwargs):
-        calls.append(stage)
-        if failure == "budget":
-            # Exercise a real child-context sticky failure, not just an exception stub.
-            readers._request_budget(read_bytes=readers.MAX_REQUEST_BYTES)
-        raise OSError("optional I/O unavailable")
-
-    if stage == "final_lock":
-        original = Snapshot.read
-
-        def read(snapshot, path, oid):
-            return fail() if path == "deps.lock" else original(snapshot, path, oid)
-
-        injection = patch.object(Snapshot, "read", read)
-    else:
-        owner = Snapshot if stage in {"verify_reads", "check"} else consumer.SkillComparisons
-        injection = patch.object(owner, stage, fail)
-    with injection:
-        result = catalog.route_task(task)
-    assert calls
-    reason = "optional_budget_exhausted" if failure == "budget" else "comparison_content_unavailable"
-    assert_legacy_preserved(result, legacy, reason)
-
-
-@pytest.mark.parametrize("failure", ["budget", "io"])
-@pytest.mark.parametrize("operation", ["relations", "evidence", "page", "practitioner"])
-def test_optional_readers_withhold_on_failure(pilot, operation, failure):
-    catalog, _, _, revision, _ = pilot
-    calls = []
-
-    def fail(*args, **kwargs):
-        calls.append(operation)
-        if failure == "budget":
-            readers._request_budget(read_bytes=readers.MAX_REQUEST_BYTES)
-        raise OSError("optional I/O unavailable")
-
-    request = {
-        "relations": lambda: catalog.get_skill_relations(NODE),
-        "evidence": lambda: catalog.read_skill_evidence("addendum.selected", revision),
-        "page": lambda: catalog.read_document(PAGE_ID),
-        "practitioner": lambda: catalog.read_document("kapa_skills:" + consumer.PRACTITIONER),
-    }[operation]
-    assert request().get("status") != "withheld"
-    with patch.object(consumer.SkillComparisons, {"page": "read_page", "practitioner": "read_page"}.get(operation, operation), fail):
-        result = request()
-    assert calls and result["status"] == "withheld"
-    assert result["entry_documents"] == list(ENTRY_DOCUMENTS)
-    assert not result.get("items") and not result.get("content") and not result.get("next_cursor")
-    reason = "optional_budget_exhausted" if failure == "budget" else "comparison_content_unavailable"
-    assert result["warnings"] == [f"skill_comparisons_withheld: {reason}"]
-
-
 class BaseRouteCatalog(Catalog):
     """Frozen f9a1b9a route body with the common, unenriched hard guards."""
 
@@ -451,138 +312,31 @@ def encoded(result):
     return json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
-def test_route_is_legacy_at_response_ceiling(pilot, monkeypatch):
-    from kapa_mcp import readers
-
+def test_legacy_route_differential(pilot, monkeypatch):
     catalog, _, _, _, _ = pilot
-    original = BaseRouteCatalog(catalog.settings)
+    base = BaseRouteCatalog(catalog.settings)
+    def forbidden(*args):
+        pytest.fail("legacy route consulted comparisons")
+    monkeypatch.setattr(consumer.SkillComparisons, "comparisons", forbidden)
+    for task in ("land", "토지 일반 또는 담보", "토지 경매", "토지 보상", "미불용지 보상 업무", "unrelated", ""):
+        assert encoded(catalog.route_task(task)) == encoded(base.route_task(task))
     task = "land"
-    baseline = original.route_task(task)
-    warning = "skill_comparisons_withheld: comparison_content_unavailable"
-    template = baseline | {"warnings": [""]}
-    fallback = template | {"warnings": ["", warning], "comparisons": []}
-    overhead = len(encoded(fallback)) - len(encoded(template))
-
-    def search(self, task, *, limit):
-        return {"items": baseline["candidates"], "repositories": baseline["repositories"],
-                "dependency": baseline["dependency"], "status": baseline["status"],
-                "warnings": ["a" * padding]}
-
-    def unavailable(*args):
-        raise OSError("optional I/O unavailable")
-
-    monkeypatch.setattr(Catalog, "search_knowledge", search)
-    monkeypatch.setattr(consumer.SkillComparisons, "try_begin_route", unavailable)
-    # Sweep an identical base response toward the actual hard byte cap, including
-    # the exact threshold for adding the optional fields and the exact hard cap.
-    padding = 0
-    size = len(encoded(original.route_task(task)))
-    for remaining in sorted({0, 1, 18, 19, overhead - 20, overhead - 1, overhead, overhead + 1, overhead + 20}):
-        padding = readers.MAX_RESPONSE_BYTES - size - remaining
-        legacy = original.route_task(task)
-        result = catalog.route_task(task)
-        assert len(encoded(legacy)) == readers.MAX_RESPONSE_BYTES - remaining
-        assert len(encoded(result)) <= readers.MAX_RESPONSE_BYTES
-        assert encoded({k: legacy[k] if k == "warnings" else result[k] for k in legacy}) == encoded(legacy)
-        if remaining == 0:
-            assert encoded(result) == encoded(legacy)
-        if remaining >= overhead:
-            assert result["warnings"][-1] == warning and result["comparisons"] == []
-
-
-@pytest.mark.parametrize("stage", ["before_optional", "begin_route", "check_route_search", "load", "final_lock",
-                                   "verify_reads", "check", "validate_output", "serialize_fallback", "serialize_final"])
-def test_late_enrichment_returns_validated_legacy(pilot, monkeypatch, stage):
-    from types import SimpleNamespace
-
-    catalog, _, _, _, _ = pilot
-    task = "land"
-    now = 0.0
-    original = BaseRouteCatalog(catalog.settings)
-    real_time = readers.time
-    clock = SimpleNamespace(monotonic=lambda: now, sleep=real_time.sleep)
-    monkeypatch.setattr(readers, "time", clock)
-    base = original.route_task(task)
-    arrived = []
-    # Give legacy successful but nearly exhausted wall time on both code paths.
-    search = Catalog.search_knowledge
-
-    def slow_search(*args, **kwargs):
-        nonlocal now
-        result = search(*args, **kwargs)
-        now = readers.REQUEST_TIMEOUT - 1
-        return result
-
-    monkeypatch.setattr(Catalog, "search_knowledge", slow_search)
-    assert encoded(original.route_task(task)) == encoded(base)
-    now = 0.0
-
-    def late():
-        arrived.append(stage)
-        now_query = readers._QUERY.get()
-        assert now_query["deadline"] <= readers.REQUEST_TIMEOUT
-        nonlocal now
-        now = float(readers.REQUEST_TIMEOUT)
-
-    if stage in {"begin_route", "check_route_search", "load", "verify_reads", "check"}:
-        owner = Snapshot if stage in {"verify_reads", "check"} else consumer.SkillComparisons
-        original_stage = getattr(owner, stage)
-
-        def delayed(*args, **kwargs):
-            outcome = original_stage(*args, **kwargs)
-            late()
-            return outcome
-
-        monkeypatch.setattr(owner, stage, delayed)
-    elif stage == "final_lock":
-        original_read = Snapshot.read
-
-        def read(self, path, oid):
-            outcome = original_read(self, path, oid)
-            if path == "deps.lock" and not arrived:
-                late()
-            return outcome
-
-        monkeypatch.setattr(Snapshot, "read", read)
-    elif stage in {"before_optional", "validate_output"}:
-        original_method = Catalog._finish_enrichment if stage == "before_optional" else Catalog._content_safe
-        method = "_finish_enrichment" if stage == "before_optional" else "_content_safe"
-
-        def delayed(self, result, *args):
-            if stage == "before_optional" or result.get("comparisons"):
-                late()
-            return original_method(self, result, *args)
-
-        monkeypatch.setattr(Catalog, method, delayed)
-    else:
-        original_size = readers._response_size
-        seen = 0
-        if stage == "serialize_fallback":
-            def unavailable(*args):
-                raise OSError("optional I/O unavailable")
-
-            monkeypatch.setattr(consumer.SkillComparisons, "try_begin_route", unavailable)
-
-        def size(result):
-            nonlocal seen
-            value = original_size(result)
-            if "comparisons" in result:
-                seen += 1
-                if seen == (1 if stage == "serialize_fallback" else 2):
-                    late()
-            return value
-
-        monkeypatch.setattr(readers, "_response_size", size)
-
-    result = catalog.route_task(task)
-    assert arrived and encoded(result) == encoded(base)
+    size = len(encoded(base.route_task(task)))
+    for cap in (size - 1, size, size + 1, size + 18, size + 19, 1024 * 1024):
+        monkeypatch.setattr(readers, "MAX_RESPONSE_BYTES", cap)
+        if cap < size:
+            for service in (base, catalog):
+                with pytest.raises(ValueError, match="Response exceeds size limit"):
+                    service.route_task(task)
+        else:
+            assert encoded(catalog.route_task(task)) == encoded(base.route_task(task))
 
 
 @pytest.mark.parametrize("rejected", [INDEX, PAGE])
 def test_bad_digest_never_enters_parse_cache(pilot, rejected):
     catalog, skills, _, _, data = pilot
     consumer.parse_index.cache_clear()
-    approved = catalog.route_task("land")
+    approved = catalog.get_comparisons("land")
     assert approved["comparisons"]
     before = consumer.parse_index.cache_info()
     if rejected == INDEX:
@@ -596,3 +350,124 @@ def test_bad_digest_never_enters_parse_cache(pilot, rejected):
     result = catalog.read_skill_evidence("addendum.selected", revision)
     assert result["warnings"] == [f"skill_comparisons_withheld: {reason}"]
     assert consumer.parse_index.cache_info() == before
+
+
+def requests(catalog, revision):
+    return {
+        "comparisons": lambda: catalog.get_comparisons("land"),
+        "relations": lambda: catalog.get_skill_relations(NODE),
+        "evidence": lambda: catalog.read_skill_evidence("addendum.selected", revision),
+        "page": lambda: catalog.read_skill_page(PAGE_ID, revision),
+        "guide": lambda: catalog.read_skill_page("kapa_skills:" + consumer.PRACTITIONER, revision),
+    }
+
+
+@pytest.mark.parametrize("operation", ["comparisons", "relations", "evidence", "page", "guide"])
+def test_faults_between_every_git_call(pilot, monkeypatch, operation):
+    from types import SimpleNamespace
+    catalog, _, _, revision, _ = pilot
+    request = requests(catalog, revision)[operation]
+    real = consumer._capture_git
+    tape = []
+
+    def record(command, env):
+        answer = real(command, env)
+        tape.append((command, answer))
+        return answer
+
+    with patch.object(consumer, "_capture_git", record):
+        assert request()["status"] == "ok"
+    now = 0
+    monkeypatch.setattr(consumer, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(readers, "time", consumer.time)
+    for position in range(len(tape)):
+        for fault in ("thread", "spawn", "bytes", "entries", "deadline"):
+            now = 0
+            calls = 0
+
+            def inject(command, env):
+                nonlocal calls, now
+                index = calls
+                calls += 1
+                assert command == tape[index][0]
+                if index == position:
+                    if fault == "thread":
+                        raise RuntimeError("can't start new thread")
+                    if fault == "spawn":
+                        raise OSError("spawn failed")
+                    if fault == "deadline":
+                        now = readers.REQUEST_TIMEOUT
+                    else:
+                        readers._request_budget(**({"read_bytes": readers.MAX_REQUEST_BYTES + 1} if fault == "bytes"
+                                                   else {"entries": readers.MAX_REQUEST_ENTRIES + 1}))
+                return tape[index][1]
+
+            with patch.object(consumer, "_capture_git", inject):
+                result = request()
+            assert calls == position + 1 and result["status"] == "withheld" and result["warnings"]
+
+
+@pytest.mark.parametrize("operation", ["comparisons", "relations", "evidence", "page", "guide"])
+def test_final_validation_faults_and_limits(pilot, monkeypatch, operation):
+    catalog, _, _, revision, _ = pilot
+    request = requests(catalog, revision)[operation]
+    def fail(*args):
+        raise RuntimeError("validation failed")
+    with patch.object(catalog, "_content_safe", fail):
+        assert request()["status"] == "withheld"
+    with patch.object(consumer, "_encoded_size", fail):
+        assert request()["status"] == "withheld"
+    with patch.object(readers, "MAX_REQUEST_ENTRIES", 2):
+        result = request()
+        assert result["status"] == "withheld" and "request_budget_exhausted" in result["warnings"][0]
+    from types import SimpleNamespace
+    now = 0
+    real_clock = consumer.time
+    real_size = consumer._encoded_size
+
+    def late(value):
+        nonlocal now
+        now = readers.REQUEST_TIMEOUT
+        return real_size(value)
+
+    with patch.object(consumer, "time", SimpleNamespace(monotonic=lambda: now)), patch.object(consumer, "_encoded_size", late):
+        assert request()["status"] == "withheld"
+    assert consumer.time is real_clock
+    monkeypatch.setattr(readers, "MAX_RESPONSE_BYTES", 64)
+    result = request()
+    assert result["status"] == "withheld" and result["warnings"] and len(encoded(result)) <= 64
+
+
+def test_commit_reads_hold_resolved_revisions_through_head_and_worktree_changes(pilot):
+    catalog, skills, knowledge, revision, _ = pilot
+    knowledge_revision = git(knowledge, "rev-parse", "HEAD")
+    save(skills, PAGE, "unapproved replacement")
+    new_skills = commit(skills)
+    write_json(knowledge, "deps.lock", {"kapa_skills": {"commit": new_skills}})
+    new_knowledge = commit(knowledge)
+    for operation, request in requests(catalog, revision).items():
+        git(skills, "reset", "--hard", revision)
+        git(knowledge, "reset", "--hard", knowledge_revision)
+        expected = request()
+        assert expected["status"] == "ok"
+        real = consumer._capture_git
+        calls = []
+
+        def race(command, env):
+            result = real(command, env)
+            calls.append(command)
+            # Both repository HEADs have been resolved. Change refs, the guide,
+            # and the lock after every Git read, including the final one.
+            if len(calls) >= 2:
+                git(skills, "update-ref", "HEAD", new_skills if len(calls) % 2 == 0 else revision)
+                git(knowledge, "update-ref", "HEAD", new_knowledge if len(calls) % 2 == 0 else knowledge_revision)
+                save(skills, consumer.PRACTITIONER, "dirty guide")
+                write_json(knowledge, "deps.lock", {"kapa_skills": {"commit": "f" * 40}})
+            return result
+
+        with patch.object(consumer, "_capture_git", race):
+            actual = request()
+        assert len(calls) > 2
+        assert sum("HEAD^{commit}" in command for command in calls) == 2
+        assert (actual | {"next_cursor": None} if operation == "relations" else actual) == (
+            expected | {"next_cursor": None} if operation == "relations" else expected)

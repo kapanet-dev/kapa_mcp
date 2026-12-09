@@ -22,11 +22,12 @@ questions and stored knowledge, read original sources, and inspect relations as 
 Read supplemental catalog material IDs (faq/*, identity-hold/*, law/<id>@<sequence>)
 with kapa_read_material, not kapa_read_document. Metadata is not historical article text;
 FAQ entries are not formal interpretations and identity holds remain unresolved.
-On source builds with the land pilot, route_task comparisons are navigation candidates only.
+For land comparisons, call kapa_get_comparisons separately; its results are navigation candidates only.
 Follow workflow-appraisal F1–F6 first; confirm advice versus an appraisal report and confirm
 or separate multiple purposes with the client. For compensation read workflow-compensation-chain
 before the asset rules: project law, special rules, applicable versions, then land compensation and [800].
-Read a returned comparison page ID with kapa_read_document, and use kapa_get_skill_relations for
+Read a returned comparison or practitioner page ID with kapa_read_skill_page(page_id, revision),
+using the returned skills revision. Use kapa_get_skill_relations for
 one-hop skills or comparison links (kapa_get_relations remains knowledge only). An other-purpose
 link compares a different assignment, never changes this one. Read only registered source excerpts
 with kapa_read_skill_evidence(evidence_id, revision), using the comparison revision. Do not derive
@@ -142,6 +143,16 @@ def create_server(
     def kapa_get_relations(material_id: str, review: str | None = None) -> dict:
         """Read saved material relations and review state; machine links are not confirmed evidence."""
         return catalog.get_relations(material_id, review=review)
+
+    @server.tool(annotations=read)
+    def kapa_get_comparisons(task: str) -> dict:
+        """Find land comparison candidates and clarify purposes using resolved Git commits."""
+        return catalog.get_comparisons(task)
+
+    @server.tool(annotations=read)
+    def kapa_read_skill_page(page_id: str, revision: str, offset: int = 0, max_chars: int = 12000) -> dict:
+        """Read a fixed comparison or navigation page at the resolved skills commit."""
+        return catalog.read_skill_page(page_id, revision, offset, max_chars)
 
     @server.tool(annotations=read)
     def kapa_get_skill_relations(node_id: str, types: list[str] | None = None, cursor: str | None = None) -> dict:
