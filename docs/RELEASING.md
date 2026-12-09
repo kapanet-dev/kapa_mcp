@@ -63,7 +63,14 @@
 
 관리자는 `v*` 보호 태그와 `candidate-staging` 환경의 태그 제한·승인을 먼저 설정한다. 설정이 확인되지 않으면 실행하지 않는다. 태그에서 **Stage update candidate**를 수동 실행한다. Linux x86-64/Python 3.12/stdio SDK 하나를 시험한다. A는 기존 PyPI wheel의 고정 SHA-256과 v0.2.1 커밋의 의존성 lock, B는 해당 태그에서 한 번 빌드한 wheel을 쓴다. A와 B 각각 네 Git bundle과 적용 플랫폼의 잠금 의존 wheel들을 저장한다. 실제 로컬 stdio 클라이언트로 A→B→A를 확인한다. 이 결과는 호스트별 U4 승인을 대신하지 않는다.
 
-선택한 실행의 저장소·workflow 경로·run ID·attempt·tag·peeled commit·artifact ID·archive SHA-256을 보호 승인 레코드에 보존한다. 만료·재실행은 다른 후보이며 재시험한다. 이후 승격 작업에서 승인 레코드와 별개로 Actions API의 성공 실행/시도 및 소속 artifact 메타데이터를 확인한 뒤 `tools/staged_handoff.py EXPECTED.json OBSERVED.json ARTIFACT.zip NEW_DIRECTORY`에 전달한다(두 JSON 모두 후보 zip에서 받지 않는다). 이 도구는 검증 후 파일별로 복사만 한다. 출시 담당 workflow는 향후 그 디렉터리의 `A-`/`B-` 자산과 `closures.json`을 같은 태그의 불변 Release에 **바이트 그대로** 첨부하고, PyPI에는 B wheel 원래 파일명으로 동일 바이트를 전달해야 한다. 이 PR에는 게시 권한도 stable 포인터도 없다. 기존 수동 TestPyPI 경로는 별도이고 Registry 게이트/MCPB 비교는 그대로다. 실제 부트스트랩은 PR ③에서 추가·동결하며, PR ④의 익명 다운로드/U4 검증까지 production을 열지 않는다.
+### 보호 설정과 운영 순서
+
+- 사람이 PyPI Owner 권한과 기존 `publish-pypi.yml`/`pypi` Trusted Publisher를 확인한다. U4 workflow와 승인 체계가 준비되기 전에는 **PyPI 환경에서 모든 production 배포를 차단**한다. 이미 옛 게시 코드가 있는 `v0.2.1` 등 과거 태그의 재실행도 환경에서 거절해야 한다. 이후 `v*` 중 검증된 신규 태그만 허용한다. 기존 태그를 바꾸지 않는다.
+- GitHub admin: MCP `v*`·허브 `sync-*` 생성/변경/삭제 ruleset, immutable releases, `candidate-staging`과 `candidate-approval`의 `v*` tag-only 제한, Pages 소스 Actions·보호 main 배포·이전 workflow 재실행 차단을 설정한다. 보호 환경 reviewer는 `kapanet-dev`, wait timer 적용, 가능한 경우 관리자 우회 금지. 이 프로젝트에는 별도 사람 계정이 없다. 독립 모델 리뷰와 Codex 리뷰를 PR에 남기지만 동일 계정 장악 시 승인·설정을 함께 변조할 수 있다.
+- 후보 `v0.3.0`은 새 태그에서만 빌드한다. producer `tools/comparisons.py --check`를 고정 커밋에서 수행한다. 네트워크 namespace 생성 또는 격리 확인 실패 시 리허설은 중단한다. 실제 부트스트랩은 후속 PR에서 추가한다.
+- 관리자가 새 태그의 **draft**를 만들고 Registry용 기존 MCPB·sidecar·server.json을 준비한다. 보호 환경 `candidate-approval`의 `APPROVED_HANDOFF` JSON은 `candidate`(repo, workflow, tag, commit, run, attempt, artifact_id, artifact_sha256), `u4`(commit, run, attempt, artifact_id, artifact_sha256), `release_id`, 검토한 `row`, 원본 `evidence.json`의 `evidence_sha256`을 갖는다. 후보/증거 자신에서 승인값을 복사해 자동 승인하지 않는다. 향후 보호된 `update-u4.yml`이 같은 후보를 시험하여 `u4-<run>-<attempt>` zip에 `evidence.json` 하나를 넣어야 한다. 그 전에는 production을 열지 않는다.
+- **Attach approved candidate**는 GitHub API에서 두 실행의 성공·시도·소유권과 다운로드 digest를 독립 확인한 후 승인된 draft에만 기존 바이트를 붙인다. 실패 시 draft를 공개하지 않는다. 같은 이름의 다른 자산을 덮어쓰지 않는다. 사람이 draft를 공개하면 `release.published`가 같은 검사를 다시 하고 **불변 Release**의 파일 digest를 확인한 뒤 B wheel만 원래 이름으로 PyPI OIDC job에 넘긴다. Registry는 종전의 publish 성공·MCPB 비교가 필요하다. TestPyPI는 별도 수동 경로다. 로컬 시험은 가짜 API만 쓰며 어떤 원격 Release나 PyPI도 수정하지 않는다.
+
 > **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.
 >
 > *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*

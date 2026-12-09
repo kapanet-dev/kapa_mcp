@@ -638,3 +638,13 @@ asyncio.run(main())
         capture_output=True, text=True, timeout=100,
     )
     assert completed.returncode == 0, completed.stderr
+
+
+@pytest.mark.parametrize('path',[INDEX,PAGE])
+def test_one_byte_changed_after_approval(pilot,path):
+    catalog,skills,_,_,_ = pilot
+    f=skills/path
+    original=f.read_bytes()
+    f.write_bytes(original[:-1]+bytes([original[-1]^1]))
+    commit(skills)
+    assert catalog.get_comparisons('토지 보상')['status']=='withheld'

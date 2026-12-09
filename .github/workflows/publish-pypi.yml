@@ -20,21 +20,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  pending-evidence:
-    if: github.event_name == 'release'
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - name: Reject production releases until protected U4 handoff is implemented
-        run: exit 1
   build:
-    if: >-
-      github.repository == 'kapanet-dev/kapa_mcp' && github.ref_type == 'tag' &&
-      (github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi')
+    if: github.repository == 'kapanet-dev/kapa_mcp' && github.ref_type == 'tag'
+    environment: candidate-approval
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,7 +39,14 @@ jobs:
         with:
           version: '0.11.14'
           enable-cache: false
+      - name: Verify U4 run and immutable release; recover staged wheel
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_HANDOFF: ${{ vars.APPROVED_HANDOFF }}
+        run: python -I -B tools/promote_candidate.py publish "$RUNNER_TEMP/handoff" dist
       - name: Build and validate sdist and wheel
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
         run: |
           uv build --no-create-gitignore --out-dir dist
           python -I -B tools/check_release_dist.py --tag "$GITHUB_REF_NAME" --dist dist
@@ -71,7 +71,6 @@ jobs:
           overwrite: true
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

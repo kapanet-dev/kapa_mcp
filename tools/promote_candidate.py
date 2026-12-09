@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Protected-run handoff. Never create, move or publish a tag or release."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from stage_candidate import WF, digest, need
+from staged_handoff import handoff
+
+REPO = 'kapanet-dev/kapa_mcp'
+
+
+class GitHub:
+    """Only GitHub paths derived from pinned IDs. gh handles artifact redirects."""
+    def get(self, path):
+        return json.loads(subprocess.check_output(['gh','api',f'repos/{REPO}/{path}']))
+
+    def download(self, identifier, path):
+        with path.open('xb') as stream:
+            subprocess.run(['gh','api',f'repos/{REPO}/actions/artifacts/{identifier}/zip'], stdout=stream, check=True)
+
+    def attach(self, tag, path):
+        subprocess.run(['gh','release','upload',tag,str(path),'--repo',REPO],check=True)
+
+
+class Distribution:
+    def __init__(self, directory): self.directory = directory
+
+    def submit(self, wheel, name):
+        # The isolated OIDC job receives only this wheel. Never rebuild a distribution.
+        self.directory.mkdir(); shutil.copyfile(wheel,self.directory/name)
+
+
+def artifact(api, receipt, workflow, prefix, directory):
+    run_id, attempt, aid = (receipt[k] for k in ('run','attempt','artifact_id'))
+    need(all(type(i) is int and i > 0 for i in (run_id,attempt,aid)), 'invalid API IDs')
+    run = api.get(f'actions/runs/{run_id}/attempts/{attempt}')
+    need((run['id'],run['run_attempt'],run['repository']['full_name'],run['path'],run['event'],run['status'],run['conclusion'],run['head_sha']) ==
+         (run_id,attempt,REPO,workflow,'workflow_dispatch','completed','success',receipt['commit']), 'unsuccessful or unexpected attempt')
+    a = api.get(f'actions/artifacts/{aid}')
+    need((a['id'],a['workflow_run']['id'],a['workflow_run']['head_sha'],a['expired'],a['name'],a['digest']) ==
+         (aid,run_id,receipt['commit'],False,f'{prefix}-{run_id}-{attempt}','sha256:'+receipt['artifact_sha256']), 'unowned artifact')
+    p=directory/(prefix+'.zip'); api.download(aid,p)
+    need(digest(p)==receipt['artifact_sha256'],'downloaded artifact digest')
+    return p,run
+
+
+def promote(api, sink, approval, directory, tag, mode):
+    """Approval comes solely from protected environment, not the Release or either zip."""
+    c=approval['candidate']; u=approval['u4']
+    need(c['repo']==REPO and c['workflow']==WF and c['tag']==tag and re.fullmatch(r'v\d+\.\d+\.\d+',tag) and tag!='v0.2.1','protected candidate tag')
+    need(api.get('commits/'+tag)['sha']==c['commit'],'tag target')
+    candidate,run=artifact(api,c,WF,'candidate',directory)
+    need(run['head_branch']==tag,'staging ref')
+    proof,_=artifact(api,u,'.github/workflows/update-u4.yml','u4',directory)
+    with ZipFile(proof) as z:
+        need(z.namelist()==['evidence.json'],'unexpected proof contents')
+        raw=z.read('evidence.json')
+    need(hashlib.sha256(raw).hexdigest()==approval['evidence_sha256'],'U4 evidence digest')
+    evidence=json.loads(raw)
+    need(evidence['candidate']==c and evidence['row']==approval['row'] and evidence['checks']==
+         dict.fromkeys(('install','update','verify','rollback','interrupted_recovery'),True) and
+         all(v is True for v in evidence['checks'].values()),'unverified U4 closure')
+    files=directory/'release-files'; handoff(c,candidate_identity(c,run),candidate,files)
+    manifest=files/'closures.json'; need(digest(manifest)==evidence['closures_sha256'],'untested closures')
+    locks=json.loads(manifest.read_bytes()); name=locks['B']['wheel']; wheel=files/('B-'+name)
+    need(name==f'kapa_mcp-{tag[1:]}-py3-none-any.whl' and digest(wheel)==locks['B']['files'][name]['sha256'],'release wheel')
+    release=api.get('releases/'+str(approval['release_id']))
+    need(release['id']==approval['release_id'] and release['tag_name']==tag,'release identity')
+    if mode=='attach':
+        need(release['draft'] is True,'attach requires draft')
+        for p in sorted(files.iterdir()): api.attach(tag,p)
+    else:
+        need(mode=='publish' and release['draft'] is False and release['immutable'] is True,'immutable release required')
+    snapshots=api.get('releases/'+str(release['id']))['assets']
+    remote={a['name']:(a['size'],a['digest']) for a in snapshots if a['state']=='uploaded'}
+    for p in files.iterdir(): need(remote.get(p.name)==(p.stat().st_size,'sha256:'+digest(p)),'release asset digest')
+    if mode=='publish': sink.submit(wheel,name)
+
+
+def candidate_identity(c,run):
+    return dict(c, repo=run['repository']['full_name'], workflow=run['path'],run=run['id'],attempt=run['run_attempt'],commit=run['head_sha'],tag=run['head_branch'])
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('mode',choices=['attach','publish']);p.add_argument('work',type=Path);p.add_argument('dist',type=Path);a=p.parse_args()
+    approval=json.loads(os.environ['APPROVED_HANDOFF']); a.work.mkdir(exist_ok=False)
+    promote(GitHub(),Distribution(a.dist),approval,a.work,os.environ['GITHUB_REF_NAME'],a.mode)

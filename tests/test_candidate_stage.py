@@ -54,9 +54,12 @@ def test_exact_export(tmp_path):
 
 
 @pytest.mark.parametrize('path,guard',[
-    ('publish-pypi.yml',"if: github.event_name == 'release'\n    runs-on: ubuntu-latest\n    permissions: {}"),
-    ('publish-pypi.yml','run: exit 1'),
-    ('publish-pypi.yml',"publish:\n    if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'"),
+    ('publish-pypi.yml','APPROVED_HANDOFF: ${{ vars.APPROVED_HANDOFF }}'),
+    ('publish-pypi.yml','tools/promote_candidate.py publish'),
+    ('publish-pypi.yml','publish:\n    needs: build'),
+    ('publish-mcp-registry.yml',"github.event.workflow_run.conclusion == 'success'"),
+    ('candidate-stage.yml',"github.ref_type == 'tag' && startsWith(github.ref_name, 'v')"),
+    ('candidate-stage.yml','sudo unshare --net'),
     ('publish-pypi.yml',"types: [published]"),('publish-pypi.yml','name: production-release-tag'),
     ('publish-mcp-registry.yml','workflows: [Publish Python distributions]'),
     ('publish-mcp-registry.yml',"github.event.workflow_run.event == 'release'"),
