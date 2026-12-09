@@ -21,9 +21,14 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from typing import TYPE_CHECKING
 
+from .config import DEFAULT_LAYOUT, repository_location, validate_layout
+
 if TYPE_CHECKING:
     from .config import Settings
 
+# Logical repository aliases. In the kapa_exam layout kapa_edu_1/2 name the
+# exam roots kapa_exam/first and kapa_exam/second; document IDs, evidence
+# anchors and question IDs keep these names so legacy records stay readable.
 REPOS = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_CHARS = 24000
@@ -383,6 +388,7 @@ class Catalog:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.workspace = Path(os.path.abspath(settings.workspace))
+        self.layout = validate_layout(getattr(settings, "layout", DEFAULT_LAYOUT))
         _no_links(self.workspace)
 
     @property
@@ -490,10 +496,17 @@ class Catalog:
                 for item in value:
                     self._refresh_provenance(item)
 
-    def _root(self, repo):
+    def _location(self, repo):
+        """(checkout directory, exam prefix) of a logical alias in this layout."""
         if repo not in REPOS:
             raise ValueError("Unknown repository alias")
-        root = self.workspace / repo
+        return repository_location(self.layout, repo)
+
+    def _root(self, repo):
+        checkout, prefix = self._location(repo)
+        root = self.workspace / checkout
+        if prefix:
+            root = root / prefix
         _no_links(root)
         if not root.is_dir():
             raise ValueError("Repository unavailable")
@@ -589,9 +602,15 @@ class Catalog:
         query = self._query()
         if query is not None and repo in query["states"]:
             return query["states"][repo]
-        root = self._root(repo)
+        self._root(repo)
+        checkout, prefix = self._location(repo)
+        root = self.workspace / checkout
         state = {"repo": repo, "revision": None, "dirty": None,
                  "content_head_verified": False, "object_format": None, "warnings": []}
+        if prefix:
+            # Physical provenance of a logical exam alias; absent in the legacy layout.
+            state["checkout"] = {"repo": checkout, "path": prefix, "layout": self.layout}
+        scope = ["--", prefix + "/"] if prefix else []
         try:
             _no_links(root / ".git")
             if not (root / ".git").is_dir():
@@ -620,7 +639,7 @@ class Catalog:
             state["revision"] = revision
             manifest = {}
             count = 0
-            for entry in run(["ls-tree", "-r", "-z", "--full-tree", revision]).split(b"\0"):
+            for entry in run(["ls-tree", "-r", "-z", "--full-tree", revision, *scope]).split(b"\0"):
                 if not entry:
                     continue
                 count = _charge(count)
@@ -629,6 +648,11 @@ class Catalog:
                 if not sep or not re.fullmatch(r"[a-f0-9]{" + str(width) + "}", oid):
                     raise ValueError("Invalid Git manifest")
                 path = path_bytes.decode("utf-8")
+                if prefix:
+                    # Manifest keys are exam-root relative, like the legacy checkout.
+                    if not path.startswith(prefix + "/"):
+                        raise ValueError("Invalid Git manifest")
+                    path = path[len(prefix) + 1:]
                 try:
                     allowed = _allowed(repo, path)
                 except ValueError:
@@ -640,7 +664,7 @@ class Catalog:
             if query is not None:
                 query["manifests"][repo] = manifest
             # Status is informative; only exact blob values prove content identity.
-            state["dirty"] = bool(run(["status", "--porcelain=v1", "--untracked-files=normal"]))
+            state["dirty"] = bool(run(["status", "--porcelain=v1", "--untracked-files=normal", *scope]))
             paths = set()
             matches = True
             for path in self._files(repo):

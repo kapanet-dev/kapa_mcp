@@ -1,5 +1,6 @@
 {
   "SPDX-License-Identifier": "AGPL-3.0-only",
+  "layout": "legacy",
   "repositories": {
     "kapa_edu_1": {"url": "https://github.com/kapanet-dev/kapa_edu_1", "commit": "48dccdd83fe017927c58c3f57e0dde0e23225ae8"},
     "kapa_edu_2": {"url": "https://github.com/kapanet-dev/kapa_edu_2", "commit": "a51ff471a90d2676bd474b26e4e95f1f73d1aa61"},
