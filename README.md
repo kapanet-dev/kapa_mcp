@@ -56,15 +56,19 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 
 ## MCP 인터페이스
 
+아래는 소스 트리의 인터페이스입니다. 설치 안내가 고정하는 **v0.2.1에는 18개** 도구만 있으며, 토지 비교 후보와 skills 관계·근거 도구는 미출시 변경입니다.
+
 | Tool | 계약 메서드 | 동작 |
 |---|---|---|
 | `kapa_list_repositories` | `Catalog.list_repositories` | 저장소 가용성 |
-| `kapa_route_task` | `Catalog.route_task` | 업무 입구·원문 조회 경로 |
+| `kapa_route_task` | `Catalog.route_task` | 업무 입구·원문 조회 경로와 토지 비교 후보 |
 | `kapa_search_questions` | `Catalog.search_questions` | 문항 검색·페이지 |
 | `kapa_read_question` | `Catalog.read_question` | 문항 원문 |
 | `kapa_search_knowledge` | `Catalog.search_knowledge` | 저장된 지식 검색 |
 | `kapa_read_document` | `Catalog.read_document` | 허용 문서 페이지 |
-| `kapa_get_relations` | `Catalog.get_relations` | 관계·검토 상태 |
+| `kapa_get_relations` | `Catalog.get_relations` | knowledge 관계·검토 상태 |
+| `kapa_get_skill_relations` | `Catalog.get_skill_relations` | skills·비교 관계 한 홉 (미출시) |
+| `kapa_read_skill_evidence` | `Catalog.read_skill_evidence` | 색인에 고정된 원문 범위만 조회 (미출시) |
 | `kapa_read_material` | `Catalog.read_material` | FAQ·identity hold·고정 법령판본 메타데이터 |
 | `kapa_start_render` | `RenderManager.start_render` | 격리 job 생성 |
 | `kapa_get_job` | `RenderManager.get_job` | job 조회 |
@@ -94,6 +98,19 @@ prompt `kapa_research_and_render(task)`는 선택 가능한 업무 양식이다.
 시작하고 입구·읽기 규칙·원문·관계를 확인하도록 안내한다. 조판 요청에는 조회 후
 `kapa_start_render` → `kapa_get_job` → `kapa_get_artifact` 순서를 안내한다.
 클라이언트가 instructions를 따르는지, 모든 근거를 조사했는지 강제하거나 보증하지 않는다.
+
+### 토지 비교 파일럿 (미출시)
+
+`kapa_route_task({"task":"공익사업 보상 취득 토지"})`는 기존 입구 4개 외에
+`comparisons`로 페이지 ID, 목적 후보, 확인 질문, 수록 범위와 리비전을 반환할 수 있습니다.
+`workflow-appraisal`의 F1–F6를 먼저 확인하고, 상담인지 평가서인지 구별합니다. 목적이 여러 개면
+의뢰인에게 확인하고 독립 의뢰는 분리합니다. 보상은 `workflow-compensation-chain`에서
+근거법 특례·적용판본 → 토지보상법령 → 실무기준 [800]을 먼저 확인합니다.
+
+- 반환된 `page_id`를 `kapa_read_document`의 `document_id`로 읽습니다. 비교 색인 JSON과 부칙 파일 전체는 공개 문서가 아닙니다.
+- `kapa_get_skill_relations({"node_id":"use/land/general","types":["same_asset_other_purpose"]})`는 한 홉을 반환합니다. `next_cursor`는 같은 노드·필터·리비전에서만 쓸 수 있으며 10분 후 또는 서버 재시작 시 만료됩니다. `same_asset_other_purpose`는 다른 의뢰의 비교 경로입니다.
+- `kapa_read_skill_evidence`에는 페이지에 명시된 `evidence_id`와 비교 페이지의 `revision`을 전달합니다. 원문 범위, 판본, 출처 URL, 부칙 공포 식별자(해당할 때), 파일 해시를 돌려줍니다. `source_revision`은 인용 고정본으로, 요청의 `revision`과 다를 수 있습니다.
+- 색인·페이지·원문 검증이 실패하거나 skills 작업 트리가 깨끗하지 않으면 비교를 보류하고 4개 입구와 경고를 반환합니다. knowledge 잠금만 맞지 않으면 두 리비전을 표시하고 skills 단독 탐색만 허용합니다. 후보·참고·과세 관문은 법적 결론이 아닙니다 (`legal_verified=false`).
 
 ## 클라이언트 연결
 

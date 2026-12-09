@@ -25,6 +25,10 @@ if TYPE_CHECKING:
     from .config import Settings
 
 REPOS = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge")
+ENTRY_DOCUMENTS = ("kapa_skills:00-kapa-start/SKILL.md",
+                   "kapa_skills:rules/skill-reading-rules/SKILL.md",
+                   "kapa_knowledge:00-knowledge-start/SKILL.md",
+                   "kapa_knowledge:rules/knowledge-reading-rules/SKILL.md")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_CHARS = 24000
 MAX_FILES = 30000
@@ -363,11 +367,50 @@ def _capture_git(command, env):
         _request_budget(read_bytes=len(data))
 
 
+def _read_bytes(root, relative):
+    path = root.joinpath(*_parts(relative))
+    _no_links(path)
+    try:
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES or info.st_nlink != 1
+                or getattr(info, "st_file_attributes", 0) & 0x400):
+            raise ValueError("Content is not a bounded regular file")
+        # Reject the next file before opening it when the aggregate cannot
+        # accommodate its known size. Repeated reads count again as real IO.
+        _request_budget(require_bytes=info.st_size)
+        with path.open("rb") as stream:
+            opened = os.fstat(stream.fileno())
+            _no_links(path)
+            if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
+                    or opened.st_size != info.st_size
+                    or (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino)):
+                raise ValueError("Content file changed or is hardlinked")
+            data = bytearray()
+            while len(data) < info.st_size:
+                _request_budget()
+                block = stream.read(min(65536, info.st_size - len(data)))
+                _request_budget(read_bytes=len(block))
+                if not block:
+                    raise ValueError("Content size changed during read")
+                data.extend(block)
+            if os.fstat(stream.fileno()).st_size != len(data):
+                raise ValueError("Content size changed during read")
+            _request_budget()
+        if b"\0" in data:
+            raise ValueError("Content exceeds size or encoding limits")
+        return bytes(data)
+    except OSError:
+        raise ValueError("Content unavailable") from None
+
+
 class Catalog:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.workspace = Path(os.path.abspath(settings.workspace))
         _no_links(self.workspace)
+        # The comparison reader reuses the bounded primitives in this module.
+        from .skill_comparisons import SkillComparisons
+        self._skill_comparisons = SkillComparisons(self)
 
     def _content_safe(self, result):
         # Inspect decoded strings, not JSON escape spellings. A single leading
@@ -457,36 +500,10 @@ class Catalog:
         _request_budget()
         if not _allowed(repo, relative):
             raise ValueError("Document is outside content allowlist")
-        path = self._root(repo).joinpath(*_parts(relative))
-        _no_links(path)
+        data = _read_bytes(self._root(repo), relative)
         try:
-            info = path.stat()
-            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
-                raise ValueError("Content is not a bounded regular file")
-            # Reject the next file before opening it when the aggregate cannot
-            # accommodate its known size. Repeated reads count again as real IO.
-            _request_budget(require_bytes=info.st_size)
-            with path.open("rb") as stream:
-                opened = os.fstat(stream.fileno())
-                if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
-                        or opened.st_size != info.st_size
-                        or (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino)):
-                    raise ValueError("Content file changed or is hardlinked")
-                data = bytearray()
-                while len(data) < info.st_size:
-                    _request_budget()
-                    block = stream.read(min(65536, info.st_size - len(data)))
-                    _request_budget(read_bytes=len(block))
-                    if not block:
-                        raise ValueError("Content size changed during read")
-                    data.extend(block)
-                if os.fstat(stream.fileno()).st_size != len(data):
-                    raise ValueError("Content size changed during read")
-                _request_budget()
-            if b"\0" in data:
-                raise ValueError("Content exceeds size or encoding limits")
             text = data.decode("utf-8-sig")
-        except (OSError, UnicodeError):
+        except UnicodeError:
             raise ValueError("Content unavailable or invalid UTF-8") from None
         digest = hashlib.sha256(data).hexdigest()
         query = self._query()
@@ -835,6 +852,8 @@ class Catalog:
         repo, sep, path = document_id.partition(":")
         if not sep:
             raise ValueError("Invalid document ID")
+        if repo == "kapa_skills" and self._skill_comparisons.is_page_id(path):
+            return self._skill_comparisons.read_page(path, offset, max_chars)
         text, digest = self._read(repo, path)
         meta = _metadata(text) if path.endswith(".md") else {}
         result = self._envelope(repo, path, digest, self._git_state(repo), meta)
@@ -984,15 +1003,22 @@ class Catalog:
     @_bounded
     def route_task(self, task):
         result = self.search_knowledge(task, limit=10)
-        entries = ["kapa_skills:00-kapa-start/SKILL.md",
-                   "kapa_skills:rules/skill-reading-rules/SKILL.md",
-                   "kapa_knowledge:00-knowledge-start/SKILL.md",
-                   "kapa_knowledge:rules/knowledge-reading-rules/SKILL.md"]
-        return {"task": task, "entry_documents": entries, "candidates": result["items"],
+        self._refresh_provenance(result)
+        comparisons, warnings = self._skill_comparisons.route(task, result["dependency"])
+        return {"task": task, "entry_documents": list(ENTRY_DOCUMENTS), "candidates": result["items"],
+                "comparisons": comparisons,
                 "repositories": result["repositories"],
-                "dependency": result["dependency"], "warnings": result["warnings"],
+                "dependency": result["dependency"], "warnings": result["warnings"] + warnings,
                 "status": result["status"], "next_steps": ["Read entry and topic SKILL documents", "Read complete source sections and applicable versions", "Inspect relations and review evidence"],
                 "coverage": "keyword candidates only; source and applicable-version verification remain required"}
+
+    @_bounded
+    def get_skill_relations(self, node_id, types=None, cursor=None):
+        return self._skill_comparisons.relations(node_id, types, cursor)
+
+    @_bounded
+    def read_skill_evidence(self, evidence_id, revision):
+        return self._skill_comparisons.evidence(evidence_id, revision)
 
     @_bounded
     def pinned_catalog(self, as_of=None):

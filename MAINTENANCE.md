@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # MCP 어댑터 유지보수
 
+> **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.
+>
+> *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*
+
 이 문서는 **로컬 전용 MCP 어댑터 `kapa_mcp`만** 대상으로 한다. 어댑터와 원본 저장소는 공개할 수 있지만 저장소 공개 여부는 접근 권한의 근거가 아니다. 기존 인증·loopback 경계를 유지하고 공개 endpoint·터널 배포나 어댑터를 통한 게시·패키지 업로드를 하지 않는다.
 자격증명 파일을 읽거나 토큰·환경 전체를 출력하지 않는다. 개인 경로와 비밀값을 문서에 저장하지 않는다.
 
@@ -118,11 +122,15 @@ if ($LASTEXITCODE -ne 0) { throw '설치 버전 확인 실패' }
 
 ## 재시작 후 읽기 전용 확인
 
-- 실제 사용하는 클라이언트에서 초기화와 도구 발견을 확인한다. 현재 계약은 **18개 도구**다.
+- 실제 사용하는 클라이언트에서 초기화와 도구 발견을 확인한다. v0.2.1 릴리스는 **18개**, 토지 비교 파일럿을 포함한 소스 트리는 **20개 도구**다.
 - `kapa_list_repositories()`로 네 저장소의 revision, dirty, warnings를 확인한다.
   기대한 승인 원본 SHA와 비교하고 불명확한 revision·dirty·경고를 성공으로 숨기지 않는다.
 - `kapa_route_task(task='<READ_ONLY_CHECK_TASK>')`와 반환된 입구 문서 읽기를 확인한다.
   필요한 문항 읽기·검색·관계 조회도 기존 ID로 확인한다. 조판은 기본 점검에 포함하지 않는다.
+- 토지 비교는 비교 색인이 있는 깨끗한 skills 체크아웃과 인용 고정본 Git 이력이 필요하다.
+  `kapa_route_task(task='공익사업 보상 취득 토지')`에서 비교 페이지와 리비전을 받은 뒤
+  해당 페이지 및 `kapa_read_skill_evidence(evidence_id='act70.version.effective', revision=…)`를 확인한다.
+  배포판의 기존 upstream 고정값은 이 소스 변경으로 자동 갱신되지 않는다.
 - 읽은 원문의 revision·sha256·head_verified와 경고를 보존한다.
   어댑터 HEAD와 원본 revision은 서로 다른 값이다. SDK 점검만으로 실제 제품 연결을 단정하지 않는다.
 

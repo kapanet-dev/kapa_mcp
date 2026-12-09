@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # KAPA MCP란? { #local-kapa-mcp }
 
+> **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.
+>
+> *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*
+
 감정평가사 기출문제와 저장된 감정평가 실무 자료를 내 AI 클라이언트에서 검색하고 원문을 읽는 로컬 도구입니다. 시험 준비나 실무 자료 조사에 쓸 수 있습니다.
 
 1. **준비:** [Windows PowerShell](install.md#windows-powershell) 또는 [macOS / Linux bash·zsh](install.md#macos-linux) 블록을 붙여 넣으세요. uv, Git, Python을 확인하고 홈 아래 경로를 지정합니다.
@@ -27,6 +31,10 @@ uv, Git, Python 3.12와 사용할 MCP 클라이언트가 필요합니다. [운�
 복제한 원본 네 곳은 `KAPA_WORKSPACE`(홈 아래 `kapa-workspace-pypi`), 조판 결과는 `KAPA_JOBS_DIR`(홈 아래 `kapa-jobs`)에 둡니다. 두 환경 변수 모두 필요합니다. 원본 디렉터리는 출력에 사용하지 않습니다. 심볼릭 링크나 Windows 정션을 포함하지 않는 로컬 홈을 사용하세요.
 
 PDF 조판에만 XeLaTeX, 원본이 요구하는 TeX 패키지와 한글 글꼴이 필요합니다. 검색과 조회에는 TeX가 필요하지 않습니다.
+
+## 토지 비교 파일럿 (미출시) { #land-comparison-pilot }
+
+개발 소스는 `kapa_route_task`에 비교 후보를 추가합니다. 먼저 반환된 업무 흐름에서 목적과 기준을 확인한 후 `kapa_read_document`로 비교 페이지를 읽으세요. `kapa_get_skill_relations`는 skills 관계, `kapa_read_skill_evidence`는 색인에 등록된 원문 범위만 조회합니다. 검증에 실패하면 기존 4개 입구로 돌아갑니다. 법적 판단·현행성 보증이 아니며 v0.2.1 설치에는 포함되지 않습니다. [도구 사용법과 경계](https://github.com/kapanet-dev/kapa_mcp#토지-비교-파일럿-미출시)를 참고하세요.
 
 ## 시장자료 MCP는 별도입니다 { #market-data-coming-later }
 
