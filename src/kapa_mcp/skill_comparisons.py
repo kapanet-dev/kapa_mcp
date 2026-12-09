@@ -498,16 +498,24 @@ def verify_page(page, index, uses, evidence, claims):
         section = by_anchor[f"purpose-{purpose}"]
         require(f'### {use["label"]}\n' in section and all(f'(#{anchor("claim", cid)})' in section for cid in use["claim_refs"]),
                 "page_index_mismatch")
+    def cell(value):
+        return value.replace("|", "&#124;").replace("\n", " ")
+
     for cid, c in claims.items():
         section = by_anchor[anchor("claim", cid)].splitlines()[0]
-        require(section.startswith(f'`{cid}` | {c["kind"]} / {c["effect"] or "—"} |')
-                and section.endswith(f'| {c["status"]} |')
-                and all(f'(#{anchor("evidence", eid)})' in section for eid in c["evidence_refs"]), "page_index_mismatch")
+        links = "; ".join(f'[{eid}](#{anchor("evidence", eid)})' for eid in c["evidence_refs"])
+        require(section == (f'`{cid}` | {c["kind"]} / {c["effect"] or "—"} | '
+                            f'{cell(c["conditions"]["summary"])} → {cell(c["text"])} | {links} | {c["status"]} |'),
+                "page_index_mismatch")
     for eid, e in evidence.items():
         section = by_anchor[anchor("evidence", eid)]
         require(f'### `{eid}` — {e["locator_label"]}\n\n`{e["kind"]}`\n' in section, "page_index_mismatch")
         for s in e["sentences"]:
-            require(f']({BLOB_URL}/{pin}/{e["path"]}#L{s["line"]}): «{s["quote"]}»' in section, "page_index_mismatch")
+            label = s.get("version", "탐색")
+            if "promulgation" in s:
+                label += " · " + s["promulgation"]
+            link = f'- [{label} · 원문 {s["line"]}행]({BLOB_URL}/{pin}/{e["path"]}#L{s["line"]}): «{s["quote"]}»'
+            require(link in section.splitlines(), "page_index_mismatch")
 
 
 class SkillComparisons:

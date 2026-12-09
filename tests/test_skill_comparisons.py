@@ -80,9 +80,9 @@ def pilot(tmp_path):
         purpose = u["purpose"]
         page += f'<a id="purpose-{purpose}"></a>\n### {purpose}\n[Claim](#claim-land-claim)\n'
     page += ('<a id="claims"></a>\n| <a id="claim-land-claim"></a>`land.claim` | law / must | fixture → fixture | '
-             '[Evidence](#evidence-addendum-selected) | source_checked |\n<a id="evidence-addendum-selected"></a>\n\n'
+             '[addendum.selected](#evidence-addendum-selected) | source_checked |\n<a id="evidence-addendum-selected"></a>\n\n'
              f'### `{eid}` — {evidence["locator_label"]}\n\n`source`\n'
-             f'- [{VERSION}]({BLOB_URL}/{pin}/{ADDENDUM}#L1): «{QUOTE}»\n')
+             f'- [{VERSION} · 부 칙 <법률 제123호, 2007. 10. 17.> · 원문 1행]({BLOB_URL}/{pin}/{ADDENDUM}#L1): «{QUOTE}»\n')
     page_hash = hashlib.sha256(save(skills, PAGE, page).read_bytes()).hexdigest()
     data = {"schema_version": 1, "license": "AGPL-3.0-only", "source_commit": pin,
             "fixture_sha256": "a" * 64, "law_index_sha256": "a" * 64, "relations_sha256": registry_hash,
@@ -134,7 +134,7 @@ def test_navigation_and_exact_source_range(pilot):
             catalog.read_document("kapa_skills:" + path)
 
 
-@pytest.mark.parametrize("failure", ["missing", "parse", "schema", "page_hash", "page_consistency", "source_hash",
+@pytest.mark.parametrize("failure", ["missing", "parse", "schema", "page_hash", "page_consistency", "claim_consistency", "source_hash",
                                     "registry_hash", "escape", "symlink", "dirty", "wrong_promulgation"])
 def test_bad_snapshot_falls_back(pilot, failure):
     catalog, skills, _, _, data = pilot
@@ -151,6 +151,8 @@ def test_bad_snapshot_falls_back(pilot, failure):
         path = skills / PAGE
         page = path.read_text(encoding="utf-8").replace("evidence-addendum-selected", "evidence-unknown")
         data["page_sha256"] = hashlib.sha256(save(skills, PAGE, page).read_bytes()).hexdigest()
+    elif failure == "claim_consistency":
+        data["assets"][0]["claims"][0]["text"] = "diverged claim"
     elif failure == "source_hash":
         e["source_sha256"] = "0" * 64
     elif failure == "registry_hash":
