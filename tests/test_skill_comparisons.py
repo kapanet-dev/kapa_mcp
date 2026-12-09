@@ -335,3 +335,92 @@ def test_exact_law_and_standard_locators_reject_truncated_provisos():
         data["quote"] = row["quote"] = "예외를 적용한다."
         with pytest.raises(consumer.Withheld, match="evidence_locator_mismatch"):
             consumer.evidence_ranges(data, source)
+
+
+def legacy_route(catalog, task):
+    with patch.object(consumer.SkillComparisons, "relevant", return_value=False):
+        return catalog.route_task(task)
+
+
+def assert_legacy_preserved(result, legacy, reason):
+    assert result["warnings"] == legacy["warnings"] + [f"skill_comparisons_withheld: {reason}"]
+    assert (result | {"warnings": legacy["warnings"]}) == legacy
+    assert result["entry_documents"] == list(ENTRY_DOCUMENTS)
+    assert result["comparisons"] == []
+
+
+def test_large_tracked_knowledge_keeps_legacy_route(pilot):
+    catalog, _, knowledge, _, _ = pilot
+    # Legacy reads these notes twice (verification and search), so it can finish
+    # under 64 MiB but cannot afford the optional third read. No large fixture is committed.
+    chunk = (b"fixture padding\n" * (2 * 1024 * 1024 // 16))
+    for i in range(14):
+        save(knowledge, f"issues/large-{i}/README.md", chunk)
+    commit(knowledge)
+    legacy = legacy_route(catalog, "토지")
+    assert legacy["candidates"] and legacy["dependency"]["resolved"]
+    assert_legacy_preserved(catalog.route_task("토지"), legacy, "optional_budget_exhausted")
+
+
+@pytest.mark.parametrize("failure", ["budget", "io"])
+@pytest.mark.parametrize("stage", ["begin_route", "check_route_search", "load", "final_lock", "verify_reads", "check"])
+def test_optional_route_failure_does_not_spend_legacy_budget(pilot, stage, failure):
+    from kapa_mcp import readers
+
+    catalog, _, _, _, _ = pilot
+    task = "토지"
+    legacy = legacy_route(catalog, task)
+    calls = []
+
+    def fail(*args, **kwargs):
+        calls.append(stage)
+        if failure == "budget":
+            # Exercise a real child-context sticky failure, not just an exception stub.
+            readers._request_budget(read_bytes=readers.MAX_REQUEST_BYTES)
+        raise OSError("optional I/O unavailable")
+
+    if stage == "final_lock":
+        original = Snapshot.read
+
+        def read(snapshot, path, oid):
+            return fail() if path == "deps.lock" else original(snapshot, path, oid)
+
+        injection = patch.object(Snapshot, "read", read)
+    else:
+        owner = Snapshot if stage in {"verify_reads", "check"} else consumer.SkillComparisons
+        injection = patch.object(owner, stage, fail)
+    with injection:
+        result = catalog.route_task(task)
+    assert calls
+    reason = "optional_budget_exhausted" if failure == "budget" else "comparison_content_unavailable"
+    assert_legacy_preserved(result, legacy, reason)
+
+
+@pytest.mark.parametrize("failure", ["budget", "io"])
+@pytest.mark.parametrize("operation", ["relations", "evidence", "page", "practitioner"])
+def test_optional_readers_withhold_on_failure(pilot, operation, failure):
+    from kapa_mcp import readers
+
+    catalog, _, _, revision, _ = pilot
+    calls = []
+
+    def fail(*args, **kwargs):
+        calls.append(operation)
+        if failure == "budget":
+            readers._request_budget(read_bytes=readers.MAX_REQUEST_BYTES)
+        raise OSError("optional I/O unavailable")
+
+    request = {
+        "relations": lambda: catalog.get_skill_relations(NODE),
+        "evidence": lambda: catalog.read_skill_evidence("addendum.selected", revision),
+        "page": lambda: catalog.read_document(PAGE_ID),
+        "practitioner": lambda: catalog.read_document("kapa_skills:" + consumer.PRACTITIONER),
+    }[operation]
+    assert request().get("status") != "withheld"
+    with patch.object(consumer.SkillComparisons, {"page": "read_page", "practitioner": "read_page"}.get(operation, operation), fail):
+        result = request()
+    assert calls and result["status"] == "withheld"
+    assert result["entry_documents"] == list(ENTRY_DOCUMENTS)
+    assert not result.get("items") and not result.get("content") and not result.get("next_cursor")
+    reason = "optional_budget_exhausted" if failure == "budget" else "comparison_content_unavailable"
+    assert result["warnings"] == [f"skill_comparisons_withheld: {reason}"]

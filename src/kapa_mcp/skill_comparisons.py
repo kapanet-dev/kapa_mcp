@@ -637,6 +637,10 @@ class SkillComparisons:
     @staticmethod
     def fallback(error):
         code = str(error) if isinstance(error, Withheld) else "comparison_content_unavailable"
+        return SkillComparisons.withheld(code)
+
+    @staticmethod
+    def withheld(code):
         return {"status": "withheld", "warnings": [f"skill_comparisons_withheld: {code}"],
                 "entry_documents": list(ENTRY_DOCUMENTS), "legal_verified": False}
 
@@ -717,14 +721,17 @@ class SkillComparisons:
         parts = json.dumps([revision, node, types, offset, expiry], ensure_ascii=True, separators=(",", ":")).encode()
         return f"{offset}.{expiry}.{hmac.new(self.cursor_key, parts, 'sha256').hexdigest()}"
 
-    def relations(self, node, types, cursor):
+    @staticmethod
+    def normalize_relation_request(node, types):
         if not isinstance(node, str) or not re.fullmatch(r"[a-z0-9][\w/.@#-]{0,399}", node):
             raise ValueError("Invalid skill relation node ID")
         allowed = INDEX_TYPES | REGISTRY_TYPES
         if types is not None and (not isinstance(types, list) or not 1 <= len(types) <= 32
                                   or any(not isinstance(t, str) or len(t) > 40 or t.strip().lower() not in allowed for t in types)):
             raise ValueError("Invalid skill relation type filter")
-        normalized = sorted({t.strip().lower() for t in types}) if types else sorted(allowed)
+        return sorted({t.strip().lower() for t in types}) if types else sorted(allowed)
+
+    def relations(self, node, normalized, cursor):
         try:
             revision, _, _, _, _, _, edges, registry, _, _ = self.load()
             offset = 0

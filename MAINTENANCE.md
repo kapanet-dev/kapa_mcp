@@ -132,6 +132,7 @@ if ($LASTEXITCODE -ne 0) { throw '설치 버전 확인 실패' }
   해당 페이지 및 `kapa_read_skill_evidence(evidence_id='act70.version.effective', revision=…)`를 확인한다.
   비교 리더는 `ad46a72`의 검토된 생성 색인·페이지 전체 SHA-256을 독립적으로 고정한다.
   새 산출물은 skills 생성기 검사와 독립 검토를 거쳐 리더의 생성물 해시를 함께 갱신해야 한다.
+  비교 검증의 읽기·시간 한도에 도달하면 `optional_budget_exhausted` 경고를 반환하고 기존 검색 결과와 4개 입구를 보존한다.
   배포판의 기존 upstream 고정값은 이 소스 변경으로 자동 갱신되지 않는다.
 - 읽은 원문의 revision·sha256·head_verified와 경고를 보존한다.
   어댑터 HEAD와 원본 revision은 서로 다른 값이다. SDK 점검만으로 실제 제품 연결을 단정하지 않는다.
