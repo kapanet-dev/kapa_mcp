@@ -422,17 +422,37 @@ def test_final_validation_faults_and_limits(pilot, monkeypatch, operation):
         assert result["status"] == "withheld" and "request_budget_exhausted" in result["warnings"][0]
     from types import SimpleNamespace
     now = 0
-    real_clock = consumer.time
     real_size = consumer._encoded_size
+    real_git = consumer._capture_git
+    clock = SimpleNamespace(monotonic=lambda: now)
+    tape = []
+
+    def record(command, env):
+        output = real_git(command, env)
+        tape.append((command, output))
+        return output
+
+    with patch.object(consumer, "_capture_git", record):
+        assert request()["status"] == "ok"
+    outputs = iter(tape)
+    reached_serialization = False
+
+    def replay(command, env):
+        expected, answer = next(outputs)
+        assert expected == command
+        return answer
 
     def late(value):
-        nonlocal now
+        nonlocal now, reached_serialization
+        reached_serialization = value["status"] == "ok"
         now = readers.REQUEST_TIMEOUT
         return real_size(value)
 
-    with patch.object(consumer, "time", SimpleNamespace(monotonic=lambda: now)), patch.object(consumer, "_encoded_size", late):
-        assert request()["status"] == "withheld"
-    assert consumer.time is real_clock
+    with (patch.object(consumer, "time", clock), patch.object(readers, "time", clock),
+          patch.object(consumer, "_capture_git", replay), patch.object(consumer, "_encoded_size", late)):
+        result = request()
+    assert reached_serialization and result["status"] == "withheld"
+    assert result["warnings"] == ["skill_comparisons_withheld: request_budget_exhausted"]
     monkeypatch.setattr(readers, "MAX_RESPONSE_BYTES", 64)
     result = request()
     assert result["status"] == "withheld" and result["warnings"] and len(encoded(result)) <= 64
