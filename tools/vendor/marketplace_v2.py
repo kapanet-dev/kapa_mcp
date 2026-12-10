@@ -573,11 +573,33 @@ def verify_reports(payload, bound, reports, expected, stable):
     return dict(schema=SCHEMA, audience='kapa-production', binding=bound, reports=expected, baseline_sha256=stable)
 
 
-def publication(result, sequence, withdrawn, stable):
-    """stable: the same protected digest given to verify_reports. Only sequence 1 may have no baseline."""
+def release_order(record):
+    return tuple(int(x) for x in record['binding']['candidate']['tag'][1:].split('.'))
+
+
+def publication(result, sequence, withdrawn, stable_record):
+    """stable_record: protected bytes of the current production record (the stable.lock target), or None only
+    before the first set. Its SHA-256 is the digest given to verify_reports. The new set lies strictly above the
+    record's sequence (high-water), keeps every earlier withdrawal, and a rollback to an earlier release
+    withdraws the stable set it replaces."""
     gate(type(sequence) is int and sequence > 0 and type(withdrawn) is list and
          all(type(i) is int and 0 < i < sequence for i in withdrawn) and withdrawn == sorted(set(withdrawn)), 'promotion sequence')
-    gate(result.get('baseline_sha256', 0) == stable and (stable is not None) == (sequence > 1), 'promotion baseline')
+    if stable_record is not None and type(stable_record) is not bytes:
+        bad('promotion baseline')
+    stable = None if stable_record is None else sha(stable_record)
+    prev = None if stable_record is None else decode(stable_record)
+    gate(result.get('baseline_sha256', 0) == stable and (stable is not None) == (sequence > 1) and
+         (prev is None or (type(prev) is dict and set(prev) == PROMOTION_FIELDS and encode(prev) == stable_record and
+                           prev['audience'] == 'kapa-production' and prev['schema'] == SCHEMA and
+                           type(prev['sequence']) is int and prev['sequence'] > 0 and
+                           type(prev['withdrawn_sequences']) is list and all(type(i) is int for i in prev['withdrawn_sequences']) and
+                           type(prev['binding']) is dict and type(prev['binding'].get('candidate')) is dict and
+                           type(prev['binding']['candidate'].get('tag')) is str and
+                           re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', prev['binding']['candidate']['tag']) is not None)),
+         'promotion baseline')
+    gate(prev is None or sequence > prev['sequence'], 'sequence high-water')
+    gate(prev is None or set(prev['withdrawn_sequences']) <= set(withdrawn), 'withdrawal monotone')
+    gate(prev is None or release_order(result) >= release_order(prev) or prev['sequence'] in withdrawn, 'rollback withdrawal')
     return dict(result, sequence=sequence, withdrawn_sequences=withdrawn,
                 notes_url=f'https://kapanet-dev.github.io/updates/sets/{sequence}/')
 
@@ -587,7 +609,9 @@ def serve(record, stable_digest, bound, row):
     p = decode(record)
     gate(type(p) is dict and set(p) == PROMOTION_FIELDS and stable_digest == sha(record) and
          p['audience'] == 'kapa-production' and p['schema'] == SCHEMA and type(p['sequence']) is int and
-         p['sequence'] > 0 and p['binding'] == bound and row in bound['rows'] and set(p['reports']) == set(bound['rows']),
+         p['sequence'] > 0 and type(p['withdrawn_sequences']) is list and
+         all(type(i) is int and 0 < i < p['sequence'] for i in p['withdrawn_sequences']) and
+         p['binding'] == bound and row in bound['rows'] and set(p['reports']) == set(bound['rows']),
          'setup_required')
 
 

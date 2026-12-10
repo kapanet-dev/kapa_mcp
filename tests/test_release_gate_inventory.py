@@ -57,6 +57,10 @@ def witnesses(tmp):
         'attach requires draft':dict(release={'draft':False}),
         'immutable release required':dict(mode='publish',release={'draft':False,'immutable':False}),
         'release asset digest':dict(remote={},p=f),
+        'stable release id':dict(rid=1,approval={'release_id':1}),
+        'protected stable release':dict(r={'id':1,'draft':True,'immutable':True},rid=1),
+        'stable record asset':dict(found=[],stable=invalid),
+        'stable record digest':dict(raw=b'x',stable=invalid),
     }
 
 

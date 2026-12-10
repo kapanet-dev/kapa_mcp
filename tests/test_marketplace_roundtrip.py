@@ -357,3 +357,108 @@ def test_publication_switch_is_off_in_code(monkeypatch):
     monkeypatch.setattr(pc, 'V2_PUBLICATION', False)
     with pytest.raises(ValueError, match='v2 publication disabled'):
         pc.promote(None, None, {}, None, fx.TAG, 'publish')
+
+
+# ---- Protected stable record: sequence high-water, monotone withdrawals, rollback ----
+
+def rebaseline(api, a, record, rid=8, **protected):
+    """Make `record` the current production set (published on stable Release `rid`), restage the
+    candidate with its digest as baseline, and re-issue the protected approval."""
+    api.protect(record, rid)
+    c, staged = restage(api, a, lambda s: payload_edit(s, lambda p: p.update(baseline_sha256=sha(record))))
+    return approval(api, c, (staged/'payload.v2.json').read_bytes(), stable_release=rid, **protected)
+
+
+def chain():
+    """X v0.1.0 (1) -> Y v0.2.0 (2) -> rollback Z = v0.1.0 again (3) withdrawing 2."""
+    x = fx.production_record('v0.1.0', 1)
+    y = fx.production_record('v0.2.0', 2, (), x)
+    z = fx.production_record('v0.1.0', 3, [2], y)
+    return dict(X=x, Y=y, Z=z, newer=fx.production_record('v0.4.0', 1))
+
+
+def attached_record(api):
+    return v2.decode(api.assets['promotion.v2.json'])
+
+
+@pytest.mark.parametrize('candidate', [None], indirect=True)
+@pytest.mark.parametrize('stable,sequence,withdrawn,reason', [
+    ('Y', 2, [], 'sequence high-water'),               # reused sequence
+    ('Z', 2, [], 'sequence high-water'),               # lower than the protected record
+    ('Z', 4, [], 'withdrawal monotone'),               # drops Z's withdrawal of 2
+    ('Z', 4, [1], 'withdrawal monotone'),              # replaces it with another
+    ('newer', 2, [], 'rollback withdrawal'),           # v0.3.0 below stable v0.4.0 without withdrawing 1
+])
+def test_mcp_gate_rejects_unsafe_publication(candidate, stable, sequence, withdrawn, reason):
+    api, a = candidate
+    b = rebaseline(api, a, chain()[stable], sequence=sequence, withdrawn=withdrawn)
+    with pytest.raises(ValueError, match=reason):
+        invoke(api, b, 'attach')
+    assert not api.assets and not api.pypi
+
+
+@pytest.mark.parametrize('candidate', [None], indirect=True)
+@pytest.mark.parametrize('stable,sequence,withdrawn', [('Y', 3, []), ('Z', 4, [2]), ('Z', 9, [2, 3]), ('newer', 2, [1])])
+def test_mcp_gate_accepts_high_water_publication(candidate, stable, sequence, withdrawn):
+    api, a = candidate
+    record = chain()[stable]
+    b = rebaseline(api, a, record, sequence=sequence, withdrawn=withdrawn)
+    invoke(api, b, 'attach')
+    p = attached_record(api)
+    assert (p['sequence'], p['withdrawn_sequences'], p['baseline_sha256']) == (sequence, withdrawn, sha(record))
+
+
+@pytest.mark.parametrize('candidate', [None], indirect=True)
+@pytest.mark.parametrize('case,reason', [
+    ('other record', 'stable record asset'),        # Release holds a record whose digest is not the approval's
+    ('substituted bytes', 'stable record digest'),  # asset metadata claims the digest, downloaded bytes differ
+    ('no stable release', 'stable release id'),
+    ('candidate release', 'stable release id'),
+    ('draft stable release', 'protected stable release'),
+    ('mutable stable release', 'protected stable release'),
+])
+def test_stable_record_must_match_approval(candidate, case, reason):
+    api, a = candidate
+    records = chain()
+    b = rebaseline(api, a, records['Y'])
+    stable = api.responses['releases/8']
+    if case == 'other record':
+        api.protect(records['Z'], 8)
+    if case == 'substituted bytes':
+        api.published[81] = records['Z']
+    if case == 'no stable release':
+        b['stable_release_id'] = None
+    if case == 'candidate release':
+        b['stable_release_id'] = b['release_id']
+    if case == 'draft stable release':
+        stable['draft'] = True
+    if case == 'mutable stable release':
+        stable['immutable'] = False
+    with pytest.raises(ValueError, match=reason):
+        invoke(api, b, 'attach')
+    assert not api.assets and not api.pypi
+
+
+@pytest.mark.parametrize('candidate', [None], indirect=True)
+def test_real_record_chain(candidate):
+    """First set -> published promotion.v2.json becomes the protected record of the next promotion."""
+    api, a = candidate
+    invoke(api, a, 'attach'); api.release.update(draft=False, immutable=True); invoke(api, a, 'publish')
+    first = api.assets['promotion.v2.json']
+    assert v2.decode(first)['sequence'] == 1 and len(api.pypi) == 1
+    # The published Release is now the stable one; the next set goes to a fresh draft.
+    api.release = dict(id=9, tag_name=fx.TAG, draft=True, immutable=False, assets=[])
+    api.responses['releases/9'] = api.release; api.assets = {}
+    for sequence, withdrawn, reason in ((1, [], 'promotion baseline'), (2, [2], 'promotion sequence')):
+        b = rebaseline(api, a, first, rid=7, sequence=sequence, withdrawn=withdrawn)
+        (api.tmp/f'bad-{sequence}').mkdir()
+        with pytest.raises(ValueError, match=reason):
+            pc.promote(api, api, b, api.tmp/f'bad-{sequence}', fx.TAG, 'attach')
+    assert not api.assets
+    b = rebaseline(api, a, first, rid=7)
+    (api.tmp/'second').mkdir(); pc.promote(api, api, b, api.tmp/'second', fx.TAG, 'attach')
+    second = api.assets['promotion.v2.json']
+    p = v2.decode(second)
+    assert (p['sequence'], p['withdrawn_sequences'], p['baseline_sha256']) == (2, [], sha(first))
+    for row in p['binding']['rows']:
+        v2.serve(second, sha(second), p['binding'], row)
