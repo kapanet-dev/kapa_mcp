@@ -25,7 +25,7 @@ class HTTPConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             env = {key: value for key, value in os.environ.items() if not key.startswith("KAPA_")}
-            env.update(KAPA_WORKSPACE=str(root), KAPA_JOBS_DIR=str(root / "jobs"),
+            env.update(KAPA_LAYOUT="legacy", KAPA_WORKSPACE=str(root), KAPA_JOBS_DIR=str(root / "jobs"),
                        KAPA_TRANSPORT="streamable-http")
             result = subprocess.run([sys.executable, "-I", "-B", "-m", "kapa_mcp"],
                                     env=env, capture_output=True, text=True, timeout=15)
@@ -64,7 +64,7 @@ class LoopbackTests(unittest.IsolatedAsyncioTestCase):
                 port = probe.getsockname()[1]
             token = secrets.token_urlsafe(32)
             env = {key: value for key, value in os.environ.items() if not key.startswith("KAPA_")}
-            env.update(KAPA_WORKSPACE=str(root), KAPA_JOBS_DIR=str(root / "jobs"),
+            env.update(KAPA_LAYOUT="legacy", KAPA_WORKSPACE=str(root), KAPA_JOBS_DIR=str(root / "jobs"),
                        KAPA_TRANSPORT="streamable-http", KAPA_HTTP_PORT=str(port), KAPA_HTTP_TOKEN=token)
             with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
                 proc = subprocess.Popen([sys.executable, "-I", "-B", "-m", "kapa_mcp"],

@@ -141,3 +141,19 @@ def test_network_isolation_without_pid1(monkeypatch,parent,interfaces,reason):
     else:
         stage.check_network_isolation(parent)
         assert reads==['/proc/self/ns/net','/proc/net/dev']
+
+
+@pytest.mark.parametrize('slot,manifest',[('A','restore/legacy-4pin.json'),('B','restore/legacy-4pin.json'),('B','src/kapa_mcp/upstream_pins.json')])
+def test_snapshot_accepts_known_layouts(slot,manifest):
+    m=json.loads((ROOT/manifest).read_text('utf8'))
+    stage.check_snapshot(slot,m.get('layout','legacy'),m['repositories'])
+
+
+@pytest.mark.parametrize('slot,layout,repos',[
+    ('A','kapa_exam-first-second-shared',{'kapa_exam','kapa_skills','kapa_knowledge'}),
+    ('B','kapa_exam-first-second-shared',{'kapa_edu_1','kapa_edu_2','kapa_skills','kapa_knowledge'}),
+    ('B','unknown',{'kapa_exam','kapa_skills','kapa_knowledge'}),
+    ('B','legacy',{'kapa_exam','kapa_skills','kapa_knowledge'})])
+def test_snapshot_rejects_mismatched_layouts(slot,layout,repos):
+    with pytest.raises(ValueError,match='snapshot set'):
+        stage.check_snapshot(slot,layout,dict.fromkeys(repos))

@@ -226,7 +226,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 (root / alias).mkdir()
             params = StdioServerParameters(
                 command=sys.executable, args=["-I", "-B", "-m", "kapa_mcp"],
-                env={"KAPA_WORKSPACE": str(root), "KAPA_JOBS_DIR": str(root / "jobs"),
+                env={"KAPA_LAYOUT": "legacy", "KAPA_WORKSPACE": str(root), "KAPA_JOBS_DIR": str(root / "jobs"),
                      "KAPA_TRANSPORT": "stdio"},
             )
             async with asyncio.timeout(20):

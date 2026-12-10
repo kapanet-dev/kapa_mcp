@@ -61,7 +61,7 @@ class RenderTests(unittest.TestCase):
         (self.rd / "unrelated.txt").write_text("do not copy", encoding="utf-8")
         (self.rd / "unrelated.pdf").write_bytes(b"do not copy")
         (self.repo / "civil_law" / "36").mkdir()
-        self.settings = Settings(self.workspace, self.root / "jobs")
+        self.settings = Settings(self.workspace, self.root / "jobs", layout="legacy")
         self.manager = render.RenderManager(self.settings)
         self._render_workers = []
         self.addCleanup(_join_owned_render_workers, self._render_workers)
@@ -448,7 +448,7 @@ class RenderTests(unittest.TestCase):
             "from kapa_mcp.server import create_server",
             "render._BUILD_HASHES = {" + repr(digest) + "}",
             "render.shutil.which = lambda _: " + repr(str(Path(sys._base_executable).resolve())),
-            "settings = Settings(pathlib.Path(" + repr(str(self.workspace)) + "), pathlib.Path(" + repr(str(self.settings.jobs_dir)) + "))",
+            "settings = Settings(pathlib.Path(" + repr(str(self.workspace)) + "), pathlib.Path(" + repr(str(self.settings.jobs_dir)) + "), layout='legacy')",
             "manager = render.RenderManager(settings)",
             "manager.TIMEOUT_SECONDS = 2",
             "job = manager.start_render(1, 'civil_law', '37')",
@@ -996,6 +996,10 @@ class LayoutRenderTests(unittest.TestCase):
         environment = {"KAPA_WORKSPACE": str(workspace), "KAPA_JOBS_DIR": str(self.root / "env-jobs")}
         with patch.dict(os.environ, environment):
             os.environ.pop("KAPA_LAYOUT", None)
+            # Default is the kapa_exam layout; a legacy-only workspace is a clear error.
+            with self.assertRaisesRegex(ConfigurationError, "re-run kapa-mcp-setup"):
+                Settings.from_env()
+            os.environ["KAPA_LAYOUT"] = self.layouts[0]
             self.assertEqual(Settings.from_env().layout, self.layouts[0])
             os.environ["KAPA_LAYOUT"] = self.layouts[1]
             self.assertEqual(Settings.from_env().layout, self.layouts[1])

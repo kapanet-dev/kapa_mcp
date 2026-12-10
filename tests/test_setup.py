@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Installer tests use only local bare repositories, with no network calls."""
 import json
+from pathlib import Path
 import shlex
 import subprocess
 
@@ -36,23 +37,23 @@ def upstream(tmp_path, monkeypatch):
 
 
 def test_manifest():
-    assert len(load_pins()) == 4
+    assert list(load_pins()) == ['kapa_exam', 'kapa_skills', 'kapa_knowledge']
 
 
 def test_clone_idempotent_update(tmp_path, upstream):
     source, remote, pins = upstream
     workspace = tmp_path / 'workspace'
-    setup_workspace(workspace, pins)
+    setup_workspace(workspace, pins, layout='legacy')
     target = workspace / 'kapa_edu_1'
     assert git(target, 'rev-parse', 'HEAD') == pins['kapa_edu_1']['commit']
-    setup_workspace(workspace, pins)
+    setup_workspace(workspace, pins, layout='legacy')
     (source / 'document.md').write_text('second\n', encoding='utf-8')
     git(source, 'commit', '-am', 'fixture two')
     git(source, 'push', str(remote), 'HEAD:refs/heads/main')
     pins['kapa_edu_1']['commit'] = git(source, 'rev-parse', 'HEAD')
     with pytest.raises(SetupError, match='HEAD differs'):
-        setup_workspace(workspace, pins)
-    setup_workspace(workspace, pins, update=True)
+        setup_workspace(workspace, pins, layout='legacy')
+    setup_workspace(workspace, pins, update=True, layout='legacy')
     assert git(target, 'rev-parse', 'HEAD') == pins['kapa_edu_1']['commit']
     assert (target / 'document.md').read_text() == 'second\n'
 
@@ -61,7 +62,7 @@ def test_clone_idempotent_update(tmp_path, upstream):
 def test_matching_pin_valid_rerun_is_read_only(tmp_path, upstream, monkeypatch, update):
     _, _, pins = upstream
     workspace = tmp_path / 'workspace'
-    setup_workspace(workspace, pins)
+    setup_workspace(workspace, pins, layout='legacy')
     target = workspace / 'kapa_edu_1'
     marker = target / '.git/kapa-setup.json'
     before = marker.read_bytes(), marker.stat().st_mtime_ns
@@ -75,7 +76,7 @@ def test_matching_pin_valid_rerun_is_read_only(tmp_path, upstream, monkeypatch, 
         return original_git(root, *args)
 
     monkeypatch.setattr(setup, '_git', read_only_git)
-    assert setup_workspace(workspace, pins, update=update) == workspace
+    assert setup_workspace(workspace, pins, update=update, layout='legacy') == workspace
     assert (marker.read_bytes(), marker.stat().st_mtime_ns) == before
 
 
@@ -84,7 +85,7 @@ def test_matching_pin_valid_rerun_is_read_only(tmp_path, upstream, monkeypatch, 
 def test_matching_pin_requires_managed_detached_state(tmp_path, upstream, update, kind):
     _, _, pins = upstream
     workspace = tmp_path / 'workspace'
-    setup_workspace(workspace, pins)
+    setup_workspace(workspace, pins, layout='legacy')
     target = workspace / 'kapa_edu_1'
     marker = target / '.git/kapa-setup.json'
     if kind == 'branch':
@@ -99,7 +100,7 @@ def test_matching_pin_requires_managed_detached_state(tmp_path, upstream, update
     before = marker.read_bytes() if marker.exists() else None
     message = 'modified HEAD or branch' if kind in {'branch', 'wrong-marker'} else 'missing or invalid installer marker'
     with pytest.raises(SetupError, match=message):
-        setup_workspace(workspace, pins, update=update)
+        setup_workspace(workspace, pins, update=update, layout='legacy')
     assert git(target, 'rev-parse', 'HEAD') == pins['kapa_edu_1']['commit']
     assert (marker.read_bytes() if marker.exists() else None) == before
     assert git(target, 'branch', '--show-current') == ('local-work' if kind == 'branch' else '')
@@ -109,7 +110,7 @@ def test_matching_pin_requires_managed_detached_state(tmp_path, upstream, update
 def test_refuse_changes(tmp_path, upstream, kind):
     _, _, pins = upstream
     workspace = tmp_path / 'workspace'
-    setup_workspace(workspace, pins)
+    setup_workspace(workspace, pins, layout='legacy')
     target = workspace / 'kapa_edu_1'
     if kind in ('hidden', 'skip-worktree'):
         flag = '--assume-unchanged' if kind == 'hidden' else '--skip-worktree'
@@ -121,7 +122,7 @@ def test_refuse_changes(tmp_path, upstream, kind):
             (target / '.git/info/exclude').write_text('local.md\n', encoding='utf-8')
         (target / 'local.md').write_text('keep me', encoding='utf-8')
     with pytest.raises(SetupError):
-        setup_workspace(workspace, pins, update=True)
+        setup_workspace(workspace, pins, update=True, layout='legacy')
     changed = target / ('document.md' if kind in ('tracked', 'hidden', 'skip-worktree') else 'local.md')
     assert changed.read_text() == ('local change' if kind in ('tracked', 'hidden', 'skip-worktree') else 'keep me')
 
@@ -133,12 +134,12 @@ def test_refuse_nonempty_and_wrong_origin(tmp_path, upstream):
     target.mkdir(parents=True)
     (target / 'keep.md').write_text('keep', encoding='utf-8')
     with pytest.raises(SetupError, match='non-empty'):
-        setup_workspace(workspace, pins)
+        setup_workspace(workspace, pins, layout='legacy')
     (target / 'keep.md').unlink()
-    setup_workspace(workspace, pins)
+    setup_workspace(workspace, pins, layout='legacy')
     git(target, 'remote', 'set-url', 'origin', str(tmp_path / 'other.git'))
     with pytest.raises(SetupError, match='origin'):
-        setup_workspace(workspace, pins, update=True)
+        setup_workspace(workspace, pins, update=True, layout='legacy')
 
 
 @pytest.fixture
@@ -147,7 +148,7 @@ def legacy_snapshot(tmp_path, upstream, monkeypatch):
 
     _, _, pins = upstream
     workspace = tmp_path / 'workspace'
-    setup_workspace(workspace, pins)
+    setup_workspace(workspace, pins, layout='legacy')
     target = workspace / 'kapa_edu_1'
     legacy = 'https://github.com/pacappkor/kapa_edu_1'
     pin = dict(pins['kapa_edu_1'], url='https://github.com/kapanet-dev/kapa_edu_1')
@@ -174,12 +175,12 @@ def test_migrate_legacy_snapshot(legacy_snapshot, origin_suffix, marker_suffix):
     workspace, target, pin, marker, legacy, configure = legacy_snapshot
     configure(pin['url'] if origin_suffix is None else legacy + origin_suffix, legacy + marker_suffix)
     pins = {target.name: pin}
-    setup_workspace(workspace, pins, update=True)
+    setup_workspace(workspace, pins, update=True, layout='legacy')
     assert git(target, 'remote', 'get-url', 'origin') == pin['url']
     assert json.loads(marker.read_text('utf-8')) == pin
     assert git(target, 'rev-parse', 'HEAD') == pin['commit']
     assert git(target, 'status', '--porcelain') == ''
-    setup_workspace(workspace, pins)
+    setup_workspace(workspace, pins, layout='legacy')
 
 
 @pytest.mark.parametrize('kind', ['no-update', 'pin', 'organization', 'case', 'repository',
@@ -216,7 +217,7 @@ def test_refuse_ineligible_migration(legacy_snapshot, kind):
     marker_before = marker.read_bytes()
     head_before = git(target, 'rev-parse', 'HEAD')
     with pytest.raises(SetupError):
-        setup_workspace(workspace, {target.name: pin}, update=kind != 'no-update')
+        setup_workspace(workspace, {target.name: pin}, update=kind != 'no-update', layout='legacy')
     assert (target / '.git/config').read_bytes() == config_before
     assert marker.read_bytes() == marker_before
     assert git(target, 'rev-parse', 'HEAD') == head_before
@@ -227,11 +228,11 @@ def test_refuse_ineligible_migration(legacy_snapshot, kind):
 def test_unmanaged_head_refused(tmp_path, upstream):
     _, _, pins = upstream
     workspace = tmp_path / 'workspace'
-    setup_workspace(workspace, pins)
+    setup_workspace(workspace, pins, layout='legacy')
     target = workspace / 'kapa_edu_1'
     git(target, 'commit', '--allow-empty', '-m', 'local commit')
     with pytest.raises(SetupError, match='modified HEAD'):
-        setup_workspace(workspace, pins, update=True)
+        setup_workspace(workspace, pins, update=True, layout='legacy')
 
 
 def test_refuse_symlink_workspace(tmp_path, upstream):
@@ -244,7 +245,7 @@ def test_refuse_symlink_workspace(tmp_path, upstream):
     except OSError:
         pytest.skip('symlink creation unavailable')
     with pytest.raises(SetupError, match='Links'):
-        setup_workspace(link, pins)
+        setup_workspace(link, pins, layout='legacy')
     assert not list(real.iterdir())
 
 
@@ -252,7 +253,7 @@ def test_refuse_symlink_workspace(tmp_path, upstream):
 def test_matching_pin_refuses_links(tmp_path, upstream, location):
     _, _, pins = upstream
     workspace = tmp_path / 'workspace'
-    setup_workspace(workspace, pins)
+    setup_workspace(workspace, pins, layout='legacy')
     target = workspace / 'kapa_edu_1'
     marker = target / '.git/kapa-setup.json'
     real = tmp_path / 'preserved-marker.json'
@@ -265,7 +266,7 @@ def test_matching_pin_refuses_links(tmp_path, upstream, location):
     except OSError:
         pytest.skip('symlink creation unavailable')
     with pytest.raises(SetupError, match='Links'):
-        setup_workspace(workspace, pins)
+        setup_workspace(workspace, pins, layout='legacy')
     assert real.read_bytes() == (json.dumps(pins['kapa_edu_1']) + '\n').encode()
 
 
@@ -284,12 +285,12 @@ def test_failed_marker_write_is_not_adopted_on_retry(tmp_path, upstream, monkeyp
     with monkeypatch.context() as patch:
         patch.setattr(Path, 'write_text', fail_marker_write)
         with pytest.raises(OSError, match='simulated'):
-            setup_workspace(workspace, pins)
+            setup_workspace(workspace, pins, layout='legacy')
     target = workspace / 'kapa_edu_1'
     assert git(target, 'rev-parse', 'HEAD') == pins['kapa_edu_1']['commit']
     assert git(target, 'branch', '--show-current') == ''
     with pytest.raises(SetupError, match='missing or invalid installer marker'):
-        setup_workspace(workspace, pins)
+        setup_workspace(workspace, pins, layout='legacy')
     assert not (target / '.git/kapa-setup.json').exists()
 
 
@@ -301,7 +302,7 @@ def test_preflight_rejects_before_cloning(tmp_path, upstream):
     (target / 'keep.md').write_text('keep', encoding='utf-8')
     pins['kapa_edu_2'] = dict(pins['kapa_edu_1'])
     with pytest.raises(SetupError):
-        setup_workspace(workspace, pins)
+        setup_workspace(workspace, pins, layout='legacy')
     assert not (workspace / 'kapa_edu_1').exists()
 
 
@@ -309,11 +310,11 @@ def test_invalid_pin_and_failed_clone_preserve_files(tmp_path, upstream):
     _, _, pins = upstream
     pins['kapa_edu_1']['commit'] = '0' * 40
     with pytest.raises(SetupError):
-        setup_workspace(tmp_path / 'workspace', pins)
+        setup_workspace(tmp_path / 'workspace', pins, layout='legacy')
     assert (tmp_path / 'workspace/kapa_edu_1/.git').is_dir()
     pins['kapa_edu_1']['commit'] = '--bad'
     with pytest.raises(SetupError, match='Invalid'):
-        setup_workspace(tmp_path / 'other', pins)
+        setup_workspace(tmp_path / 'other', pins, layout='legacy')
 
 
 def _local_upstream(tmp_path, name, files):
@@ -342,13 +343,13 @@ def test_layout_switch_never_touches_other_layout_checkouts(tmp_path, upstream, 
     exam = {'kapa_exam': _local_upstream(tmp_path, 'kapa_exam', {'first/subjects.json': '{}\n',
                                                                     'shared/tools/build.py': '# b\n'})}
     workspace = tmp_path / 'workspace'
-    setup_workspace(workspace, legacy)
+    setup_workspace(workspace, legacy, layout='legacy')
     before = _checkout_state(workspace / 'kapa_edu_1')
     setup_workspace(workspace, exam, layout=KAPA_EXAM_LAYOUT)
     exam_state = _checkout_state(workspace / 'kapa_exam')
     assert _checkout_state(workspace / 'kapa_edu_1') == before
     # Switching back (and forth again) is read-only for already-managed snapshots.
-    setup_workspace(workspace, legacy, update=update)
+    setup_workspace(workspace, legacy, update=update, layout='legacy')
     setup_workspace(workspace, exam, update=update, layout=KAPA_EXAM_LAYOUT)
     assert _checkout_state(workspace / 'kapa_edu_1') == before
     assert _checkout_state(workspace / 'kapa_exam') == exam_state
@@ -362,19 +363,21 @@ def test_layout_rejects_foreign_repositories(tmp_path, upstream):
     with pytest.raises(SetupError, match='Invalid upstream pin'):
         setup_workspace(workspace, legacy, layout=KAPA_EXAM_LAYOUT)
     with pytest.raises(SetupError, match='Invalid upstream pin'):
-        setup_workspace(workspace, {'kapa_exam': legacy['kapa_edu_1']})
+        setup_workspace(workspace, {'kapa_exam': legacy['kapa_edu_1']}, layout='legacy')
     with pytest.raises(SetupError, match='Invalid layout'):
         setup_workspace(workspace, legacy, layout='kapa_exam')
     assert not (workspace / 'kapa_exam').exists() and not (workspace / 'kapa_edu_1').exists()
 
 
-@pytest.mark.parametrize('layout', [None, 'kapa_exam-first-second-shared'])
+@pytest.mark.parametrize('layout', [None, 'kapa_exam-first-second-shared', 'legacy'])
 def test_main_prints_layout_for_both_manifests(tmp_path, monkeypatch, capsys, layout):
     from kapa_mcp import setup
     calls = []
     monkeypatch.setattr(setup, 'setup_workspace', lambda workspace, pins, **kw: calls.append((pins, kw)) or workspace)
     argv = ['kapa-mcp-setup', '--workspace', str(tmp_path / 'workspace')]
-    if layout:
+    if layout == 'legacy':
+        argv += ['--pins', str(Path(__file__).resolve().parents[1] / 'restore' / 'legacy-4pin.json')]
+    elif layout:
         names = ('kapa_exam', 'kapa_skills', 'kapa_knowledge')
         manifest = tmp_path / 'pins.json'
         manifest.write_text(json.dumps({'layout': layout, 'repositories': {
@@ -384,10 +387,10 @@ def test_main_prints_layout_for_both_manifests(tmp_path, monkeypatch, capsys, la
     monkeypatch.setattr('sys.argv', argv)
     assert setup.main() == 0
     output = capsys.readouterr().out
-    assert calls[0][1]['layout'] == (layout or 'legacy')
-    assert set(calls[0][0]) == ({'kapa_exam', 'kapa_skills', 'kapa_knowledge'} if layout else
-                                {'kapa_edu_1', 'kapa_edu_2', 'kapa_skills', 'kapa_knowledge'})
-    expected = layout or 'legacy'
+    expected = layout or 'kapa_exam-first-second-shared'
+    assert calls[0][1]['layout'] == expected
+    assert set(calls[0][0]) == ({'kapa_edu_1', 'kapa_edu_2', 'kapa_skills', 'kapa_knowledge'} if layout == 'legacy' else
+                                {'kapa_exam', 'kapa_skills', 'kapa_knowledge'})
     assert f"$env:KAPA_LAYOUT = '{expected}'" in output and f'export KAPA_LAYOUT={expected}' in output
 
 
@@ -401,7 +404,8 @@ def _apply_output(output, env):
 
 
 @pytest.mark.parametrize('preset,manifest_layout,expected', [
-    ('kapa_exam-first-second-shared', None, 'legacy'),
+    ('legacy', None, 'kapa_exam-first-second-shared'),
+    ('kapa_exam-first-second-shared', 'legacy', 'legacy'),
     ('legacy', 'kapa_exam-first-second-shared', 'kapa_exam-first-second-shared'),
 ])
 def test_applied_setup_output_overrides_stale_layout(tmp_path, monkeypatch, capsys, preset, manifest_layout, expected):
@@ -410,7 +414,9 @@ def test_applied_setup_output_overrides_stale_layout(tmp_path, monkeypatch, caps
     (tmp_path / 'workspace' / '_kapa_jobs').mkdir(parents=True)
     monkeypatch.setattr(setup, 'setup_workspace', lambda workspace, pins, **kw: workspace)
     argv = ['kapa-mcp-setup', '--workspace', str(tmp_path / 'workspace')]
-    if manifest_layout:
+    if manifest_layout == 'legacy':
+        argv += ['--pins', str(Path(__file__).resolve().parents[1] / 'restore' / 'legacy-4pin.json')]
+    elif manifest_layout:
         names = ('kapa_exam', 'kapa_skills', 'kapa_knowledge')
         manifest = tmp_path / 'pins.json'
         manifest.write_text(json.dumps({'layout': manifest_layout, 'repositories': {

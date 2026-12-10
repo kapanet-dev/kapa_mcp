@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from kapa_mcp.config import ConfigurationError, Settings
 from kapa_mcp.setup import SetupError, load_manifest, load_pins, parse_manifest, validate_dependency_pins
 
 
@@ -43,11 +44,31 @@ def _manifest(layout, names, **extra):
     return data
 
 
-def test_bundled_pins_stay_on_legacy_layout():
+def test_bundled_pins_use_kapa_exam_layout():
     layout, pins = load_manifest()
+    assert layout == 'kapa_exam-first-second-shared'
+    assert list(pins) == ['kapa_exam', 'kapa_skills', 'kapa_knowledge']
+
+
+def test_legacy_restore_manifest_validates_and_selects_legacy():
+    path = Path(__file__).resolve().parents[1] / 'restore' / 'legacy-4pin.json'
+    layout, pins = load_manifest(path)
     assert layout == 'legacy'
     assert list(pins) == ['kapa_edu_1', 'kapa_edu_2', 'kapa_skills', 'kapa_knowledge']
     assert {name: pins[name]['commit'] for name in LEGACY_EDU_PINS} == LEGACY_EDU_PINS
+    # The restore manifest still agrees with the knowledge deps.lock fixture's skills pin.
+    assert pins['kapa_skills']['commit'] == load_manifest()[1]['kapa_skills']['commit']
+
+
+def test_old_workspace_without_layout_env_fails_clearly(tmp_path, monkeypatch):
+    (tmp_path / 'ws' / 'kapa_edu_1').mkdir(parents=True)
+    monkeypatch.setenv('KAPA_WORKSPACE', str(tmp_path / 'ws'))
+    monkeypatch.setenv('KAPA_JOBS_DIR', str(tmp_path / 'jobs'))
+    monkeypatch.delenv('KAPA_LAYOUT', raising=False)
+    with pytest.raises(ConfigurationError, match='re-run kapa-mcp-setup'):
+        Settings.from_env()
+    monkeypatch.setenv('KAPA_LAYOUT', 'legacy')
+    assert Settings.from_env().layout == 'legacy'
 
 
 def test_kapa_exam_manifest_is_accepted_and_checks_dependency_pins():

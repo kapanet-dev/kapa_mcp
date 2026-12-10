@@ -30,7 +30,7 @@ def witnesses(tmp):
         'invalid Actions identity':dict(expected=dict(ident,attempt=0)),"f'wrong {k}'":dict(actual=dict(ident,run=2),expected=ident,k='run'),
         'wrong archive bytes':dict(archive=f,expected=ident),'asset name':dict(name='../escape'),
         'missing asset':dict(p=fake),'wrong release bytes':dict(q=f,p=f,info={'size':1,'sha256':invalid}),
-        'stable tag required':dict(tag='main'),'snapshot set':dict(pins={}),
+        'stable tag required':dict(tag='main'),'snapshot set':dict(slot='A',layout='legacy',pins={}),
         'invalid pin':dict(pin={'url':'bad'},url='expected',rev='a'*40),
         'invalid parent network namespace':dict(sys=SimpleNamespace(platform='win32'),parent='4:11'),
         'unchanged network namespace':dict(network_namespace_id=lambda:'4:11',parent='4:11'),

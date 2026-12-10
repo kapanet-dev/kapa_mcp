@@ -53,7 +53,7 @@ class WorkflowTests(unittest.TestCase):
                           "civil_law/37/00.tex": "common fixture",
                           "answers/answers.csv": "round,period,subject,number,answer\n37,1,Civil,1,2\n"}
         _git_fixture(self.root / "kapa_edu_1", self.edu_files)
-        self.settings = Settings(self.root, self.root / "jobs")
+        self.settings = Settings(self.root, self.root / "jobs", layout="legacy")
         self.catalog = Catalog(self.settings)
         self.manager = WorkflowManager(self.settings, self.catalog)
         self.document = "kapa_knowledge:issues/topic/README.md"

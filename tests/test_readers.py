@@ -36,7 +36,7 @@ class ReaderTests(unittest.TestCase):
         self.root = Path(self.tmp.name).resolve()
         for repo in REPOS:
             (self.root / repo).mkdir()
-        self.catalog = Catalog(Settings(self.root, self.root / "jobs"))
+        self.catalog = Catalog(Settings(self.root, self.root / "jobs", layout="legacy"))
         def fixture_state(catalog, repo):
             # Ordinary unit fixtures have no Git repository. Supply an explicit
             # synthetic HEAD manifest; real Git provenance is exercised below.
@@ -311,7 +311,7 @@ class ReaderTests(unittest.TestCase):
             self.skipTest("Fixture volume has no distinct DOS short-name spelling")
         self.assertTrue(short.samefile(self.root))
         self.assertNotEqual(short, self.root)
-        catalog = Catalog(Settings(short, self.root / "jobs"))
+        catalog = Catalog(Settings(short, self.root / "jobs", layout="legacy"))
         self.assertEqual(catalog.workspace, self.root)
         self.assert_reparse_rejected(catalog)
 
@@ -736,7 +736,7 @@ class GitStateTests(unittest.TestCase):
             root = Path(tmp).resolve()
             skills = root / "kapa_skills"
             _git_fixture(skills, {"README.md": "a" * 1024, "laws/topic/source.md": "b" * 1024})
-            catalog = Catalog(Settings(root, root / "jobs"))
+            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
             real_open, opened = Path.open, []
             def observe(path, *args, **kwargs):
                 opened.append(path.relative_to(skills).as_posix())
@@ -756,7 +756,7 @@ class GitStateTests(unittest.TestCase):
             root = Path(tmp).resolve()
             (root / "kapa_skills/.git").mkdir(parents=True)
             (root / "kapa_skills/README.md").write_text("fixture", encoding="utf-8")
-            settings = Settings(root, root / "jobs")
+            settings = Settings(root, root / "jobs", layout="legacy")
             clock = [0.0]
             def slow_git(*args):
                 clock[0] = 2.0
@@ -789,7 +789,7 @@ class GitStateTests(unittest.TestCase):
                                     assume_unchanged=("README.md",))
             pin = json.dumps({"kapa_skills": {"commit": revision}})
             _git_fixture(knowledge, {"deps.lock": pin}, assume_unchanged=("deps.lock",))
-            catalog = Catalog(Settings(root, root / "jobs"))
+            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
             self.assertTrue(catalog._dependency()["resolved"])
             status_outputs = []
             def capture(argv, env):
@@ -819,7 +819,7 @@ class GitStateTests(unittest.TestCase):
             root = Path(tmp).resolve()
             skills = root / "kapa_skills"
             revision = _git_fixture(skills, {"README.md": b"line\n"}, fmt="sha256")
-            catalog = Catalog(Settings(root, root / "jobs"))
+            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
             first = catalog.read_document("kapa_skills:README.md")
             self.assertEqual(first["revision"], revision)
             self.assertEqual(len(revision), 64)
@@ -837,7 +837,7 @@ class GitStateTests(unittest.TestCase):
             files = {f"laws/topic-{i:04}/source.md": "fixture source" for i in range(1000)}
             revision = _git_fixture(root / "kapa_skills", files)
             _git_fixture(root / "kapa_knowledge", {"deps.lock": json.dumps({"kapa_skills": {"commit": revision}})})
-            catalog = Catalog(Settings(root, root / "jobs"))
+            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
             with patch("kapa_mcp.readers._capture_git", wraps=_capture_git) as capture:
                 result = catalog.search_knowledge("fixture", repo="skills", limit=1)
             self.assertEqual(result["total"], 1000)
@@ -857,7 +857,7 @@ class GitStateTests(unittest.TestCase):
                 def _git_state(self, repo):
                     path.write_text("original", encoding="utf-8")
                     return super()._git_state(repo)
-            result = RevertedDuringRead(Settings(root, root / "jobs")).read_document("kapa_skills:README.md")
+            result = RevertedDuringRead(Settings(root, root / "jobs", layout="legacy")).read_document("kapa_skills:README.md")
             self.assertEqual(result["content"], "modified")
             self.assertFalse(result["head_verified"])
             self.assertTrue(result["dirty"])
@@ -867,7 +867,7 @@ class GitStateTests(unittest.TestCase):
             root = Path(tmp).resolve()
             (root / "kapa_skills/.git").mkdir(parents=True)
             with patch("kapa_mcp.readers._capture_git", return_value=b"unknown-format\n"):
-                state = Catalog(Settings(root, root / "jobs"))._git_state("kapa_skills")
+                state = Catalog(Settings(root, root / "jobs", layout="legacy"))._git_state("kapa_skills")
             self.assertIsNone(state["dirty"])
             self.assertFalse(state["content_head_verified"])
             self.assertTrue(any("unsupported Git object format" in warning for warning in state["warnings"]))
@@ -882,7 +882,7 @@ class GitStateTests(unittest.TestCase):
             arbitrary.write_text("synthetic ignored arbitrary content", encoding="utf-8")
             knowledge = root / "kapa_knowledge"
             _git_fixture(knowledge, {"deps.lock": json.dumps({"kapa_skills": {"commit": revision}})})
-            catalog = Catalog(Settings(root, root / "jobs"))
+            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
             real_open = Path.open
             def safe_open(path, *args, **kwargs):
                 self.assertNotEqual(path, arbitrary, "Ignored arbitrary files must not be read")
@@ -911,7 +911,7 @@ class GitStateTests(unittest.TestCase):
         with GitTemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "kapa_skills/.git").mkdir(parents=True)
-            catalog = Catalog(Settings(root, root / "jobs"))
+            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
             replies = [b"sha1\n", ("a" * 40 + "\n").encode(), b"", b" M README.md\n"]
             with patch.dict(os.environ, {"LAW_OC": "fixture-sensitive", "GIT_CONFIG_COUNT": "1", "GH_TOKEN": "fixture-sensitive"}), patch("kapa_mcp.readers._capture_git", side_effect=replies) as run:
                 state = catalog._git_state("kapa_skills")
@@ -934,7 +934,7 @@ class GitStateTests(unittest.TestCase):
         with GitTemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "kapa_skills/.git").mkdir(parents=True)
-            catalog = Catalog(Settings(root, root / "jobs"))
+            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
             with patch("kapa_mcp.readers._capture_git", side_effect=OSError("sensitive diagnostic " + tmp)):
                 result = catalog._git_state("kapa_skills")
             self.assertIsNone(result["revision"])

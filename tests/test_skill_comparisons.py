@@ -103,7 +103,7 @@ def pilot(tmp_path, monkeypatch):
     save(knowledge, "issues/land/README.md", "# 토지\n보상 근거\n")
     save(knowledge, "relations/relations.jsonl", "")
     commit(knowledge)
-    return Catalog(Settings(workspace, workspace / "jobs")), skills, knowledge, revision, data
+    return Catalog(Settings(workspace, workspace / "jobs", layout="legacy")), skills, knowledge, revision, data
 
 
 def assert_fallback(catalog):
@@ -451,7 +451,7 @@ def test_final_validation_faults_and_limits(pilot, monkeypatch, operation):
         result = request()
     assert reached_serialization and result["status"] == "withheld"
     assert result["warnings"] == ["comparison_withheld"]
-    settings = Settings(catalog.settings.workspace, catalog.settings.jobs_dir, MIN_SKILL_RESPONSE_BYTES)
+    settings = Settings(catalog.settings.workspace, catalog.settings.jobs_dir, MIN_SKILL_RESPONSE_BYTES, layout="legacy")
     result = requests(Catalog(settings), revision)[operation]()
     assert encoded(result) == readers.COMPARISON_FALLBACK_BYTES
     import pydantic_core
@@ -562,7 +562,7 @@ from kapa_mcp.readers import Catalog, COMPARISON_FALLBACK_BYTES
 from kapa_mcp.server import create_server
 
 workspace, revision, fault, producer_hashes = sys.argv[1:]
-settings = Settings(Path(workspace), Path(workspace) / "jobs")
+settings = Settings(Path(workspace), Path(workspace) / "jobs", layout="legacy")
 module_name = "kapa_mcp.skill_comparisons"
 expected = json.loads(COMPARISON_FALLBACK_BYTES)
 real_import = builtins.__import__
