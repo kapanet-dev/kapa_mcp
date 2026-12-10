@@ -20,11 +20,11 @@
 `kapa_read_document(document_id)`로 읽는다. resources 지원 시 `kapa://entry`와
 `kapa://catalog/repositories`도 입구다. 문항은 `kapa_read_question(question_id)`로 읽는다.
 
-## 네 원본 저장소와의 경계
+## 원본 저장소와의 경계
 
-`kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`는 읽기 전용 입력이다.
+기본 3저장소 배치(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)와 복원용 구 4저장소 배치(`kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`)의 checkout은 읽기 전용 입력이다.
 각 저장소의 갱신은 **각자의 지침·승인 정책에 따르는 별도 작업**이다.
-실행 중인 서버는 네 저장소의 pull/update, 수집, 색인 갱신, 검토 상태 변경을 자동화하지 않는다.
+실행 중인 서버는 원본 저장소의 pull/update, 수집, 색인 갱신, 검토 상태 변경을 자동화하지 않는다.
 별도 `kapa-mcp-setup`은 사용자가 명시적으로 실행할 때만 전용 설치 workspace를
 생성하고 `--update`로 깨끗한 installer-managed detached snapshot을 bundled pin으로
 옮긴다. 기존 연구 checkout에는 사용하지 않는다. [설치 유지보수](docs/maintenance.md)를 따른다.
@@ -123,7 +123,7 @@ if ($LASTEXITCODE -ne 0) { throw '설치 버전 확인 실패' }
 ## 재시작 후 읽기 전용 확인
 
 - 실제 사용하는 클라이언트에서 초기화와 도구 발견을 확인한다. v0.2.1 릴리스는 **18개**, 토지 비교 파일럿을 포함한 소스 트리는 **22개 도구**다.
-- `kapa_list_repositories()`로 네 저장소의 revision, dirty, warnings를 확인한다.
+- `kapa_list_repositories()`로 저장소의 revision, dirty, warnings를 확인한다.
   기대한 승인 원본 SHA와 비교하고 불명확한 revision·dirty·경고를 성공으로 숨기지 않는다.
 - `kapa_route_task(task='<READ_ONLY_CHECK_TASK>')`와 반환된 입구 문서 읽기를 확인한다.
   필요한 문항 읽기·검색·관계 조회도 기존 ID로 확인한다. 조판은 기본 점검에 포함하지 않는다.

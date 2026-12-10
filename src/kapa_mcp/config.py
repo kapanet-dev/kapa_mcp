@@ -14,12 +14,13 @@ MAX_SKILL_RESPONSE_BYTES = 1024 * 1024
 REPOSITORIES = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge")
 
 # Checkout layouts. The tag is explicit in every pin manifest; at runtime the
-# legacy four-checkout layout stays the default until a reviewed migration
-# switches the bundled pins. Readers and the renderer always expose the logical
+# three-checkout kapa_exam layout is the default (migration step 3). The legacy
+# four-checkout layout stays selectable with KAPA_LAYOUT=legacy or by restoring
+# the committed restore/legacy-4pin.json. Readers and the renderer always expose the logical
 # repository aliases above (and edu/<1|2>/... question IDs) in either layout.
 LEGACY_LAYOUT = "legacy"
 KAPA_EXAM_LAYOUT = "kapa_exam-first-second-shared"
-DEFAULT_LAYOUT = LEGACY_LAYOUT
+DEFAULT_LAYOUT = KAPA_EXAM_LAYOUT
 LAYOUT_REPOSITORIES = {
     LEGACY_LAYOUT: REPOSITORIES,
     KAPA_EXAM_LAYOUT: ("kapa_exam", "kapa_skills", "kapa_knowledge"),
@@ -159,6 +160,16 @@ class Settings:
                 raise ConfigurationError(f"{name} is required; set an explicit absolute directory path")
             values[name] = Path(value)
         # Optional for existing configurations; an explicit value must be exact.
-        layout = os.environ.get("KAPA_LAYOUT", DEFAULT_LAYOUT)
-        return cls(workspace=values["KAPA_WORKSPACE"], jobs_dir=values["KAPA_JOBS_DIR"],
-                   layout=validate_layout(layout))
+        explicit = os.environ.get("KAPA_LAYOUT")
+        layout = validate_layout(DEFAULT_LAYOUT if explicit is None else explicit)
+        if explicit is None and layout == KAPA_EXAM_LAYOUT:
+            # An old workspace with no KAPA_LAYOUT: fail clearly instead of
+            # silently reporting every repository as unavailable.
+            root = values["KAPA_WORKSPACE"]
+            if not (root / "kapa_exam").exists() and (
+                    (root / "kapa_edu_1").exists() or (root / "kapa_edu_2").exists()):
+                raise ConfigurationError(
+                    "KAPA_WORKSPACE has legacy kapa_edu_1/2 checkouts but no kapa_exam, and KAPA_LAYOUT is not set "
+                    "(the default layout is now kapa_exam-first-second-shared); re-run kapa-mcp-setup and apply "
+                    "its KAPA_LAYOUT output, or set KAPA_LAYOUT=legacy")
+        return cls(workspace=values["KAPA_WORKSPACE"], jobs_dir=values["KAPA_JOBS_DIR"], layout=layout)

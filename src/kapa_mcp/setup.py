@@ -226,7 +226,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--workspace', required=True, type=Path)
     parser.add_argument('--update', action='store_true', help='Update clean, installer-managed detached snapshots to bundled pins')
-    parser.add_argument('--pins', type=Path, help='Opt-in pin manifest with an explicit layout tag (default: bundled legacy pins)')
+    parser.add_argument('--pins', type=Path, help='Opt-in pin manifest with an explicit layout tag (default: bundled kapa_exam pins; legacy restore: restore/legacy-4pin.json)')
     args = parser.parse_args()
     try:
         layout, pins = load_manifest(args.pins)

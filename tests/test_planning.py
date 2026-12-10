@@ -211,7 +211,7 @@ from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 from kapa_mcp.config import Settings
 from kapa_mcp import render
-settings = Settings(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]))
+settings = Settings(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), layout="legacy")
 render._BUILD_HASHES = {hashlib.sha256((settings.workspace / 'kapa_edu_1/tools/build.py').read_bytes()).hexdigest()}
 assert render.shutil.which('xelatex') is None
 assert render.shutil.which('kpsewhich') is None

@@ -90,7 +90,7 @@ esac
 
 아래 명령은 PyPI의 0.2.1에서 설치 도구를 실행합니다. Windows 번들을 쓸 때도 먼저 이 단계를 실행하세요. 서버는 3단계에서 클라이언트가 시작하므로 여기서 따로 실행할 필요가 없습니다.
 
-설치 도구가 `KAPA_WORKSPACE` 아래에 `kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`를 공개 GitHub에서 복제하고 검토된 전체 커밋 SHA로 고정합니다. 같은 핀으로 재실행해도 원본을 덮어쓰지 않습니다. 개인 작업 폴더나 변경된 복제본은 재사용하지 않습니다.
+설치 도구가 `KAPA_WORKSPACE` 아래에 `kapa_exam`, `kapa_skills`, `kapa_knowledge` 세 곳을 공개 GitHub에서 복제하고 검토된 전체 커밋 SHA로 고정합니다. 같은 핀으로 재실행해도 원본을 덮어쓰지 않습니다. 개인 작업 폴더나 변경된 복제본은 재사용하지 않습니다.
 
 **PowerShell**
 

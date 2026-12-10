@@ -1,0 +1,1 @@
+- 기본 레이아웃과 번들 핀을 `kapa_exam-first-second-shared`(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)로 전환했다(마이그레이션 3단계). `KAPA_LAYOUT` 기본값도 같다. 이전 4저장소 핀은 `restore/legacy-4pin.json`으로 보관하며 `kapa-mcp-setup --pins restore/legacy-4pin.json` 또는 `KAPA_LAYOUT=legacy`로 복원한다. 문서·문항 ID와 `kapa_edu_1|2` 별칭은 그대로다. 릴리스는 별도 단계에서 한다.
