@@ -12,11 +12,13 @@ from pathlib import Path
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = 'b23dc7e9e8b95998a634156db94c01c193f611c7'
-BASE_WHEEL = 'https://files.pythonhosted.org/packages/4c/43/40dce25ac348738b942efa3c11e72e0dc8e928595a2eb21db042a73018b1/kapa_mcp-0.2.1-py3-none-any.whl'
-BASE_HASH = '0dddcd56d5ef4e8fb4ce41041fce1d48aeed99d06b5f5b5bbb74cfe3e584602b'
-LAYOUTS = {'legacy': {'kapa_edu_1', 'kapa_edu_2', 'kapa_skills', 'kapa_knowledge'},
-           'kapa_exam-first-second-shared': {'kapa_exam', 'kapa_skills', 'kapa_knowledge'}}
+# Slot A is the rollback baseline: a previously published release built on the
+# current layout, e.g. {'version': '0.3.0', 'commit': <40-hex tag commit>,
+# 'wheel': <PyPI wheel URL>, 'sha256': <64-hex wheel digest>}. None until such a
+# release exists; staging and rehearsal then cover the candidate (slot B) only.
+BASELINE = None
+LAYOUT = 'kapa_exam-first-second-shared'
+LAYOUT_REPOSITORIES = {'kapa_exam', 'kapa_skills', 'kapa_knowledge'}
 WF = '.github/workflows/candidate-stage.yml'
 
 
@@ -25,17 +27,25 @@ def need(ok, message):
         raise ValueError(message)
 
 
+def slots():
+    return ('A', 'B') if BASELINE else ('B',)
+
+
+def rehearsal_order():
+    """With a baseline: install A, upgrade to B, roll back to A. Otherwise B only."""
+    return ('A', 'B', 'A') if BASELINE else ('B',)
+
+
 def check_baseline(actual):
-    need(actual == BASE_HASH, 'baseline wheel digest')
+    need(actual == BASELINE['sha256'], 'baseline wheel digest')
 
 
 def check_head(actual, expected):
     need(actual == expected, 'installed revision')
 
 
-def check_snapshot(slot, layout, pins):
-    """Slot A is the legacy 0.2.1 baseline; slot B may carry either known layout."""
-    need(layout in LAYOUTS and (slot == 'B' or layout == 'legacy') and set(pins) == LAYOUTS[layout], 'snapshot set')
+def check_snapshot(layout, pins):
+    need(layout == LAYOUT and set(pins) == LAYOUT_REPOSITORIES, 'snapshot set')
 
 
 def check_lock(lock, skills):
@@ -88,16 +98,16 @@ def stage(out, dist, tag, mirrors=None):
     out.mkdir(exist_ok=False)
     scratch = out.parent/(out.name+'-build'); scratch.mkdir()
     locks = {}
-    for slot in ('A','B'):
+    for slot in slots():
         assets = out/slot; assets.mkdir()
         work = scratch/slot; work.mkdir()
         if slot == 'A':
-            wheel = assets/BASE_WHEEL.rsplit('/',1)[1]
-            with urllib.request.urlopen(BASE_WHEEL, timeout=90) as r, wheel.open('xb') as f:
+            wheel = assets/BASELINE['wheel'].rsplit('/',1)[1]
+            with urllib.request.urlopen(BASELINE['wheel'], timeout=90) as r, wheel.open('xb') as f:
                 shutil.copyfileobj(r,f)
             check_baseline(digest(wheel))
             for name in ('uv.lock','pyproject.toml'):
-                (work/name).write_bytes(run('git','show',f'{BASE}:{name}',cwd=ROOT))
+                (work/name).write_bytes(run('git','show',f"{BASELINE['commit']}:{name}",cwd=ROOT))
         else:
             wheel, = dist.glob('*.whl'); shutil.copyfile(wheel, assets/wheel.name); wheel = assets/wheel.name
             for name in ('uv.lock','pyproject.toml'): shutil.copyfile(ROOT/name,work/name)
@@ -107,7 +117,7 @@ def stage(out, dist, tag, mirrors=None):
         with ZipFile(wheel) as z:
             manifest = json.loads(z.read('kapa_mcp/upstream_pins.json'))
         pins = manifest['repositories']
-        check_snapshot(slot, manifest.get('layout', 'legacy'), pins)
+        check_snapshot(manifest.get('layout'), pins)
         for repo, pin in pins.items():
             url = 'https://github.com/kapanet-dev/'+repo; rev = pin['commit']
             need(pin['url'] == url and re.fullmatch('[0-9a-f]{40}',rev),'invalid pin')
@@ -131,10 +141,10 @@ def stage(out, dist, tag, mirrors=None):
 
 
 def dry_run(staged, sandbox):
-    """No stable pointer, indexes, or updater. Exercise both real installed distributions over stdio."""
+    """No stable pointer, indexes, or updater. Exercise the real installed distributions over stdio."""
     closures = json.loads((staged/'closures.json').read_bytes()); sandbox.mkdir()
     jobs = sandbox/'jobs'; jobs.mkdir()
-    for slot in ('A','B','A'):
+    for slot in rehearsal_order():
         root = sandbox/slot; closure = closures[slot]
         venv = root/'venv'; python = venv/('Scripts/python.exe' if sys.platform=='win32' else 'bin/python')
         if not root.exists():
@@ -144,7 +154,8 @@ def dry_run(staged, sandbox):
             for repo,rev in closure['pins'].items():
                 run('git','-c','core.longpaths=true','clone','-qb','snapshot',assets/(repo+'.bundle'),root/repo)
                 check_head(run('git','rev-parse','HEAD',cwd=root/repo).decode().strip(),rev)
-        run(python,'-I','-B',ROOT/'tools/stage_probe.py',root,jobs,slot)
+        extra = (BASELINE['version'],) if slot == 'A' else ()
+        run(python,'-I','-B',ROOT/'tools/stage_probe.py',root,jobs,slot,*extra)
 
 
 def network_namespace_id():

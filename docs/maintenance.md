@@ -100,16 +100,6 @@ KAPA의 kapa_read_question 도구에 question_id="edu/1/civil_law/36/01"을 전�
 
 **유지보수자가 핀을 변경할 때:** 작업트리가 아닌 새 지식 커밋의 `deps.lock`에서 `kapa_skills.commit`을 제안된 핀과 비교하고 다른 원본 의존성 매니페스트도 확인하세요. 그 커밋에서 `tests/fixtures/knowledge-deps.lock`을 갱신한 뒤 `uv run --locked --extra test pytest -q tests/test_dependency_pins.py`를 실행하세요. 오프라인 테스트는 테스트 자료와 패키지의 핀을 비교하므로 자료의 출처는 유지보수자가 확인해야 합니다. 새 임시 작업공간에서 설치 및 위 검증을 반복하세요. 설치 도구는 검증을 통과시키기 위해 원본을 수정하지 않습니다.
 
-### 구 4저장소 핀으로 복원 { #restore-legacy-pins }
-
-기본 핀은 `kapa_exam-first-second-shared`(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)입니다. 이전 4저장소 배치(`kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`)는 저장소의 `restore/legacy-4pin.json`에 그대로 보관되어 있습니다(패키지에는 포함되지 않으므로 저장소 체크아웃 또는 해당 태그에서 받으세요). 설치 도구는 이 파일을 `--pins`로 명시했을 때만 옛 배치를 설치합니다. 다른 배치의 체크아웃은 건드리지 않고, 출력의 `KAPA_LAYOUT=legacy`를 클라이언트 환경에 반영해야 합니다.
-
-```bash
-kapa-mcp-setup --workspace "$KAPA_WORKSPACE" --pins restore/legacy-4pin.json
-```
-
-`KAPA_LAYOUT` 없이 옛 작업공간을 쓰면 기본값(`kapa_exam-first-second-shared`)이 적용되어 `kapa_exam` 체크아웃이 없다는 취지의 읽기 오류가 납니다. 설치 도구를 다시 실행해 출력된 `KAPA_LAYOUT`을 설정하거나 `KAPA_LAYOUT=legacy`를 직접 지정하세요.
-
 ## 업데이트 { #update }
 
 내가 실행한 서버와 작업공간에 쓰는 다른 프로세스를 중지하고 기존 조판 결과와 로컬 변경을 보존하세요. 새 버전이 나오면 그 릴리스가 제공하는 설치 안내를 따르세요. 아래 명령은 **현재 터미널에서 선택한 버전**에 맞게 설치 관리 원본만 동기화합니다. 이 안내의 PyPI 경로는 0.2.1에 포함된 핀을 유지하며 최신 브랜치를 따라가지 않습니다. 클라이언트 등록과 번들은 변경하지 않습니다.
@@ -131,7 +121,7 @@ test -n "$uvx_path" && test -n "$package" && test -n "$KAPA_WORKSPACE" &&
 
 `# Snapshots installed.`가 표시되면 [연결을 다시 확인](#verify-installation)하세요. 실제 Desktop 확장 업데이트는 **미시험**입니다.
 
-HEAD가 요청한 핀과 이미 같아도, 변경 없는 설치 관리 detached HEAD와 일치하는 origin·기존 마커가 필요합니다. [조직 주소 이전](install.md#organization-migration)은 요청한 핀으로 HEAD가 이미 고정된 경우에만 정확한 옛 마커 URL과 옛 origin 또는 수정된 origin을 허용하며, 가져오기나 체크아웃을 하지 않습니다. 수정된 HEAD, 브랜치, 누락·잘못된 마커, 링크, 미추적·무시 파일, 변경을 숨기는 Git 인덱스 플래그는 거부합니다. 마커 쓰기에 실패해 마커가 없는 경우라도 자동 인수하지 않습니다. 개인 체크아웃을 초기화하지 말고 새 작업공간을 사용하세요.
+HEAD가 요청한 핀과 이미 같아도, 변경 없는 설치 관리 detached HEAD와 일치하는 origin·기존 마커가 필요합니다. 수정된 HEAD, 브랜치, 누락·잘못된 마커, 링크, 미추적·무시 파일, 변경을 숨기는 Git 인덱스 플래그는 거부합니다. 마커 쓰기에 실패해 마커가 없는 경우라도 자동 인수하지 않습니다. 개인 체크아웃을 초기화하지 말고 새 작업공간을 사용하세요.
 
 원본 저장소 전체를 하나의 트랜잭션으로 처리하지 않습니다. 네트워크 오류로 일부만 업데이트되거나 덜 받은 저장소가 남을 수 있습니다. 상태를 확인하고 재시도하거나 새 작업공간을 사용하세요. 자동 삭제는 하지 않습니다. 기존 근거 묶음과 조판 계획은 새 리비전에서 유효하지 않을 수 있습니다. 필요하면 묶음을 검증하고 원문을 다시 읽고 새 계획을 만드세요. 경고와 출력 파일은 보존하세요.
 

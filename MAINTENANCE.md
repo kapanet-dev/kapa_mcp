@@ -22,7 +22,7 @@
 
 ## 원본 저장소와의 경계
 
-기본 3저장소 배치(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)와 복원용 구 4저장소 배치(`kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`)의 checkout은 읽기 전용 입력이다.
+3저장소 배치(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)의 checkout은 읽기 전용 입력이다. `kapa_edu_1`·`kapa_edu_2`는 checkout이 아니라 `kapa_exam/first`·`kapa_exam/second`를 가리키는 논리 별칭(문서·문항 ID 체계)이다.
 각 저장소의 갱신은 **각자의 지침·승인 정책에 따르는 별도 작업**이다.
 실행 중인 서버는 원본 저장소의 pull/update, 수집, 색인 갱신, 검토 상태 변경을 자동화하지 않는다.
 별도 `kapa-mcp-setup`은 사용자가 명시적으로 실행할 때만 전용 설치 workspace를

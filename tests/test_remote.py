@@ -25,7 +25,7 @@ class HTTPConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             env = {key: value for key, value in os.environ.items() if not key.startswith("KAPA_")}
-            env.update(KAPA_LAYOUT="legacy", KAPA_WORKSPACE=str(root), KAPA_JOBS_DIR=str(root / "jobs"),
+            env.update(KAPA_LAYOUT="kapa_exam-first-second-shared", KAPA_WORKSPACE=str(root), KAPA_JOBS_DIR=str(root / "jobs"),
                        KAPA_TRANSPORT="streamable-http")
             result = subprocess.run([sys.executable, "-I", "-B", "-m", "kapa_mcp"],
                                     env=env, capture_output=True, text=True, timeout=15)
@@ -56,7 +56,7 @@ class LoopbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_initialize_reads_and_auth_boundaries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            for alias in ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge"):
+            for alias in ("kapa_exam", "kapa_skills", "kapa_knowledge"):
                 (root / alias).mkdir()
             (root / "kapa_skills" / "README.md").write_text("Synthetic private source", encoding="utf-8")
             with socket.socket() as probe:
@@ -64,7 +64,7 @@ class LoopbackTests(unittest.IsolatedAsyncioTestCase):
                 port = probe.getsockname()[1]
             token = secrets.token_urlsafe(32)
             env = {key: value for key, value in os.environ.items() if not key.startswith("KAPA_")}
-            env.update(KAPA_LAYOUT="legacy", KAPA_WORKSPACE=str(root), KAPA_JOBS_DIR=str(root / "jobs"),
+            env.update(KAPA_LAYOUT="kapa_exam-first-second-shared", KAPA_WORKSPACE=str(root), KAPA_JOBS_DIR=str(root / "jobs"),
                        KAPA_TRANSPORT="streamable-http", KAPA_HTTP_PORT=str(port), KAPA_HTTP_TOKEN=token)
             with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
                 proc = subprocess.Popen([sys.executable, "-I", "-B", "-m", "kapa_mcp"],

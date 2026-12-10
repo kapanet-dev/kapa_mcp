@@ -32,10 +32,6 @@ def test_inconsistent_dependency_pins_rejected(kind):
         validate_dependency_pins(pins, text)
 
 
-LEGACY_EDU_PINS = {'kapa_edu_1': '48dccdd83fe017927c58c3f57e0dde0e23225ae8',
-                   'kapa_edu_2': 'a51ff471a90d2676bd474b26e4e95f1f73d1aa61'}
-
-
 def _manifest(layout, names, **extra):
     data = {'SPDX-License-Identifier': 'AGPL-3.0-only', 'layout': layout,
             'repositories': {name: {'url': f'https://github.com/kapanet-dev/{name}', 'commit': 'a' * 40}
@@ -50,25 +46,19 @@ def test_bundled_pins_use_kapa_exam_layout():
     assert list(pins) == ['kapa_exam', 'kapa_skills', 'kapa_knowledge']
 
 
-def test_legacy_restore_manifest_validates_and_selects_legacy():
-    path = Path(__file__).resolve().parents[1] / 'restore' / 'legacy-4pin.json'
-    layout, pins = load_manifest(path)
-    assert layout == 'legacy'
-    assert list(pins) == ['kapa_edu_1', 'kapa_edu_2', 'kapa_skills', 'kapa_knowledge']
-    assert {name: pins[name]['commit'] for name in LEGACY_EDU_PINS} == LEGACY_EDU_PINS
-    # The restore manifest still agrees with the knowledge deps.lock fixture's skills pin.
-    assert pins['kapa_skills']['commit'] == load_manifest()[1]['kapa_skills']['commit']
-
-
-def test_old_workspace_without_layout_env_fails_clearly(tmp_path, monkeypatch):
+def test_old_workspace_fails_clearly_with_or_without_layout_env(tmp_path, monkeypatch):
     (tmp_path / 'ws' / 'kapa_edu_1').mkdir(parents=True)
     monkeypatch.setenv('KAPA_WORKSPACE', str(tmp_path / 'ws'))
     monkeypatch.setenv('KAPA_JOBS_DIR', str(tmp_path / 'jobs'))
     monkeypatch.delenv('KAPA_LAYOUT', raising=False)
-    with pytest.raises(ConfigurationError, match='re-run kapa-mcp-setup'):
+    with pytest.raises(ConfigurationError, match='run kapa-mcp-setup into a new workspace'):
         Settings.from_env()
     monkeypatch.setenv('KAPA_LAYOUT', 'legacy')
-    assert Settings.from_env().layout == 'legacy'
+    with pytest.raises(ConfigurationError, match='KAPA_LAYOUT=legacy is no longer supported'):
+        Settings.from_env()
+    (tmp_path / 'ws' / 'kapa_exam').mkdir()
+    monkeypatch.delenv('KAPA_LAYOUT')
+    assert Settings.from_env().layout == 'kapa_exam-first-second-shared'
 
 
 def test_kapa_exam_manifest_is_accepted_and_checks_dependency_pins():
@@ -79,34 +69,38 @@ def test_kapa_exam_manifest_is_accepted_and_checks_dependency_pins():
     validate_dependency_pins(pins, json.dumps({'kapa_skills': {'commit': commit, 'vendor': {'commit': commit}}}))
 
 
+# The removed four-checkout layout must be rejected like any unknown tag.
 LEGACY = ['kapa_edu_1', 'kapa_edu_2', 'kapa_skills', 'kapa_knowledge']
 NEW = ['kapa_exam', 'kapa_skills', 'kapa_knowledge']
 
 
 @pytest.mark.parametrize('kind', ['missing', 'null', 'unknown', 'alias', 'in-entry', 'extra-key',
-                                  'legacy-with-exam', 'new-with-edu', 'new-plus-edu', 'not-object'])
+                                  'legacy', 'legacy-with-exam', 'new-with-edu', 'new-plus-edu', 'not-object'])
 def test_missing_or_extra_layout_tag_rejected(kind):
+    exam = 'kapa_exam-first-second-shared'
     if kind == 'missing':
-        data = _manifest('legacy', LEGACY)
+        data = _manifest(exam, NEW)
         del data['layout']
     elif kind == 'null':
-        data = _manifest(None, LEGACY)
+        data = _manifest(None, NEW)
     elif kind == 'unknown':
         data = _manifest('kapa_exam', NEW)
     elif kind == 'alias':
-        data = _manifest('Legacy', LEGACY)
+        data = _manifest('Kapa_exam-first-second-shared', NEW)
     elif kind == 'in-entry':
-        data = _manifest('legacy', LEGACY)
-        data['repositories']['kapa_edu_1']['layout'] = 'legacy'
+        data = _manifest(exam, NEW)
+        data['repositories']['kapa_exam']['layout'] = exam
     elif kind == 'extra-key':
-        data = _manifest('legacy', LEGACY, layouts=['legacy'])
+        data = _manifest(exam, NEW, layouts=[exam])
+    elif kind == 'legacy':
+        data = _manifest('legacy', LEGACY)
     elif kind == 'legacy-with-exam':
         data = _manifest('legacy', NEW)
     elif kind == 'new-with-edu':
-        data = _manifest('kapa_exam-first-second-shared', LEGACY)
+        data = _manifest(exam, LEGACY)
     elif kind == 'new-plus-edu':
-        data = _manifest('kapa_exam-first-second-shared', NEW + ['kapa_edu_1'])
+        data = _manifest(exam, NEW + ['kapa_edu_1'])
     else:
-        data = [_manifest('legacy', LEGACY)]
+        data = [_manifest(exam, NEW)]
     with pytest.raises(SetupError, match='manifest|pin'):
         parse_manifest(json.dumps(data))

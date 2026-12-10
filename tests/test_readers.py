@@ -16,7 +16,7 @@ import unittest
 from unittest.mock import patch
 
 from git_tempdir import GitTemporaryDirectory
-from kapa_mcp.config import Settings
+from kapa_mcp.config import DEFAULT_LAYOUT, Settings, repository_location
 from kapa_mcp.readers import (Catalog, MAX_BYTES, MAX_CHARS, REPOS, _metadata,
                               _no_links, _json, _jsonl, _relation_identity_matches,
                               _bounded, _capture_git, RequestBudgetExceeded)
@@ -35,8 +35,8 @@ class ReaderTests(unittest.TestCase):
         # same spelling before matching paths in mocked filesystem operations.
         self.root = Path(self.tmp.name).resolve()
         for repo in REPOS:
-            (self.root / repo).mkdir()
-        self.catalog = Catalog(Settings(self.root, self.root / "jobs", layout="legacy"))
+            self.path(repo).mkdir(parents=True)
+        self.catalog = Catalog(Settings(self.root, self.root / "jobs"))
         def fixture_state(catalog, repo):
             # Ordinary unit fixtures have no Git repository. Supply an explicit
             # synthetic HEAD manifest; real Git provenance is exercised below.
@@ -71,8 +71,13 @@ class ReaderTests(unittest.TestCase):
         self.write("kapa_skills", "laws/lca/lca-land/source.md", "원문 미불용지 보상")
         self.write("kapa_knowledge", "relations/relations.jsonl", "")
 
+    def path(self, repo):
+        """Physical directory of a logical alias (kapa_edu_1 -> kapa_exam/first)."""
+        checkout, prefix = repository_location(DEFAULT_LAYOUT, repo)
+        return self.root / checkout / prefix
+
     def write(self, repo, path, content):
-        target = self.root / repo / path
+        target = self.path(repo) / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8", newline="\n")
         return target
@@ -328,7 +333,7 @@ class ReaderTests(unittest.TestCase):
             self.skipTest("Fixture volume has no distinct DOS short-name spelling")
         self.assertTrue(short.samefile(self.root))
         self.assertNotEqual(short, self.root)
-        catalog = Catalog(Settings(short, self.root / "jobs", layout="legacy"))
+        catalog = Catalog(Settings(short, self.root / "jobs"))
         self.assertEqual(catalog.workspace, self.root)
         self.assert_reparse_rejected(catalog)
 
@@ -388,7 +393,7 @@ class ReaderTests(unittest.TestCase):
 
     def test_empty_question_rounds_consume_budget_even_without_hits(self):
         for i in range(10, 20):
-            (self.root / "kapa_edu_1/civil_law" / str(i)).mkdir()
+            (self.path("kapa_edu_1") / "civil_law" / str(i)).mkdir()
         with patch("kapa_mcp.readers.MAX_FILES", 8):
             with self.assertRaisesRegex(ValueError, "enumeration limit"):
                 self.catalog.search_questions("no-query-hit", exam=1)
@@ -720,6 +725,7 @@ def _git_fixture(root, files, fmt="sha1", assume_unchanged=()):
 
 class SupplementalReaderTests(unittest.TestCase):
     setUp = ReaderTests.setUp
+    path = ReaderTests.path
     write = ReaderTests.write
     def test_identity_hold_preserves_distinct_assertions_without_formal_identity(self):
         research = '{"items": [{"item": "reply-1730"}]}'
@@ -753,7 +759,7 @@ class GitStateTests(unittest.TestCase):
             root = Path(tmp).resolve()
             skills = root / "kapa_skills"
             _git_fixture(skills, {"README.md": "a" * 1024, "laws/topic/source.md": "b" * 1024})
-            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
+            catalog = Catalog(Settings(root, root / "jobs"))
             real_open, opened = Path.open, []
             def observe(path, *args, **kwargs):
                 opened.append(path.relative_to(skills).as_posix())
@@ -773,7 +779,7 @@ class GitStateTests(unittest.TestCase):
             root = Path(tmp).resolve()
             (root / "kapa_skills/.git").mkdir(parents=True)
             (root / "kapa_skills/README.md").write_text("fixture", encoding="utf-8")
-            settings = Settings(root, root / "jobs", layout="legacy")
+            settings = Settings(root, root / "jobs")
             clock = [0.0]
             def slow_git(*args):
                 clock[0] = 2.0
@@ -806,7 +812,7 @@ class GitStateTests(unittest.TestCase):
                                     assume_unchanged=("README.md",))
             pin = json.dumps({"kapa_skills": {"commit": revision}})
             _git_fixture(knowledge, {"deps.lock": pin}, assume_unchanged=("deps.lock",))
-            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
+            catalog = Catalog(Settings(root, root / "jobs"))
             self.assertTrue(catalog._dependency()["resolved"])
             status_outputs = []
             def capture(argv, env):
@@ -836,7 +842,7 @@ class GitStateTests(unittest.TestCase):
             root = Path(tmp).resolve()
             skills = root / "kapa_skills"
             revision = _git_fixture(skills, {"README.md": b"line\n"}, fmt="sha256")
-            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
+            catalog = Catalog(Settings(root, root / "jobs"))
             first = catalog.read_document("kapa_skills:README.md")
             self.assertEqual(first["revision"], revision)
             self.assertEqual(len(revision), 64)
@@ -854,7 +860,7 @@ class GitStateTests(unittest.TestCase):
             files = {f"laws/topic-{i:04}/source.md": "fixture source" for i in range(1000)}
             revision = _git_fixture(root / "kapa_skills", files)
             _git_fixture(root / "kapa_knowledge", {"deps.lock": json.dumps({"kapa_skills": {"commit": revision}})})
-            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
+            catalog = Catalog(Settings(root, root / "jobs"))
             with patch("kapa_mcp.readers._capture_git", wraps=_capture_git) as capture:
                 result = catalog.search_knowledge("fixture", repo="skills", limit=1)
             self.assertEqual(result["total"], 1000)
@@ -874,7 +880,7 @@ class GitStateTests(unittest.TestCase):
                 def _git_state(self, repo):
                     path.write_text("original", encoding="utf-8")
                     return super()._git_state(repo)
-            result = RevertedDuringRead(Settings(root, root / "jobs", layout="legacy")).read_document("kapa_skills:README.md")
+            result = RevertedDuringRead(Settings(root, root / "jobs")).read_document("kapa_skills:README.md")
             self.assertEqual(result["content"], "modified")
             self.assertFalse(result["head_verified"])
             self.assertTrue(result["dirty"])
@@ -884,7 +890,7 @@ class GitStateTests(unittest.TestCase):
             root = Path(tmp).resolve()
             (root / "kapa_skills/.git").mkdir(parents=True)
             with patch("kapa_mcp.readers._capture_git", return_value=b"unknown-format\n"):
-                state = Catalog(Settings(root, root / "jobs", layout="legacy"))._git_state("kapa_skills")
+                state = Catalog(Settings(root, root / "jobs"))._git_state("kapa_skills")
             self.assertIsNone(state["dirty"])
             self.assertFalse(state["content_head_verified"])
             self.assertTrue(any("unsupported Git object format" in warning for warning in state["warnings"]))
@@ -899,7 +905,7 @@ class GitStateTests(unittest.TestCase):
             arbitrary.write_text("synthetic ignored arbitrary content", encoding="utf-8")
             knowledge = root / "kapa_knowledge"
             _git_fixture(knowledge, {"deps.lock": json.dumps({"kapa_skills": {"commit": revision}})})
-            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
+            catalog = Catalog(Settings(root, root / "jobs"))
             real_open = Path.open
             def safe_open(path, *args, **kwargs):
                 self.assertNotEqual(path, arbitrary, "Ignored arbitrary files must not be read")
@@ -928,7 +934,7 @@ class GitStateTests(unittest.TestCase):
         with GitTemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "kapa_skills/.git").mkdir(parents=True)
-            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
+            catalog = Catalog(Settings(root, root / "jobs"))
             replies = [b"sha1\n", ("a" * 40 + "\n").encode(), b"", b" M README.md\n"]
             with patch.dict(os.environ, {"LAW_OC": "fixture-sensitive", "GIT_CONFIG_COUNT": "1", "GH_TOKEN": "fixture-sensitive"}), patch("kapa_mcp.readers._capture_git", side_effect=replies) as run:
                 state = catalog._git_state("kapa_skills")
@@ -951,7 +957,7 @@ class GitStateTests(unittest.TestCase):
         with GitTemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "kapa_skills/.git").mkdir(parents=True)
-            catalog = Catalog(Settings(root, root / "jobs", layout="legacy"))
+            catalog = Catalog(Settings(root, root / "jobs"))
             with patch("kapa_mcp.readers._capture_git", side_effect=OSError("sensitive diagnostic " + tmp)):
                 result = catalog._git_state("kapa_skills")
             self.assertIsNone(result["revision"])
@@ -981,134 +987,101 @@ _EXAM_2 = {
 }
 
 
-def _layout_workspace(workspace, layout):
-    """Same exam bytes in the legacy four-checkout or kapa_exam three-checkout layout."""
-    from kapa_mcp.config import KAPA_EXAM_LAYOUT
-    tools = {"tools/build.py": "# builder\n", "latex/kapa-exam.sty": "% style\n"}
-    if layout == KAPA_EXAM_LAYOUT:
-        files = {"shared/tools/build.py": "# builder\n", "shared/latex/kapa-exam.sty": "% style\n",
-                 "shared/manifest.json": "{}", "publishing/README.md": "# publishing\n",
-                 "first/tools/build.py": "# shim\n", "second/tools/build.py": "# shim\n", "README.md": "# kapa_exam\n"}
-        files.update({"first/" + k: v for k, v in _EXAM_1.items()})
-        files.update({"second/" + k: v for k, v in _EXAM_2.items()})
-        _git_fixture(workspace / "kapa_exam", files)
-    else:
-        _git_fixture(workspace / "kapa_edu_1", {**_EXAM_1, **tools})
-        _git_fixture(workspace / "kapa_edu_2", {**_EXAM_2, **tools})
+def _exam_workspace(workspace):
+    """kapa_exam/{first,second,shared} plus skills and knowledge Git fixtures."""
+    files = {"shared/tools/build.py": "# builder\n", "shared/latex/kapa-exam.sty": "% style\n",
+             "shared/manifest.json": "{}", "publishing/README.md": "# publishing\n",
+             "first/tools/build.py": "# shim\n", "second/tools/build.py": "# shim\n", "README.md": "# kapa_exam\n"}
+    files.update({"first/" + k: v for k, v in _EXAM_1.items()})
+    files.update({"second/" + k: v for k, v in _EXAM_2.items()})
+    _git_fixture(workspace / "kapa_exam", files)
     pin = _git_fixture(workspace / "kapa_skills", {"README.md": "skills fixture\n"})
     _git_fixture(workspace / "kapa_knowledge", {"deps.lock": json.dumps({"kapa_skills": {"commit": pin}})})
 
 
-class LayoutReaderTests(unittest.TestCase):
+class ExamLayoutReaderTests(unittest.TestCase):
     IDS = ("edu/1/civil_law/37/01", "edu/1/civil_law/37/02", "edu/2/appraisal_practice/36/02")
 
     def setUp(self):
-        from kapa_mcp.config import KAPA_EXAM_LAYOUT, LEGACY_LAYOUT
         self.temp = GitTemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
-        self.layouts = (LEGACY_LAYOUT, KAPA_EXAM_LAYOUT)
-        self.settings = {}
-        for layout in self.layouts:
-            workspace = self.root / layout
-            _layout_workspace(workspace, layout)
-            # One jobs directory: a bundle written in one layout is replayed in the other.
-            self.settings[layout] = Settings(workspace, self.root / "jobs", layout=layout)
+        self.workspace = self.root / "workspace"
+        _exam_workspace(self.workspace)
+        self.settings = Settings(self.workspace, self.root / "jobs")
 
-    def catalog(self, layout):
-        return Catalog(self.settings[layout])
+    def catalog(self):
+        return Catalog(self.settings)
 
-    @staticmethod
-    def _without_revision(value):
-        if isinstance(value, dict):
-            return {k: LayoutReaderTests._without_revision(v) for k, v in value.items()
-                    if k not in ("revision", "checkout")}
-        if isinstance(value, list):
-            return [LayoutReaderTests._without_revision(v) for v in value]
-        return value
-
-    def test_same_ids_read_identical_text_and_metadata(self):
-        old, new = (self.catalog(layout) for layout in self.layouts)
+    def test_logical_ids_read_exam_roots(self):
+        catalog = self.catalog()
         for question_id in self.IDS:
             with self.subTest(question_id=question_id):
-                before, after = old.read_question(question_id), new.read_question(question_id)
-                self.assertEqual(self._without_revision(before), self._without_revision(after))
-                self.assertTrue(before["head_verified"] and after["head_verified"])
-                self.assertFalse(before["dirty"] or after["dirty"])
-                self.assertEqual(after["id"], question_id)
-                self.assertEqual(after["repo"], "kapa_edu_" + question_id[4])
-                self.assertNotEqual(before["revision"], after["revision"])
-        first = new.read_question(self.IDS[0])
+                result = catalog.read_question(question_id)
+                self.assertTrue(result["head_verified"])
+                self.assertFalse(result["dirty"])
+                self.assertEqual(result["id"], question_id)
+                self.assertEqual(result["repo"], "kapa_edu_" + question_id[4])
+        first = catalog.read_question(self.IDS[0])
         self.assertEqual(first["answer"]["row"]["answer"], "2")
         self.assertEqual(first["common_document_id"], "kapa_edu_1:civil_law/37/00.tex")
         self.assertEqual(first["content"], _EXAM_1["civil_law/37/01.tex"])
-        self.assertEqual(self._without_revision(old.search_questions("미불용지")),
-                         self._without_revision(new.search_questions("미불용지")))
-        self.assertEqual([item["id"] for item in new.search_questions(exam=2)["items"]], [self.IDS[2]])
+        self.assertEqual([item["id"] for item in catalog.search_questions(exam=2)["items"]], [self.IDS[2]])
 
-    def test_new_layout_states_name_physical_checkout(self):
-        old, new = (self.catalog(layout)._git_state("kapa_edu_2") for layout in self.layouts)
-        self.assertNotIn("checkout", old)
-        self.assertEqual(new["checkout"], {"repo": "kapa_exam", "path": "second", "layout": self.layouts[1]})
-        self.assertTrue(new["content_head_verified"])
-        self.assertFalse(new["dirty"])
-        repos = self.catalog(self.layouts[1]).list_repositories()["repositories"]
+    def test_states_name_physical_checkout(self):
+        state = self.catalog()._git_state("kapa_edu_2")
+        self.assertEqual(state["checkout"], {"repo": "kapa_exam", "path": "second", "layout": DEFAULT_LAYOUT})
+        self.assertTrue(state["content_head_verified"])
+        self.assertFalse(state["dirty"])
+        repos = self.catalog().list_repositories()["repositories"]
         self.assertEqual([state["repo"] for state in repos], list(REPOS))
         self.assertEqual(repos[0]["revision"], repos[1]["revision"])
 
     def test_document_ids_keep_logical_aliases_and_reject_shared_paths(self):
-        for layout in self.layouts:
-            catalog = self.catalog(layout)
-            with self.subTest(layout=layout):
-                self.assertEqual(catalog.read_document("kapa_edu_1:docs/SOURCES.md")["content"], "# 출처\n")
-                self.assertEqual(catalog.read_document("kapa_edu_2:subjects.json")["content"], _EXAM_2["subjects.json"])
-                for document_id in ("kapa_edu_1:../shared/tools/build.py", "kapa_edu_1:tools/build.py",
-                                    "kapa_edu_1:latex/kapa-exam.sty", "kapa_exam:first/subjects.json",
-                                    "kapa_exam:shared/manifest.json", "kapa_edu_1:first/subjects.json",
-                                    "kapa_edu_2:../publishing/README.md", "kapa_edu_1:revised/README.md"):
-                    with self.assertRaises(ValueError):
-                        catalog.read_document(document_id)
+        catalog = self.catalog()
+        self.assertEqual(catalog.read_document("kapa_edu_1:docs/SOURCES.md")["content"], "# 출처\n")
+        self.assertEqual(catalog.read_document("kapa_edu_2:subjects.json")["content"], _EXAM_2["subjects.json"])
+        for document_id in ("kapa_edu_1:../shared/tools/build.py", "kapa_edu_1:tools/build.py",
+                            "kapa_edu_1:latex/kapa-exam.sty", "kapa_exam:first/subjects.json",
+                            "kapa_exam:shared/manifest.json", "kapa_edu_1:first/subjects.json",
+                            "kapa_edu_2:../publishing/README.md", "kapa_edu_1:revised/README.md"):
+            with self.subTest(document_id=document_id), self.assertRaises(ValueError):
+                catalog.read_document(document_id)
 
-    def test_new_layout_dirty_state_is_scoped_to_exam_root(self):
-        workspace = self.settings[self.layouts[1]].workspace
-        (workspace / "kapa_exam/publishing/README.md").write_text("# changed\n", encoding="utf-8")
-        (workspace / "kapa_exam/second/docs/SOURCES.md").write_text("# changed\n", encoding="utf-8")
-        result = self.catalog(self.layouts[1]).read_question(self.IDS[0])
+    def test_dirty_state_is_scoped_to_exam_root(self):
+        (self.workspace / "kapa_exam/publishing/README.md").write_text("# changed\n", encoding="utf-8")
+        (self.workspace / "kapa_exam/second/docs/SOURCES.md").write_text("# changed\n", encoding="utf-8")
+        result = self.catalog().read_question(self.IDS[0])
         self.assertTrue(result["head_verified"])
         self.assertFalse(result["dirty"])
-        changed = self.catalog(self.layouts[1]).read_question(self.IDS[2])
+        changed = self.catalog().read_question(self.IDS[2])
         self.assertTrue(changed["dirty"])
 
-    def test_missing_layout_checkout_is_unavailable_not_substituted(self):
-        workspace = self.settings[self.layouts[0]].workspace
-        # A legacy workspace has no kapa_exam: the new layout must not fall back.
-        catalog = Catalog(Settings(workspace, self.root / "jobs", layout=self.layouts[1]))
+    def test_old_edu_checkouts_are_never_read(self):
+        workspace = self.root / "old"
+        _git_fixture(workspace / "kapa_edu_1", {**_EXAM_1, "tools/build.py": "# builder\n"})
+        _git_fixture(workspace / "kapa_knowledge", {"deps.lock": "{}"})
+        # A workspace with only the removed kapa_edu_1 checkout must not fall back to it.
+        catalog = Catalog(Settings(workspace, self.root / "jobs"))
         with self.assertRaisesRegex(ValueError, "unavailable"):
             catalog.read_question(self.IDS[0])
         states = catalog.list_repositories()["repositories"]
         self.assertIsNone(states[0]["revision"])
-        self.assertTrue(catalog.list_repositories()["repositories"][2]["revision"])
+        self.assertTrue(states[3]["revision"])
 
-    def test_evidence_bundles_replay_unchanged_per_layout(self):
+    def test_evidence_bundles_capture_logical_sources(self):
         from kapa_mcp.workflow import WorkflowManager
-        old, new = (self.catalog(layout) for layout in self.layouts)
-        snapshots = [catalog.capture_evidence(question_ids=list(self.IDS)) for catalog in (old, new)]
-        for snapshot in snapshots:
-            self.assertTrue(snapshot["reproducible"], snapshot["missing_items"])
-        self.assertEqual([(s["document_id"], s["sha256"], s["git_blob"]) for s in snapshots[0]["sources"]],
-                         [(s["document_id"], s["sha256"], s["git_blob"]) for s in snapshots[1]["sources"]])
-        self.assertIn("kapa_edu_1:answers/answers.csv", [s["document_id"] for s in snapshots[1]["sources"]])
-        legacy = WorkflowManager(self.settings[self.layouts[0]], old)
-        bundle = legacy.create_bundle("layout replay", question_ids=list(self.IDS))
-        self.assertTrue(legacy.validate_bundle(bundle["bundle_id"])["valid"])
-        # The same bundle cannot be satisfied by different checkout revisions...
-        switched = WorkflowManager(self.settings[self.layouts[1]], new).validate_bundle(bundle["bundle_id"])
-        self.assertFalse(switched["valid"])
-        self.assertTrue(switched["stale"])
-        # ...and switching back to the legacy layout replays it unchanged.
-        again = WorkflowManager(self.settings[self.layouts[0]], self.catalog(self.layouts[0]))
-        self.assertTrue(again.validate_bundle(bundle["bundle_id"])["valid"])
-        self.assertEqual(again.get_bundle(bundle["bundle_id"]), legacy.get_bundle(bundle["bundle_id"]))
+        catalog = self.catalog()
+        snapshot = catalog.capture_evidence(question_ids=list(self.IDS))
+        self.assertTrue(snapshot["reproducible"], snapshot["missing_items"])
+        self.assertIn("kapa_edu_1:answers/answers.csv", [s["document_id"] for s in snapshot["sources"]])
+        manager = WorkflowManager(self.settings, catalog)
+        bundle = manager.create_bundle("layout replay", question_ids=list(self.IDS))
+        self.assertTrue(manager.validate_bundle(bundle["bundle_id"])["valid"])
+        (self.workspace / "kapa_exam/first/civil_law/37/01.tex").write_text("changed\n", encoding="utf-8")
+        changed = WorkflowManager(self.settings, self.catalog()).validate_bundle(bundle["bundle_id"])
+        self.assertFalse(changed["valid"])
+        self.assertTrue(changed["stale"])
 
 
 class GitCaptureTests(unittest.TestCase):

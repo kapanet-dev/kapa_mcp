@@ -22,7 +22,7 @@ jobs:
         with:
           version: '0.11.14'
           enable-cache: false
-      - name: Build once and exercise exact A and B bytes offline
+      - name: Build once and exercise the exact staged bytes offline
         run: |
           uv build --no-create-gitignore --out-dir "$RUNNER_TEMP/dist"
           python -I -B tools/check_release_dist.py --tag "$GITHUB_REF_NAME" --dist "$RUNNER_TEMP/dist"
