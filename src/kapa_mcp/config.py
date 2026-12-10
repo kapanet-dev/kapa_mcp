@@ -24,8 +24,11 @@ DEFAULT_LAYOUT = KAPA_EXAM_LAYOUT
 LAYOUT_REPOSITORIES = {
     KAPA_EXAM_LAYOUT: ("kapa_exam", "kapa_skills", "kapa_knowledge"),
 }
-# Every checkout directory name; writers must stay outside all.
+# Every checkout directory name of the supported layout.
 CHECKOUT_ALIASES = LAYOUT_REPOSITORIES[KAPA_EXAM_LAYOUT]
+# Writers must stay outside every upstream checkout, including removed-layout
+# directories a workspace may still contain (never read, never written).
+PROTECTED_CHECKOUTS = (*CHECKOUT_ALIASES, "kapa_edu_1", "kapa_edu_2", "kapa_mcp")
 # The removed four-checkout layout; named only to reject it with guidance.
 _REMOVED_LAYOUT = "legacy"
 _REMOVED_LAYOUT_MESSAGE = (
@@ -151,7 +154,7 @@ class Settings:
         if self.jobs_dir.exists() and not self.jobs_dir.is_dir():
             raise ConfigurationError("KAPA_JOBS_DIR must be a directory")
         # A renderer must never write into an upstream checkout, even through a link.
-        for alias in (*CHECKOUT_ALIASES, "kapa_mcp"):
+        for alias in PROTECTED_CHECKOUTS:
             root = (self.workspace / alias).resolve()
             if self.jobs_dir.is_relative_to(root) or root.is_relative_to(self.jobs_dir):
                 raise ConfigurationError("KAPA_JOBS_DIR must be separate from source repositories")

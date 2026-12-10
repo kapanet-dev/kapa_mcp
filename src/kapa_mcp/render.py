@@ -48,7 +48,7 @@ import uuid
 
 from . import planning
 from .basis import notice_tex
-from .config import CHECKOUT_ALIASES, DEFAULT_LAYOUT, exam_location, validate_layout
+from .config import DEFAULT_LAYOUT, PROTECTED_CHECKOUTS, exam_location, validate_layout
 
 if TYPE_CHECKING:
     from .config import Settings
@@ -276,7 +276,7 @@ class RenderManager:
         self.workspace = _safe(Path(settings.workspace))
         self.jobs_dir = _safe(Path(settings.jobs_dir))
         self.layout = validate_layout(getattr(settings, "layout", DEFAULT_LAYOUT))
-        for alias in (*CHECKOUT_ALIASES, "kapa_mcp"):
+        for alias in PROTECTED_CHECKOUTS:
             if _inside(self.jobs_dir, self.workspace / alias):
                 raise RenderError("jobs_dir must be outside source repositories")
         self.jobs_dir.mkdir(parents=True, exist_ok=True)

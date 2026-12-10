@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from mcp import Client, StdioServerParameters
 
-from kapa_mcp.config import CHECKOUT_ALIASES, ConfigurationError, Settings
+from kapa_mcp.config import CHECKOUT_ALIASES, PROTECTED_CHECKOUTS, ConfigurationError, Settings
 from kapa_mcp.server import INSTRUCTIONS, create_server
 
 
@@ -54,7 +54,8 @@ class ConfigurationTests(unittest.TestCase):
             root = Path(directory).resolve()
             with self.assertRaisesRegex(ConfigurationError, "KAPA_WORKSPACE"):
                 Settings(Path("relative"), root / "jobs")
-            for alias in CHECKOUT_ALIASES:
+            self.assertTrue({"kapa_edu_1", "kapa_edu_2", "kapa_mcp"} <= set(PROTECTED_CHECKOUTS))
+            for alias in PROTECTED_CHECKOUTS:
                 with self.assertRaisesRegex(ConfigurationError, "separate"):
                     Settings(root, root / alias / "build")
             with self.assertRaisesRegex(ConfigurationError, "separate"):

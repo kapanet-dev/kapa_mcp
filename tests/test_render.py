@@ -993,6 +993,17 @@ class ExamLayoutRenderTests(unittest.TestCase):
         with self.assertRaisesRegex(render.RenderError, "outside source repositories"):
             render.RenderManager(unchecked)
 
+    def test_rejects_jobs_inside_removed_layout_checkouts(self):
+        from kapa_mcp.config import ConfigurationError
+        for old in ("kapa_edu_1", "kapa_edu_2"):
+            (self.workspace / old).mkdir(exist_ok=True)
+            with self.assertRaises(ConfigurationError):
+                Settings(self.workspace, self.workspace / old / "build")
+            unchecked = Mock(workspace=self.workspace, jobs_dir=self.workspace / old / "build", layout=DEFAULT_LAYOUT)
+            with self.assertRaisesRegex(render.RenderError, "outside source repositories"):
+                render.RenderManager(unchecked)
+            self.assertFalse((self.workspace / old / "build").exists())
+
     def test_layout_tag_is_exact_and_legacy_is_removed(self):
         from kapa_mcp.config import ConfigurationError
         for value in ("", "kapa_exam", "Legacy", None, "legacy ", "legacy"):
