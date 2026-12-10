@@ -18,6 +18,10 @@
 
 [MCP 어댑터 유지보수 안내](MAINTENANCE.md) · [보안 취약점 비공개 신고](SECURITY.md)
 
+이 저장소는 로컬 `kapa` MCP의 **설치와 문제 해결**을 담당합니다. 수험생·실무자·개발자별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/), 법령·실무 안내는 [kapa_skills](https://kapanet-dev.github.io/kapa_skills/), 범용 에이전트 도구 준비는 [agent-kit](https://github.com/kapanet-dev/agent-kit)을 보세요.
+
+**기본은 로컬 `kapa` 하나입니다.** 서울 아파트 거래 조회 서버 `kapa-data`는 [kapa_runtime](https://github.com/kapanet-dev/kapa_runtime#로컬-데이터-조회-mcp)의 **선택** 기능이며 이 설치 안내로 함께 설치·활성화되지 않습니다. 쓰려면 같은 클라이언트에 별도 로컬 stdio 서버로 따로 등록합니다. `kapa`는 `kapa-data` 없이 그대로 동작하고, 두 서버는 서로 호출하거나 자격증명을 공유하지 않으며 거래 조회 결과가 근거 묶음에 자동으로 들어가지 않습니다. 공개 HEAD·네트워크로 대체 조회하지 않으며 공개 endpoint·터널도 없습니다.
+
 이 어댑터와 원본 저장소는 공개할 수 있지만 **로컬 전용 사용** 경계는 유지한다.
 저장소 공개 여부는 접근 권한의 근거가 아니다. 공개 endpoint·터널 배포와 어댑터의
 게시 기능은 제공하지 않는다. 기본 stdio와 명시적으로 켜는 인증된 loopback

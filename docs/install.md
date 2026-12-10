@@ -130,6 +130,8 @@ server_args=(--python 3.12 "$package")
 - **Claude Code:** [프로젝트에 등록](#use-with-claude-code)하세요.
 - **Codex:** [CLI로 등록](#use-with-codex)하세요.
 
+호스트마다 설정 위치와 명령이 달라 위 절차를 각각 따로 수행합니다. 한 호스트의 설정이 다른 호스트에 자동 적용되지 않습니다. 이 절차는 로컬 `kapa`만 등록합니다. 선택 기능 `kapa-data`는 [kapa_runtime 안내](https://github.com/kapanet-dev/kapa_runtime#로컬-데이터-조회-mcp)에 따라 별도로 등록합니다.
+
 ### Claude Desktop: Windows MCPB 설치 (선택) { #mcpb-pilot-windows }
 
 [v0.2.1 GitHub 릴리스](https://github.com/kapanet-dev/kapa_mcp/releases/tag/v0.2.1)(태그 커밋 `b23dc7e`)의 [번들](https://github.com/kapanet-dev/kapa_mcp/releases/download/v0.2.1/kapa-mcp-0.2.1.mcpb)과 [`.sha256`](https://github.com/kapanet-dev/kapa_mcp/releases/download/v0.2.1/kapa-mcp-0.2.1.mcpb.sha256)을 내려받습니다. 예상 SHA-256은 `373fdad1a2984c6f4ed5de6980be0d81886876d75245f1ce54f2ef0600c76b17`입니다. **확장 설치는 Windows만 지원**합니다. macOS/Linux 블록은 다운로드와 해시 확인 전용이며 확장을 열지 않습니다.

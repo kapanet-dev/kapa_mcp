@@ -240,6 +240,7 @@ PY
 - **Windows의 긴 경로:** 깊게 중첩된 프로필에서 `Git operation failed`가 나면 경로 길이도 확인하세요. 짧은 로컬 프로필 경로를 가진 계정에서 설치를 다시 시작하세요. 기존 복제본을 강제로 초기화하지 마세요.
 - **터미널이 멈춘 것처럼 보임:** stdio는 채팅 입력이 아니라 MCP 메시지를 기다립니다. 클라이언트에서 실행하세요. stdout은 프로토콜 전용입니다.
 - **TeX·글꼴이 없음:** 조회는 가능합니다. 신뢰할 수 있는 원본의 조판 준비물을 별도로 설치하세요. 글자가 빠진 결과를 성공으로 보지 마세요.
+- **`kapa-data` 문제:** `kapa` 설치 확인과 무관합니다. 거래 조회가 `no_data`이면 검증된 스냅샷의 정상 0건이고, `no_active_release`나 `active_snapshot_unverified`는 스냅샷이 없거나 손상·미검증이라는 뜻이므로 0건으로 읽지 마세요. 진단은 [kapa_runtime RUNBOOK](https://github.com/kapanet-dev/kapa_runtime/blob/main/docs/RUNBOOK.md#로컬-조회-mcp-stdio)을 따르고, `kapa`가 대신 조회하거나 공개 데이터로 대체하지 않습니다.
 - **HTTP:** 이 설치 안내는 로컬 stdio만 사용합니다. 선택 기능은 [인증된 루프백 안내](https://github.com/kapanet-dev/kapa_mcp/blob/main/examples/private-http.md)를 참고하세요. 숫자 루프백 주소, 유효한 bearer, Host/Origin 검사 및 터널 금지 원칙을 지키세요.
 
 ## 문서 유지보수 { #documentation-maintenance }
