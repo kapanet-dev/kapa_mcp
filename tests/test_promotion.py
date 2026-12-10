@@ -52,11 +52,17 @@ class APIs:
         return dict(commit='a'*40,run=run,attempt=1,artifact_id=id,artifact_sha256=sha(raw))
 
 
-@pytest.fixture
-def candidate(tmp_path):
+VERSIONS={'A':'0.2.2','B':'0.3.0'}  # A: a hypothetical earlier kapa_exam-layout release
+
+
+@pytest.fixture(params=[None,dict(version=VERSIONS['A'],commit='b'*40,wheel='https://example.invalid/w.whl',sha256='c'*64)],ids=['candidate-only','with-baseline'])
+def candidate(tmp_path,request,monkeypatch):
+    # Slot A exists only once a previous release on the current layout is configured.
+    monkeypatch.setattr(sc,'BASELINE',request.param)
     api=APIs(tmp_path);tag='v0.3.0';api.responses['commits/'+tag]={'sha':'a'*40};locks={};archive=tmp_path/'candidate.zip'
     with ZipFile(archive,'w') as z:
-        for slot,v in [('A','0.2.1'),('B','0.3.0')]:
+        for slot in sc.slots():
+            v=VERSIONS[slot]
             n,b=wheel_bytes(tmp_path,v);z.writestr(slot+'/'+n,b)
             locks[slot]=dict(wheel=n,pins={},files={n:dict(size=len(b),sha256=sha(b),url=f'https://github.com/{pc.REPO}/releases/download/{tag}/{slot}-{n}')})
         manifest=json.dumps(locks).encode(); z.writestr('closures.json',manifest)
@@ -103,15 +109,15 @@ def test_real_offline_installs(candidate, monkeypatch):
     api,_=candidate;staged=api.tmp/'staged';staged.mkdir()
     with ZipFile(api.tmp/'candidate.zip') as z:z.extractall(staged)
     tools=api.tmp/'fixture-tools';tools.mkdir();log=api.tmp/'results'
-    # Only the host probe is synthetic: dry_run creates two real venvs, installs
-    # distinct local wheels via pip --no-index and reopens A's installed module.
+    # Only the host probe is synthetic: dry_run creates a real venv per slot, installs
+    # distinct local wheels via pip --no-index and, with a baseline, reopens A's module.
     (tools/'stage_probe.py').write_text(f'import kapa_mcp\nwith open({str(log)!r},"a") as f: print(kapa_mcp.__version__,file=f)\n')
     monkeypatch.setattr(sc,'ROOT',api.tmp);tools.rename(api.tmp/'tools')
-    sc.dry_run(staged,api.tmp/'trial');assert log.read_text().splitlines()==['0.2.1','0.3.0','0.2.1']
+    sc.dry_run(staged,api.tmp/'trial')
+    assert log.read_text().splitlines()==[VERSIONS[slot] for slot in sc.rehearsal_order()]
 
 
 @pytest.mark.parametrize('func,args,reason',[
-    (sc.check_baseline,('0'*64,),'baseline wheel digest'),
     (sc.check_head,('a'*40,'b'*40),'installed revision'),
     (sc.check_lock,({'commit':'other','vendor':{'commit':'ok'}},'ok'),'knowledge skills pin'),
     (sc.check_lock,({'commit':'ok','vendor':{'commit':'other'}},'ok'),'knowledge skills pin'),

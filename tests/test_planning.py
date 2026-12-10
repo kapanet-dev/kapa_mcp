@@ -45,12 +45,12 @@ class PlanningTests(unittest.TestCase):
                 (directory / (seq + '.tex')).write_text(
                     '\\begin{question}{' + str(int(seq)) + '}\nRound ' + rd + ' question ' + seq
                     + '\n\\answer{3}\n\\end{question}\n', encoding='utf-8')
-        (self.repo / 'tools/build.py').write_text(BUILD, encoding='utf-8', newline='\n')
+        self.builder.write_text(BUILD, encoding='utf-8', newline='\n')
         self._patch('kapa_mcp.render._BUILD_HASHES', new={hashlib.sha256(BUILD.encode()).hexdigest()})
         self.ids = ['edu/1/civil_law/37/02', 'edu/1/civil_law/36/01', 'edu/1/civil_law/37/01']
 
     def test_order_renumber_answers_and_common_instruction_blocks(self):
-        original = {p: p.read_bytes() for p in self.repo.rglob('*') if p.is_file()}
+        original = {p: p.read_bytes() for p in self.checkout.rglob('*') if p.is_file()}
         plan = self.manager.create_plan(self.ids)
         job = self._wait(self.manager.start_render_plan(plan['plan_id']))
         self.assertEqual(job['status'], 'succeeded', job)
@@ -107,7 +107,7 @@ class PlanningTests(unittest.TestCase):
         for relative in ('civil_law/37/02.tex', 'civil_law/37/00.tex',
                          'civil_law/37/figures/01-1.png', 'latex/kapa-exam.sty', 'subjects.json'):
             plan = self.manager.create_plan(self.ids)
-            path = self.repo / relative
+            path = self.style if relative == 'latex/kapa-exam.sty' else self.repo / relative
             previous = path.read_bytes()
             path.write_bytes(previous + b' ')
             try:
@@ -217,8 +217,8 @@ from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 from kapa_mcp.config import Settings
 from kapa_mcp import render
-settings = Settings(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), layout="legacy")
-render._BUILD_HASHES = {hashlib.sha256((settings.workspace / 'kapa_edu_1/tools/build.py').read_bytes()).hexdigest()}
+settings = Settings(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]))
+render._BUILD_HASHES = {hashlib.sha256((settings.workspace / 'kapa_exam/shared/tools/build.py').read_bytes()).hexdigest()}
 assert render.shutil.which('xelatex') is None
 assert render.shutil.which('kpsewhich') is None
 # The synthetic build never invokes TeX. Discovery needs its own test double

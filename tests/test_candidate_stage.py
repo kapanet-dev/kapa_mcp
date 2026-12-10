@@ -19,7 +19,7 @@ def fixture(tmp):
     archive = tmp/'staging.zip'; data = b'one frozen wheel'
     with ZipFile(archive,'w') as z:
         locks = {}
-        for slot in 'AB':
+        for slot in stage.slots():
             z.writestr(slot+'/x.whl',data)
             locks[slot] = {'files':{'x.whl':{'size':len(data),'sha256':hashlib.sha256(data).hexdigest(),
                 'url':f'https://github.com/kapanet-dev/kapa_mcp/releases/download/v1.2.3/{slot}-x.whl'}}}
@@ -49,7 +49,7 @@ def test_exact_export(tmp_path):
     archive,expected=fixture(tmp_path); dest=tmp_path/'release'
     transfer.handoff(expected,expected,archive,dest)
     with ZipFile(archive) as z:
-        for slot in 'AB': assert (dest/(slot+'-x.whl')).read_bytes()==z.read(slot+'/x.whl')
+        for slot in stage.slots(): assert (dest/(slot+'-x.whl')).read_bytes()==z.read(slot+'/x.whl')
         assert (dest/'closures.json').read_bytes()==z.read('closures.json')
 
 
@@ -75,24 +75,41 @@ def test_workflow_guard_and_mutation(path,guard):
     with pytest.raises(AssertionError): contract(text.replace(guard,'REMOVED'))
 
 
-def test_rehearsal_order_and_rollback_mutation(tmp_path,monkeypatch):
-    archive,expected=fixture(tmp_path)
-    with ZipFile(archive) as z: (tmp_path/'closures.json').write_bytes(z.read('closures.json'))
+BASELINE={'version':'0.3.0','commit':'1'*40,'wheel':'https://example.invalid/kapa_mcp-0.3.0-py3-none-any.whl','sha256':'2'*64}
+
+
+@pytest.mark.parametrize('baseline,order',[(None,['B']),(BASELINE,['A','B','A'])])
+def test_rehearsal_order_and_rollback_mutation(tmp_path,monkeypatch,baseline,order):
+    monkeypatch.setattr(stage,'BASELINE',baseline)
+    (tmp_path/'closures.json').write_text(json.dumps(dict.fromkeys(stage.slots(),{})))
     def probe(fn, sandbox):
         calls=[]
         def launch(*args,**kwargs):
             assert args[2:4]==('-B',stage.ROOT/'tools/stage_probe.py')
-            calls.append(args[-1])
+            # Only the baseline slot passes its expected version to the probe.
+            assert args[6:]==(('A',baseline['version']) if args[6]=='A' else ('B',))
+            calls.append(args[6])
         # Preinstalled slots: exercise selection; candidate-stage CI performs real installation.
-        (sandbox/'A').mkdir(parents=True); (sandbox/'B').mkdir()
-        monkeypatch.setattr(Path,'mkdir',lambda *a,**kw:None)
-        monkeypatch.setitem(fn.__globals__,'run',launch)
-        fn(tmp_path,sandbox)
-        assert calls==['A','B','A']
-    with monkeypatch.context() as m:
-        probe(stage.dry_run,tmp_path/'first'); monkeypatch.undo()
-    ns=vars(stage).copy();exec(inspect.getsource(stage.dry_run).replace("('A','B','A')","('A','B')"),ns)
-    with pytest.raises(AssertionError): probe(ns['dry_run'],tmp_path/'second')
+        for slot in stage.slots(): (sandbox/slot).mkdir(parents=True)
+        with monkeypatch.context() as m:
+            m.setattr(Path,'mkdir',lambda *a,**kw:None)
+            m.setitem(fn.__globals__,'run',launch)
+            fn(tmp_path,sandbox)
+        assert calls==order
+    probe(stage.dry_run,tmp_path/'first')
+    if baseline:
+        # Dropping the rollback back to A must be detected.
+        ns=vars(stage).copy();exec(inspect.getsource(stage.rehearsal_order).replace("('A', 'B', 'A')","('A', 'B')"),ns)
+        exec(inspect.getsource(stage.dry_run),ns)
+        with pytest.raises(AssertionError): probe(ns['dry_run'],tmp_path/'second')
+
+
+def test_slots_follow_baseline(monkeypatch):
+    assert stage.BASELINE is None and stage.slots()==('B',)
+    monkeypatch.setattr(stage,'BASELINE',BASELINE)
+    assert stage.slots()==('A','B')
+    with pytest.raises(ValueError,match='baseline wheel digest'): stage.check_baseline('0'*64)
+    stage.check_baseline('2'*64)
 
 
 def test_substituted_member_rejected_before_export(tmp_path):
@@ -143,17 +160,16 @@ def test_network_isolation_without_pid1(monkeypatch,parent,interfaces,reason):
         assert reads==['/proc/self/ns/net','/proc/net/dev']
 
 
-@pytest.mark.parametrize('slot,manifest',[('A','restore/legacy-4pin.json'),('B','restore/legacy-4pin.json'),('B','src/kapa_mcp/upstream_pins.json')])
-def test_snapshot_accepts_known_layouts(slot,manifest):
-    m=json.loads((ROOT/manifest).read_text('utf8'))
-    stage.check_snapshot(slot,m.get('layout','legacy'),m['repositories'])
+def test_snapshot_accepts_bundled_layout():
+    m=json.loads((ROOT/'src/kapa_mcp/upstream_pins.json').read_text('utf8'))
+    stage.check_snapshot(m['layout'],m['repositories'])
 
 
-@pytest.mark.parametrize('slot,layout,repos',[
-    ('A','kapa_exam-first-second-shared',{'kapa_exam','kapa_skills','kapa_knowledge'}),
-    ('B','kapa_exam-first-second-shared',{'kapa_edu_1','kapa_edu_2','kapa_skills','kapa_knowledge'}),
-    ('B','unknown',{'kapa_exam','kapa_skills','kapa_knowledge'}),
-    ('B','legacy',{'kapa_exam','kapa_skills','kapa_knowledge'})])
-def test_snapshot_rejects_mismatched_layouts(slot,layout,repos):
+@pytest.mark.parametrize('layout,repos',[
+    ('kapa_exam-first-second-shared',{'kapa_edu_1','kapa_edu_2','kapa_skills','kapa_knowledge'}),
+    ('kapa_exam-first-second-shared',{'kapa_exam','kapa_skills'}),
+    (None,{'kapa_exam','kapa_skills','kapa_knowledge'}),
+    ('legacy',{'kapa_exam','kapa_skills','kapa_knowledge'})])
+def test_snapshot_rejects_other_layouts(layout,repos):
     with pytest.raises(ValueError,match='snapshot set'):
-        stage.check_snapshot(slot,layout,dict.fromkeys(repos))
+        stage.check_snapshot(layout,dict.fromkeys(repos))

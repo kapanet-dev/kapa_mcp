@@ -48,7 +48,7 @@ import uuid
 
 from . import planning
 from .basis import notice_tex
-from .config import CHECKOUT_ALIASES, DEFAULT_LAYOUT, LEGACY_LAYOUT, exam_location, validate_layout
+from .config import DEFAULT_LAYOUT, PROTECTED_CHECKOUTS, exam_location, validate_layout
 
 if TYPE_CHECKING:
     from .config import Settings
@@ -276,7 +276,7 @@ class RenderManager:
         self.workspace = _safe(Path(settings.workspace))
         self.jobs_dir = _safe(Path(settings.jobs_dir))
         self.layout = validate_layout(getattr(settings, "layout", DEFAULT_LAYOUT))
-        for alias in (*CHECKOUT_ALIASES, "kapa_mcp"):
+        for alias in PROTECTED_CHECKOUTS:
             if _inside(self.jobs_dir, self.workspace / alias):
                 raise RenderError("jobs_dir must be outside source repositories")
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
@@ -549,9 +549,9 @@ class RenderManager:
     def _exam_sources(self, exam):
         """Exam root and fixed (source path, snapshot path) pairs for this layout.
 
-        Snapshot paths, plan source-hash keys and job inputs keep the legacy
-        names in every layout, so snapshots, selection_driver.py and existing
-        plans are layout independent.
+        Snapshot paths, plan source-hash keys and job inputs keep the exam-root
+        names, so snapshots, selection_driver.py and existing plans are
+        independent of the checkout layout.
         """
         location = exam_location(self.layout, exam)
         checkout = _safe(self.workspace / location.checkout)
@@ -866,9 +866,7 @@ class RenderManager:
                 job["warnings"].append("Upstream --single does not include 00.tex common instructions; preserved in snapshot only.")
         else:
             argv.append(f"{job['subject']}/{job['round']}")
-        if self.layout != LEGACY_LAYOUT:
-            # Legacy job records stay unchanged; other layouts name their source.
-            job["source_layout"] = self.layout
+        job["source_layout"] = self.layout
         job.update(inputs=inputs, argv=argv, limits={
             "timeout_seconds": self.TIMEOUT_SECONDS, "max_concurrent": self.MAX_CONCURRENT,
             "max_files": self.MAX_FILES, "max_output_bytes": self.MAX_OUTPUT_BYTES,

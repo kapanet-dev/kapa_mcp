@@ -10,7 +10,7 @@ from zipfile import ZipFile
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from stage_candidate import check_identity, digest, need
+from stage_candidate import check_identity, digest, need, slots
 
 
 def handoff(expected, actual, archive, destination):
@@ -24,7 +24,7 @@ def handoff(expected, actual, archive, destination):
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp, ZipFile(archive) as z:
         stage = Path(tmp)/'export'; stage.mkdir()
         manifest = z.read('closures.json'); locks = json.loads(manifest)
-        need(set(locks) == {'A','B'}, 'slots')
+        need(set(locks) == set(slots()), 'slots')
         members = {'closures.json'}
         for slot, closure in locks.items():
             for name, info in closure['files'].items():

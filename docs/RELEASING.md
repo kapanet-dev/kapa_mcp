@@ -61,7 +61,7 @@
 
 ## 업데이트 후보 (staging만, production 차단)
 
-관리자는 `v*` 보호 태그와 `candidate-staging` 환경의 태그 제한·승인을 먼저 설정한다. 설정이 확인되지 않으면 실행하지 않는다. 태그에서 **Stage update candidate**를 수동 실행한다. Linux x86-64/Python 3.12/stdio SDK 하나를 시험한다. A는 기존 PyPI wheel의 고정 SHA-256과 v0.2.1 커밋의 의존성 lock, B는 해당 태그에서 한 번 빌드한 wheel을 쓴다. A와 B 각각 네 Git bundle과 적용 플랫폼의 잠금 의존 wheel들을 저장한다. 실제 로컬 stdio 클라이언트로 A→B→A를 확인한다. 이 결과는 호스트별 U4 승인을 대신하지 않는다.
+관리자는 `v*` 보호 태그와 `candidate-staging` 환경의 태그 제한·승인을 먼저 설정한다. 설정이 확인되지 않으면 실행하지 않는다. 태그에서 **Stage update candidate**를 수동 실행한다. Linux x86-64/Python 3.12/stdio SDK 하나를 시험한다. B는 해당 태그에서 한 번 빌드한 wheel이다. A(롤백 기준)는 `kapa_exam` 3저장소 배치로 이미 게시된 이전 릴리스로, `tools/stage_candidate.py`의 `BASELINE`(버전·태그 커밋·PyPI wheel URL·SHA-256)에 지정한다. 그런 릴리스가 아직 없으므로 현재 `BASELINE = None`이며 B만 준비하고 B만 실제 로컬 stdio 클라이언트로 확인한다. `BASELINE`을 지정하면 A는 고정 SHA-256의 PyPI wheel과 그 커밋의 의존성 lock을 쓰고 A→B→A를 확인한다. 각 슬롯은 세 Git bundle(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)과 적용 플랫폼의 잠금 의존 wheel들을 저장한다. 이 결과는 호스트별 U4 승인을 대신하지 않는다.
 
 ### 보호 설정과 운영 순서
 

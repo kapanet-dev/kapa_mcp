@@ -12,7 +12,7 @@ from kapa_mcp.workflow import WorkflowManager
 
 
 def test_empty_lock_initialization_is_serialized(tmp_path):
-    settings = Settings(workspace=tmp_path, jobs_dir=tmp_path / 'jobs', layout='legacy')
+    settings = Settings(workspace=tmp_path, jobs_dir=tmp_path / 'jobs')
     owner, contender = [WorkflowManager(settings, Catalog(settings)) for _ in range(2)]
     observed_empty = threading.Event()
     owner_locked = threading.Event()

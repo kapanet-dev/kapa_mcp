@@ -23,14 +23,14 @@ def witnesses(tmp):
     f=tmp/'f';f.write_bytes(b'x');fake=SimpleNamespace(is_symlink=lambda:True)
     invalid='0'*64; ident=dict(repo=pc.REPO,workflow=sc.WF,tag='v0.3.0',commit='a'*40,artifact_sha256=invalid,run=1,attempt=1,artifact_id=1)
     return {
-        'baseline wheel digest':dict(actual=invalid),'installed revision':dict(actual='x',expected='y'),
+        'baseline wheel digest':dict(actual=invalid,BASELINE={'sha256':'1'*64}),'installed revision':dict(actual='x',expected='y'),
         'knowledge skills pin':dict(lock={'commit':'x','vendor':{'commit':'y'}},skills='x'),
         'vendor bytes':dict(blob=b'x',approved=invalid),'identity fields':dict(actual={},expected=ident),
         'producer':dict(expected=dict(ident,repo='other')),'invalid release identity':dict(expected=dict(ident,tag='main')),
         'invalid Actions identity':dict(expected=dict(ident,attempt=0)),"f'wrong {k}'":dict(actual=dict(ident,run=2),expected=ident,k='run'),
         'wrong archive bytes':dict(archive=f,expected=ident),'asset name':dict(name='../escape'),
         'missing asset':dict(p=fake),'wrong release bytes':dict(q=f,p=f,info={'size':1,'sha256':invalid}),
-        'stable tag required':dict(tag='main'),'snapshot set':dict(slot='A',layout='legacy',pins={}),
+        'stable tag required':dict(tag='main'),'snapshot set':dict(layout='other',pins=dict.fromkeys(sc.LAYOUT_REPOSITORIES)),
         'invalid pin':dict(pin={'url':'bad'},url='expected',rev='a'*40),
         'invalid parent network namespace':dict(sys=SimpleNamespace(platform='win32'),parent='4:11'),
         'unchanged network namespace':dict(network_namespace_id=lambda:'4:11',parent='4:11'),

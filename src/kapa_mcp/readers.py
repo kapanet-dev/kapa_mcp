@@ -27,9 +27,9 @@ from .config import DEFAULT_LAYOUT, repository_location, validate_layout
 if TYPE_CHECKING:
     from .config import Settings
 
-# Logical repository aliases. In the kapa_exam layout kapa_edu_1/2 name the
-# exam roots kapa_exam/first and kapa_exam/second; document IDs, evidence
-# anchors and question IDs keep these names so legacy records stay readable.
+# Logical repository aliases. kapa_edu_1/2 name the exam roots kapa_exam/first
+# and kapa_exam/second; document IDs, evidence anchors and question IDs keep
+# these names as the stable public ID scheme.
 REPOS = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_CHARS = 24000
@@ -609,7 +609,7 @@ class Catalog:
         state = {"repo": repo, "revision": None, "dirty": None,
                  "content_head_verified": False, "object_format": None, "warnings": []}
         if prefix:
-            # Physical provenance of a logical exam alias; absent in the legacy layout.
+            # Physical provenance of a logical exam alias.
             state["checkout"] = {"repo": checkout, "path": prefix, "layout": self.layout}
         scope = ["--", prefix + "/"] if prefix else []
         try:
@@ -650,7 +650,7 @@ class Catalog:
                     raise ValueError("Invalid Git manifest")
                 path = path_bytes.decode("utf-8")
                 if prefix:
-                    # Manifest keys are exam-root relative, like the legacy checkout.
+                    # Manifest keys are exam-root relative.
                     if not path.startswith(prefix + "/"):
                         raise ValueError("Invalid Git manifest")
                     path = path[len(prefix) + 1:]

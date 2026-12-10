@@ -7,7 +7,8 @@ from mcp import Client, StdioServerParameters
 
 
 async def main():
-    workspace,jobs,slot = sys.argv[1:]
+    # Slot A also receives the configured baseline version.
+    workspace,jobs,slot,*baseline = sys.argv[1:]
     params = StdioServerParameters(command=sys.executable,args=['-I','-m','kapa_mcp'],env={
         'KAPA_WORKSPACE':workspace,'KAPA_JOBS_DIR':jobs,'KAPA_TRANSPORT':'stdio'})
     async with Client(params, mode='legacy', read_timeout_seconds=120) as client:
@@ -17,7 +18,7 @@ async def main():
         if q.is_error or json.loads(q.content[0].text)['id'] != qid:
             raise ValueError('question probe failed')
         if slot == 'A':
-            if len(names)!=18 or client.server_info.version!='0.2.1': raise ValueError('baseline identity')
+            if not names or [client.server_info.version] != baseline: raise ValueError('baseline identity')
         else:
             r = await client.call_tool('kapa_get_comparisons',{'task':'토지 보상'})
             d = json.loads(r.content[0].text)

@@ -11,7 +11,6 @@ import shlex
 import stat
 import subprocess
 import sys
-from tempfile import NamedTemporaryFile
 
 from .config import ConfigurationError, DEFAULT_LAYOUT, LAYOUT_REPOSITORIES, validate_layout
 
@@ -118,10 +117,7 @@ def _check_existing(target, pin, update):
     if Path(_git(target, 'rev-parse', '--show-toplevel')).resolve() != target.resolve():
         raise SetupError('Unexpected checkout root')
     origin = _git(target, 'remote', 'get-url', 'origin')
-    legacy_url = f'https://github.com/pacappkor/{target.name}'
-    legacy_urls = (legacy_url, legacy_url + '.git')
-    allow_migration = update and pin['url'] == f'https://github.com/kapanet-dev/{target.name}'
-    if origin != pin['url'] and not (allow_migration and origin in legacy_urls):
+    if origin != pin['url']:
         raise SetupError(f'{target.name}: origin does not match')
     # Include ignored files and reject index flags that could hide local changes.
     if _git(target, 'status', '--porcelain', '--untracked-files=all', '--ignored'):
@@ -135,24 +131,9 @@ def _check_existing(target, pin, update):
         previous = json.loads(marker.read_text('utf-8'))
     except (OSError, ValueError):
         raise SetupError(f'{target.name}: missing or invalid installer marker; not a managed snapshot; use a new workspace') from None
-    if (allow_migration and head == pin['commit']
-            and any(previous == {'url': url, 'commit': head} for url in legacy_urls)):
-        # Validate the literal, single local URL as well as Git's effective URL
-        # (which can be rewritten by insteadOf). ls-remote --get-url expands
-        # the destination without contacting it.
-        configured = _git(target, 'config', '--local', '--no-includes', '--null',
-                          '--get-all', 'remote.origin.url')
-        if (configured != origin + '\0'
-                or _git(target, 'remote', 'get-url', '--all', 'origin') != origin
-                or _git(target, 'ls-remote', '--get-url', pin['url']) != pin['url']):
-            raise SetupError(f'{target.name}: origin does not match')
-        action = 'migrate'
-    elif origin == pin['url'] and previous == {'url': pin['url'], 'commit': head}:
-        action = None if head == pin['commit'] else 'checkout'
-    else:
-        if origin != pin['url']:
-            raise SetupError(f'{target.name}: origin does not match')
+    if previous != {'url': pin['url'], 'commit': head}:
         raise SetupError(f'{target.name}: modified HEAD or branch; use a new workspace')
+    action = None if head == pin['commit'] else 'checkout'
     if _git(target, 'branch', '--show-current'):
         raise SetupError(f'{target.name}: modified HEAD or branch; use a new workspace')
     if action == 'checkout' and not update:
@@ -160,29 +141,10 @@ def _check_existing(target, pin, update):
     return action
 
 
-def _migrate_origin(target, pin):
-    marker = target / '.git' / 'kapa-setup.json'
-    # Change origin first: if replacing the marker fails, the old marker plus
-    # the new origin is still eligible for migration on a later --update.
-    temp = None
-    try:
-        with NamedTemporaryFile(mode='w', encoding='utf-8', newline='\n', dir=marker.parent,
-                                prefix='kapa-setup-', suffix='.tmp', delete=False) as handle:
-            temp = Path(handle.name)
-            handle.write(json.dumps(pin) + '\n')
-        _git(target, 'remote', 'set-url', 'origin', pin['url'])
-        temp.replace(marker)
-    finally:
-        if temp is not None:
-            temp.unlink(missing_ok=True)
-
-
 def setup_workspace(workspace, pins, *, update=False, layout=DEFAULT_LAYOUT):
     """Pins injected by tests may refer to local bare remotes, never the network.
 
-    Only the checkouts named by ``pins`` are touched. Checkouts of another
-    layout in the same workspace (kapa_edu_1/2 or kapa_exam) are never
-    modified, so either layout can be selected again with KAPA_LAYOUT.
+    Only the checkouts named by ``pins`` are touched.
     """
     try:
         validate_layout(layout)
@@ -208,9 +170,6 @@ def setup_workspace(workspace, pins, *, update=False, layout=DEFAULT_LAYOUT):
             # and other writers; this is not a hostile concurrent-writer sandbox.
             if _check_existing(target, pin, update) != action:
                 raise SetupError(f'{target.name}: checkout changed during setup; inspect before retrying')
-            if action == 'migrate':
-                _migrate_origin(target, pin)
-                continue
             _git(target, 'fetch', '--no-tags', '--no-recurse-submodules', 'origin', pin['commit'])
         else:
             _git(workspace, 'clone', '--no-checkout', '--no-recurse-submodules', '--', pin['url'], str(target))
@@ -226,7 +185,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--workspace', required=True, type=Path)
     parser.add_argument('--update', action='store_true', help='Update clean, installer-managed detached snapshots to bundled pins')
-    parser.add_argument('--pins', type=Path, help='Opt-in pin manifest with an explicit layout tag (default: bundled kapa_exam pins; legacy restore: restore/legacy-4pin.json)')
+    parser.add_argument('--pins', type=Path, help='Opt-in pin manifest with an explicit layout tag (default: bundled kapa_exam pins)')
     args = parser.parse_args()
     try:
         layout, pins = load_manifest(args.pins)
