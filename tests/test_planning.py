@@ -59,6 +59,12 @@ class PlanningTests(unittest.TestCase):
         wrapper = observed['wrapper']
         self.assertIn('\\usepackage[noanswers]{kapa-exam}', wrapper)
         self.assertEqual(wrapper.count('{00.tex}'), 3)
+        notice = ('\\noindent{\\small 원본 문항: 출제 당시의 문구와 공식 정답을 그대로 보존하며, '
+                  '현행 법령·판례·기준과 다를 수 있습니다.}\\par\\medskip')
+        lines = wrapper.splitlines()
+        rounds = [i for i, line in enumerate(lines) if line.startswith('\\section*{Round ')]
+        self.assertEqual(len(rounds), 3)
+        self.assertEqual([lines[i + 1] for i in rounds], [notice] * 3)
         positions = [wrapper.index('selected_%03d.tex' % number) for number in (1, 2, 3)]
         self.assertEqual(positions, sorted(positions))
         for n, rd in ((1, '37'), (2, '36'), (3, '37')):
@@ -73,7 +79,7 @@ class PlanningTests(unittest.TestCase):
         plan = self.manager.create_plan(self.ids, noanswers=False, include_instructions=False)
         job = self._wait(self.manager.start_render_plan(plan['plan_id']))
         self.assertEqual(job['status'], 'succeeded')
-        wrapper = (self.settings.jobs_dir / job['job_id'] / 'snapshot/selection.tex').read_text()
+        wrapper = (self.settings.jobs_dir / job['job_id'] / 'snapshot/selection.tex').read_text(encoding='utf-8')
         self.assertIn('\\usepackage{kapa-exam}', wrapper)
         self.assertNotIn('{00.tex}', wrapper)
 

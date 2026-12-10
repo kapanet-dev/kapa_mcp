@@ -98,6 +98,23 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(result["common_content"], "공통 지시문")
         self.assertEqual(result["sha256"], hashlib.sha256(self.q1.encode()).hexdigest())
 
+    def test_question_outputs_state_original_basis(self):
+        from kapa_mcp.basis import CANONICAL, ORIGINAL_NOTICE
+        first = self.catalog.read_question("edu/1/civil_law/37/01")["basis"]
+        self.assertEqual((first["kind"], first["standard"], first["as_of"]), ("original", "exam_time", None))
+        self.assertEqual(first["note"], ORIGINAL_NOTICE[1])
+        self.assertIn("공식 정답", first["note"])
+        self.assertEqual(first["reference"], CANONICAL)
+        second = self.catalog.read_question("edu/2/compensation_law/37/01")["basis"]
+        self.assertEqual((second["kind"], second["note"]), ("original", ORIGINAL_NOTICE[2]))
+        self.assertNotIn("정답", second["note"])
+        items = self.catalog.search_questions()["items"]
+        self.assertTrue(items)
+        for item in items:
+            exam = int(item["id"].split("/")[1])
+            self.assertEqual(item["basis"]["kind"], "original")
+            self.assertEqual(item["basis"]["note"], ORIGINAL_NOTICE[exam])
+
     def test_read_question_preserves_tabular_line_breaks(self):
         table = (r"\begin{tabular}{cc}\begin{tabular}[c]{@{}c@{}}공시지가\\(원/m$^2$)\end{tabular} & "
                  r"\begin{tabular}[c]{@{}c@{}}지리적\\위치\end{tabular} \\ \hline\end{tabular}")

@@ -23,9 +23,11 @@ FAKE_BUILD = '''import json, os, pathlib, sys, time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 tex = pathlib.Path('paper.tex')
 cmd = ['xelatex', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', tex.name]
+heading = ('\\\\section*{제%s회 감정평가사 시험 — %s}\\n'
+           '%s\\n') % ('37', 'test', 'BODY')
 build = ROOT / 'build'
 build.mkdir()
-(ROOT / 'observed.json').write_text(json.dumps({'argv':sys.argv[1:], 'compiler':cmd, 'env':dict(os.environ), 'isolated':sys.flags.isolated, 'bytecode':sys.dont_write_bytecode}))
+(ROOT / 'observed.json').write_text(json.dumps({'argv':sys.argv[1:], 'compiler':cmd, 'heading':heading, 'env':dict(os.environ), 'isolated':sys.flags.isolated, 'bytecode':sys.dont_write_bytecode}))
 MODE
 '''
 
@@ -171,6 +173,10 @@ class RenderTests(unittest.TestCase):
         snapshot = job_dir / "snapshot"
         observed = json.loads((snapshot / "observed.json").read_text())
         self.assertEqual(observed["argv"], ["--noanswers", "civil_law/37"])
+        self.assertEqual(observed["heading"].splitlines(), [
+            "\\section*{제37회 감정평가사 시험 — test}",
+            "\\noindent{\\small 원본 문항: 출제 당시의 문구와 공식 정답을 그대로 보존하며, "
+            "현행 법령·판례·기준과 다를 수 있습니다.}\\par\\medskip", "BODY"])
         self.assertIn("-no-shell-escape", observed["compiler"])
         self.assertEqual(job["argv"][1:4], ["-I", "-B", "tools/build.py"])
         self.assertEqual(observed["isolated"], 1)
@@ -207,10 +213,35 @@ class RenderTests(unittest.TestCase):
         job = self._wait(self._start(question_id="edu/1/civil_law/37/01", noanswers=False))
         self.assertEqual(job["status"], "succeeded")
         self.assertEqual(job["argv"][4:], ["--single", "civil_law/37/01.tex"])
+        observed = json.loads((self.settings.jobs_dir / job["job_id"] / "snapshot/observed.json").read_text())
+        self.assertIn("원본 문항: 출제 당시의 문구와 공식 정답", observed["heading"])
         snapshot = self.settings.jobs_dir / job["job_id"] / "snapshot"
         self.assertTrue((snapshot / "civil_law/37/00.tex").is_file())
         self.assertFalse((snapshot / "civil_law/37/02.tex").exists())
         self.assertTrue(any("common instructions" in warning for warning in job["warnings"]))
+
+    def test_original_notice_edit_is_job_local_and_requires_reviewed_heading(self):
+        from kapa_mcp.basis import ORIGINAL_NOTICE, notice_tex
+        checkout = (self.repo / "tools" / "build.py").read_bytes()
+        job = self._wait(self._start())
+        self.assertEqual(job["status"], "succeeded", job)
+        self.assertEqual((self.repo / "tools" / "build.py").read_bytes(), checkout)
+        entry = next(i for i in job["inputs"] if i["path"] == "tools/build.py")
+        self.assertEqual(entry["sha256"], hashlib.sha256(checkout).hexdigest())
+        copied = (self.settings.jobs_dir / job["job_id"] / "snapshot/tools/build.py").read_text(encoding="utf-8")
+        self.assertEqual(copied.count(ORIGINAL_NOTICE[1]), 1)
+        # Exam 2 uses its own notice; '%' would be a format directive, so it is doubled.
+        self.assertIn(repr(notice_tex(2) + "\n"), render._notice_heading(2))
+        with patch("kapa_mcp.basis.ORIGINAL_NOTICE", {1: "100%", 2: "x"}):
+            self.assertIn("100%%", render._notice_heading(1))
+        for mode in ("print('ok')", "HEADING_TWICE = ('\\\\section*{제%s회 감정평가사 시험 — %s}\\n', '\\\\section*{제%s회 감정평가사 시험 — %s}\\n')"):
+            body = FAKE_BUILD.replace("MODE", mode)
+            if "TWICE" not in mode:
+                body = body.replace("\\section*", "\\subsection*")
+            (self.repo / "tools" / "build.py").write_text(body, encoding="utf-8", newline="\n")
+            self._patch("kapa_mcp.render._BUILD_HASHES", new={hashlib.sha256(body.encode()).hexdigest()})
+            with self.assertRaisesRegex(render.RenderError, "round heading was not found exactly once"):
+                self._start()
 
     def test_single_copies_only_selected_sequence_figures(self):
         (self.rd / "figures" / "01-2.pdf").write_bytes(b"selected figure")
@@ -832,6 +863,8 @@ def digest():
     return h.hexdigest()
 def preflight():
     return True
+def wrapper(rd):
+    return '\\\\section*{제%s회 감정평가사 시험 — %s}\\n' % (rd, 'civil_law')
 def compile_tex(tex, cwd):
     cmd = ['xelatex', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', tex.name]
     (cwd / (tex.stem + '.pdf')).write_bytes(('%PDF-' + digest() + ' ' + tex.read_text(encoding='utf-8')).encode())
