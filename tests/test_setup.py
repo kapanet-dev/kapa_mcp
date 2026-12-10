@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Installer tests use only local bare repositories, with no network calls."""
 import json
+import shlex
 import subprocess
 
 import pytest
@@ -313,3 +314,122 @@ def test_invalid_pin_and_failed_clone_preserve_files(tmp_path, upstream):
     pins['kapa_edu_1']['commit'] = '--bad'
     with pytest.raises(SetupError, match='Invalid'):
         setup_workspace(tmp_path / 'other', pins)
+
+
+def _local_upstream(tmp_path, name, files):
+    source = tmp_path / ('source-' + name)
+    source.mkdir()
+    git(source, 'init')
+    for relative, text in files.items():
+        (source / relative).parent.mkdir(parents=True, exist_ok=True)
+        (source / relative).write_text(text, encoding='utf-8')
+    git(source, 'add', '.')
+    git(source, 'commit', '-m', 'fixture ' + name)
+    remote = tmp_path / (name + '.git')
+    git(tmp_path, 'clone', '--bare', str(source), str(remote))
+    return {'url': str(remote), 'commit': git(source, 'rev-parse', 'HEAD')}
+
+
+def _checkout_state(target):
+    marker = target / '.git/kapa-setup.json'
+    return git(target, 'rev-parse', 'HEAD'), marker.read_bytes(), marker.stat().st_mtime_ns
+
+
+@pytest.mark.parametrize('update', [False, True])
+def test_layout_switch_never_touches_other_layout_checkouts(tmp_path, upstream, update):
+    from kapa_mcp.config import KAPA_EXAM_LAYOUT
+    _, _, legacy = upstream
+    exam = {'kapa_exam': _local_upstream(tmp_path, 'kapa_exam', {'first/subjects.json': '{}\n',
+                                                                    'shared/tools/build.py': '# b\n'})}
+    workspace = tmp_path / 'workspace'
+    setup_workspace(workspace, legacy)
+    before = _checkout_state(workspace / 'kapa_edu_1')
+    setup_workspace(workspace, exam, layout=KAPA_EXAM_LAYOUT)
+    exam_state = _checkout_state(workspace / 'kapa_exam')
+    assert _checkout_state(workspace / 'kapa_edu_1') == before
+    # Switching back (and forth again) is read-only for already-managed snapshots.
+    setup_workspace(workspace, legacy, update=update)
+    setup_workspace(workspace, exam, update=update, layout=KAPA_EXAM_LAYOUT)
+    assert _checkout_state(workspace / 'kapa_edu_1') == before
+    assert _checkout_state(workspace / 'kapa_exam') == exam_state
+    assert (workspace / 'kapa_exam/first/subjects.json').read_text() == '{}\n'
+
+
+def test_layout_rejects_foreign_repositories(tmp_path, upstream):
+    from kapa_mcp.config import KAPA_EXAM_LAYOUT
+    _, _, legacy = upstream
+    workspace = tmp_path / 'workspace'
+    with pytest.raises(SetupError, match='Invalid upstream pin'):
+        setup_workspace(workspace, legacy, layout=KAPA_EXAM_LAYOUT)
+    with pytest.raises(SetupError, match='Invalid upstream pin'):
+        setup_workspace(workspace, {'kapa_exam': legacy['kapa_edu_1']})
+    with pytest.raises(SetupError, match='Invalid layout'):
+        setup_workspace(workspace, legacy, layout='kapa_exam')
+    assert not (workspace / 'kapa_exam').exists() and not (workspace / 'kapa_edu_1').exists()
+
+
+@pytest.mark.parametrize('layout', [None, 'kapa_exam-first-second-shared'])
+def test_main_prints_layout_for_both_manifests(tmp_path, monkeypatch, capsys, layout):
+    from kapa_mcp import setup
+    calls = []
+    monkeypatch.setattr(setup, 'setup_workspace', lambda workspace, pins, **kw: calls.append((pins, kw)) or workspace)
+    argv = ['kapa-mcp-setup', '--workspace', str(tmp_path / 'workspace')]
+    if layout:
+        names = ('kapa_exam', 'kapa_skills', 'kapa_knowledge')
+        manifest = tmp_path / 'pins.json'
+        manifest.write_text(json.dumps({'layout': layout, 'repositories': {
+            name: {'url': f'https://github.com/kapanet-dev/{name}', 'commit': 'b' * 40} for name in names}}),
+            encoding='utf-8')
+        argv += ['--pins', str(manifest)]
+    monkeypatch.setattr('sys.argv', argv)
+    assert setup.main() == 0
+    output = capsys.readouterr().out
+    assert calls[0][1]['layout'] == (layout or 'legacy')
+    assert set(calls[0][0]) == ({'kapa_exam', 'kapa_skills', 'kapa_knowledge'} if layout else
+                                {'kapa_edu_1', 'kapa_edu_2', 'kapa_skills', 'kapa_knowledge'})
+    expected = layout or 'legacy'
+    assert f"$env:KAPA_LAYOUT = '{expected}'" in output and f'export KAPA_LAYOUT={expected}' in output
+
+
+def _apply_output(output, env):
+    # Emulates the POSIX lines of the printed configuration over an existing env.
+    for line in output.splitlines():
+        if line.startswith('export '):
+            name, _, value = line[len('export '):].partition('=')
+            env[name] = shlex.split(value)[0]
+    return env
+
+
+@pytest.mark.parametrize('preset,manifest_layout,expected', [
+    ('kapa_exam-first-second-shared', None, 'legacy'),
+    ('legacy', 'kapa_exam-first-second-shared', 'kapa_exam-first-second-shared'),
+])
+def test_applied_setup_output_overrides_stale_layout(tmp_path, monkeypatch, capsys, preset, manifest_layout, expected):
+    from kapa_mcp import setup
+    from kapa_mcp.config import Settings
+    (tmp_path / 'workspace' / '_kapa_jobs').mkdir(parents=True)
+    monkeypatch.setattr(setup, 'setup_workspace', lambda workspace, pins, **kw: workspace)
+    argv = ['kapa-mcp-setup', '--workspace', str(tmp_path / 'workspace')]
+    if manifest_layout:
+        names = ('kapa_exam', 'kapa_skills', 'kapa_knowledge')
+        manifest = tmp_path / 'pins.json'
+        manifest.write_text(json.dumps({'layout': manifest_layout, 'repositories': {
+            name: {'url': f'https://github.com/kapanet-dev/{name}', 'commit': 'b' * 40} for name in names}}),
+            encoding='utf-8')
+        argv += ['--pins', str(manifest)]
+    monkeypatch.setattr('sys.argv', argv)
+    assert setup.main() == 0
+    env = _apply_output(capsys.readouterr().out, {'KAPA_LAYOUT': preset})
+    for name in ('KAPA_WORKSPACE', 'KAPA_JOBS_DIR', 'KAPA_LAYOUT'):
+        monkeypatch.setenv(name, env[name])
+    assert Settings.from_env().layout == expected
+
+
+def test_main_rejects_manifest_without_layout(tmp_path, monkeypatch, capsys):
+    from kapa_mcp import setup
+    monkeypatch.setattr(setup, 'setup_workspace', lambda *a, **k: pytest.fail('must not set up'))
+    manifest = tmp_path / 'pins.json'
+    manifest.write_text(json.dumps({'repositories': {}}), encoding='utf-8')
+    monkeypatch.setattr('sys.argv', ['kapa-mcp-setup', '--workspace', str(tmp_path / 'w'), '--pins', str(manifest)])
+    assert setup.main() == 2
+    assert 'layout' in capsys.readouterr().err

@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING
 import uuid
 
 from . import planning
+from .config import CHECKOUT_ALIASES, DEFAULT_LAYOUT, LEGACY_LAYOUT, exam_location, validate_layout
 
 if TYPE_CHECKING:
     from .config import Settings
@@ -55,6 +56,8 @@ if TYPE_CHECKING:
 # New upstream code requires review and an explicit digest update, not fallback.
 # The current upstream pins still select the previously reviewed GPL-header version.
 # The second digest differs only in the coordinated AGPL SPDX header.
+# The kapa_exam layout keeps the same byte-identical builder at
+# shared/tools/build.py; the layout adapter only resolves its location.
 _BUILD_HASHES = {
     "b94e6d0abe4af134208c23927b1f945cebde244faa6dbe0f19e1e19812d659e1",
     "2d05e0a5b9e33e4906283c85812d85e1bd4ab96de6ea7c02052f76453f4a3484",
@@ -258,7 +261,8 @@ class RenderManager:
     def __init__(self, settings: Settings, *, evidence_validator=None):
         self.workspace = _safe(Path(settings.workspace))
         self.jobs_dir = _safe(Path(settings.jobs_dir))
-        for alias in ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge", "kapa_mcp"):
+        self.layout = validate_layout(getattr(settings, "layout", DEFAULT_LAYOUT))
+        for alias in (*CHECKOUT_ALIASES, "kapa_mcp"):
             if _inside(self.jobs_dir, self.workspace / alias):
                 raise RenderError("jobs_dir must be outside source repositories")
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
@@ -528,8 +532,24 @@ class RenderManager:
             raise RenderError("Source changed during read")
         return data
 
-    def _source_files(self, repo, subject, rounds, seq=None):
-        files = [repo / "subjects.json", repo / "tools" / "build.py", repo / "latex" / "kapa-exam.sty"]
+    def _exam_sources(self, exam):
+        """Exam root and fixed (source path, snapshot path) pairs for this layout.
+
+        Snapshot paths, plan source-hash keys and job inputs keep the legacy
+        names in every layout, so snapshots, selection_driver.py and existing
+        plans are layout independent.
+        """
+        location = exam_location(self.layout, exam)
+        checkout = _safe(self.workspace / location.checkout)
+        repo = _safe(checkout / location.prefix) if location.prefix else checkout
+        fixed = [(repo / "subjects.json", "subjects.json"),
+                 (_safe(checkout.joinpath(*location.builder.split("/"))), "tools/build.py"),
+                 (_safe(checkout.joinpath(*location.style.split("/"))), "latex/kapa-exam.sty")]
+        return repo, fixed
+
+    def _source_files(self, repo, fixed, subject, rounds, seq=None):
+        """Return (source path, snapshot-relative POSIX path) pairs."""
+        files = list(fixed)
         walked = 0
         for rd in rounds:
             source = _safe(repo / subject / rd)
@@ -551,30 +571,32 @@ class RenderManager:
                     elif (path.parent == source / "figures" and path.suffix.lower() in _ASSETS
                           and re.fullmatch(r"[0-9]{2}-[A-Za-z0-9_-]+\.(?:png|jpe?g|pdf)", name, re.I)
                           and (seq is None or name.startswith(seq + "-"))):
-                        files.append(path)
+                        files.append((path, path.relative_to(repo).as_posix()))
             if seq and source / f"{seq}.tex" not in fragments:
                 raise RenderError("Question not found")
             if not any(p.name != "00.tex" for p in fragments):
                 raise RenderError("Round has no question fragments")
-            files.extend(fragments)
+            files.extend((path, path.relative_to(repo).as_posix()) for path in fragments)
         if len(files) > self.MAX_FILES:
             raise RenderError("Input file count budget exceeded")
+        if len({rel for _, rel in files}) != len(files):
+            raise RenderError("Duplicate snapshot path")
         return files
 
     def _plan_sources(self, exam, subject, rounds):
-        repo = _safe(self.workspace / f"kapa_edu_{exam}")
+        repo, fixed = self._exam_sources(exam)
         config = _safe(repo / "subjects.json")
         _regular(config, 65536)
         subjects = json.loads(self._read_source(config))
         if subject not in {s['folder'] for s in subjects['subjects']}:
             raise RenderError("Subject is not in subjects.json")
         hashes, total = {}, 0
-        for path in self._source_files(repo, subject, rounds):
+        for path, rel in self._source_files(repo, fixed, subject, rounds):
             data = self._read_source(path)
             total += len(data)
             if total > self.MAX_COPY_BYTES:
                 raise RenderError("Input byte budget exceeded")
-            hashes[path.relative_to(repo).as_posix()] = hashlib.sha256(data).hexdigest()
+            hashes[rel] = hashlib.sha256(data).hexdigest()
         if hashes['tools/build.py'] not in _BUILD_HASHES:
             raise RenderError("Unreviewed build.py; source digest is not approved")
         return hashes
@@ -612,7 +634,7 @@ class RenderManager:
             plan['warnings'].append("Formatting only: no evidence bundle is bound or verified.")
         self._check_evidence(plan)
         plan['source_hashes'] = self._plan_sources(exam, subject, rounds)
-        repo = self.workspace / f"kapa_edu_{exam}"
+        repo, _ = self._exam_sources(exam)
         for number, (_, _, rd, seq) in enumerate(rows, 1):
             path = repo / subject / rd / f"{seq}.tex"
             if path.relative_to(repo).as_posix() not in plan['source_hashes']:
@@ -752,7 +774,7 @@ class RenderManager:
         return self.get_job(job_id)
 
     def _prepare(self, job_dir, job, seq):
-        repo = _safe(self.workspace / f"kapa_edu_{job['exam']}")
+        repo, fixed = self._exam_sources(job["exam"])
         config = _safe(repo / "subjects.json")
         _regular(config, 65536)
         subjects = json.loads(config.read_text(encoding="utf-8"))
@@ -760,8 +782,8 @@ class RenderManager:
             raise RenderError("Subject is not in subjects.json")
         plan = job.get("plan")
         rounds = plan["rounds"] if plan else [job["round"]]
-        files = self._source_files(repo, job["subject"], rounds, seq)
-        build = _safe(repo / "tools" / "build.py")
+        files = self._source_files(repo, fixed, job["subject"], rounds, seq)
+        build = fixed[1][0]
         build_bytes = self._read_source(build)
         if hashlib.sha256(build_bytes).hexdigest() not in _BUILD_HASHES:
             raise RenderError("Unreviewed build.py; source digest is not approved")
@@ -774,7 +796,7 @@ class RenderManager:
         total = 0
         inputs = []
         copied_files, copied_dirs = {}, {snapshot}
-        for path in files:
+        for path, rel in files:
             _safe(path)
             info = path.stat()
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
@@ -782,8 +804,7 @@ class RenderManager:
             total += info.st_size
             if info.st_size > self.MAX_FILE_BYTES or total > self.MAX_COPY_BYTES:
                 raise RenderError("Input byte budget exceeded")
-            rel = path.relative_to(repo)
-            dest = snapshot / rel
+            dest = snapshot.joinpath(*rel.split("/"))
             dest.parent.mkdir(parents=True, exist_ok=True)
             # Check the actual handle before consuming bytes and after reading.
             # This catches ordinary swaps/changes; it does not sandbox a host
@@ -805,7 +826,7 @@ class RenderManager:
             while parent != job_dir:
                 copied_dirs.add(parent)
                 parent = parent.parent
-            inputs.append({"path": rel.as_posix(), "sha256": original_hash,
+            inputs.append({"path": rel, "sha256": original_hash,
                            "snapshot_sha256": hashlib.sha256(data).hexdigest()})
         if plan:
             actual = {entry['path']: entry['sha256'] for entry in inputs}
@@ -825,6 +846,9 @@ class RenderManager:
                 job["warnings"].append("Upstream --single does not include 00.tex common instructions; preserved in snapshot only.")
         else:
             argv.append(f"{job['subject']}/{job['round']}")
+        if self.layout != LEGACY_LAYOUT:
+            # Legacy job records stay unchanged; other layouts name their source.
+            job["source_layout"] = self.layout
         job.update(inputs=inputs, argv=argv, limits={
             "timeout_seconds": self.TIMEOUT_SECONDS, "max_concurrent": self.MAX_CONCURRENT,
             "max_files": self.MAX_FILES, "max_output_bytes": self.MAX_OUTPUT_BYTES,

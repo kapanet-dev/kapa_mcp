@@ -21,14 +21,21 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from typing import TYPE_CHECKING
 
+from .config import DEFAULT_LAYOUT, repository_location, validate_layout
+
 if TYPE_CHECKING:
     from .config import Settings
 
+# Logical repository aliases. In the kapa_exam layout kapa_edu_1/2 name the
+# exam roots kapa_exam/first and kapa_exam/second; document IDs, evidence
+# anchors and question IDs keep these names so legacy records stay readable.
 REPOS = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_CHARS = 24000
 MAX_FILES = 30000
 MAX_RESPONSE_BYTES = 1024 * 1024
+# The comparison failure path must remain available before importing its service.
+COMPARISON_FALLBACK_BYTES = b'{"status": "withheld", "warnings": ["comparison_withheld"]}'
 GIT_TIMEOUT = 15
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
 MAX_REQUEST_ENTRIES = 120000
@@ -318,27 +325,41 @@ def _capture_git(command, env):
     _request_budget(require_bytes=1)
     query = _QUERY.get()
     limit = min(MAX_BYTES, query["byte_limit"] - query["bytes_read"]) if query is not None else MAX_BYTES
+    separator = query.get("git_record_separator") if query is not None else None
+    record_limit = query["entry_limit"] - query["entries_visited"] if separator else None
+    records = 0
     overflow, complete, failed = threading.Event(), threading.Event(), threading.Event()
     proc = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
     def drain():
+        nonlocal records
         try:
             while True:
                 block = proc.stdout.read(min(65536, limit + 1 - len(data)))
                 if not block:
                     break
                 data.extend(block)
-                if len(data) > limit:
+                if separator:
+                    records += block.count(separator)
+                if len(data) > limit or (record_limit is not None and records > record_limit):
                     overflow.set()
                     break
-        except (OSError, ValueError):
+        except BaseException:
             failed.set()
         finally:
             complete.set()
-    reader = threading.Thread(target=drain, daemon=True)
-    reader.start()
-    deadline = time.monotonic() + GIT_TIMEOUT
     try:
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+    except BaseException:
+        try:
+            proc.kill()
+            proc.wait(timeout=1)
+        finally:
+            proc.stdout.close()
+        raise
+    try:
+        deadline = time.monotonic() + GIT_TIMEOUT
         while not (complete.is_set() and proc.poll() is not None):
             _request_budget()
             if overflow.is_set():
@@ -360,14 +381,45 @@ def _capture_git(command, env):
             pass
         proc.stdout.close()
         reader.join(timeout=1)
-        _request_budget(read_bytes=len(data))
+        _request_budget(read_bytes=len(data), entries=records)
 
 
 class Catalog:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.workspace = Path(os.path.abspath(settings.workspace))
+        self.layout = validate_layout(getattr(settings, "layout", DEFAULT_LAYOUT))
         _no_links(self.workspace)
+
+    @property
+    def _skill_comparisons(self):
+        # Keep the cursor key for this Catalog, without involving legacy reads.
+        from .skill_comparisons import SkillComparisons
+        service = self.__dict__.get("_comparison_service")
+        if service is None:
+            service = self.__dict__.setdefault("_comparison_service", SkillComparisons(self))
+        return service
+
+    def _comparison_read(self, operation, *args):
+        try:
+            return getattr(self._skill_comparisons, operation)(*args)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException:
+            # A fresh object keeps external mutations from changing the fallback.
+            return {"status": "withheld", "warnings": ["comparison_withheld"]}
+
+    def get_comparisons(self, task):
+        return self._comparison_read("comparisons", task)
+
+    def read_skill_page(self, page_id, revision, offset=0, max_chars=12000):
+        return self._comparison_read("page", page_id, revision, offset, max_chars)
+
+    def get_skill_relations(self, node_id, types=None, cursor=None):
+        return self._comparison_read("relations", node_id, types, cursor)
+
+    def read_skill_evidence(self, evidence_id, revision):
+        return self._comparison_read("evidence", evidence_id, revision)
 
     def _content_safe(self, result):
         # Inspect decoded strings, not JSON escape spellings. A single leading
@@ -444,10 +496,17 @@ class Catalog:
                 for item in value:
                     self._refresh_provenance(item)
 
-    def _root(self, repo):
+    def _location(self, repo):
+        """(checkout directory, exam prefix) of a logical alias in this layout."""
         if repo not in REPOS:
             raise ValueError("Unknown repository alias")
-        root = self.workspace / repo
+        return repository_location(self.layout, repo)
+
+    def _root(self, repo):
+        checkout, prefix = self._location(repo)
+        root = self.workspace / checkout
+        if prefix:
+            root = root / prefix
         _no_links(root)
         if not root.is_dir():
             raise ValueError("Repository unavailable")
@@ -543,9 +602,15 @@ class Catalog:
         query = self._query()
         if query is not None and repo in query["states"]:
             return query["states"][repo]
-        root = self._root(repo)
+        self._root(repo)
+        checkout, prefix = self._location(repo)
+        root = self.workspace / checkout
         state = {"repo": repo, "revision": None, "dirty": None,
                  "content_head_verified": False, "object_format": None, "warnings": []}
+        if prefix:
+            # Physical provenance of a logical exam alias; absent in the legacy layout.
+            state["checkout"] = {"repo": checkout, "path": prefix, "layout": self.layout}
+        scope = ["--", prefix + "/"] if prefix else []
         try:
             _no_links(root / ".git")
             if not (root / ".git").is_dir():
@@ -574,7 +639,7 @@ class Catalog:
             state["revision"] = revision
             manifest = {}
             count = 0
-            for entry in run(["ls-tree", "-r", "-z", "--full-tree", revision]).split(b"\0"):
+            for entry in run(["ls-tree", "-r", "-z", "--full-tree", revision, *scope]).split(b"\0"):
                 if not entry:
                     continue
                 count = _charge(count)
@@ -583,6 +648,11 @@ class Catalog:
                 if not sep or not re.fullmatch(r"[a-f0-9]{" + str(width) + "}", oid):
                     raise ValueError("Invalid Git manifest")
                 path = path_bytes.decode("utf-8")
+                if prefix:
+                    # Manifest keys are exam-root relative, like the legacy checkout.
+                    if not path.startswith(prefix + "/"):
+                        raise ValueError("Invalid Git manifest")
+                    path = path[len(prefix) + 1:]
                 try:
                     allowed = _allowed(repo, path)
                 except ValueError:
@@ -594,7 +664,7 @@ class Catalog:
             if query is not None:
                 query["manifests"][repo] = manifest
             # Status is informative; only exact blob values prove content identity.
-            state["dirty"] = bool(run(["status", "--porcelain=v1", "--untracked-files=normal"]))
+            state["dirty"] = bool(run(["status", "--porcelain=v1", "--untracked-files=normal", *scope]))
             paths = set()
             matches = True
             for path in self._files(repo):

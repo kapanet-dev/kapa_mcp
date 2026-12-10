@@ -13,7 +13,7 @@ import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 
-from .config import REPOSITORIES
+from .config import ConfigurationError, DEFAULT_LAYOUT, LAYOUT_REPOSITORIES, validate_layout
 
 
 class SetupError(ValueError):
@@ -43,14 +43,50 @@ def _git(root, *args):
     return result.stdout.removesuffix('\n')
 
 
-def load_pins():
-    pins = json.loads(files('kapa_mcp').joinpath('upstream_pins.json').read_text('utf-8'))['repositories']
-    if set(pins) != set(REPOSITORIES):
+_MANIFEST_KEYS = {'SPDX-License-Identifier', 'layout', 'repositories'}
+
+
+def parse_manifest(text):
+    """Validate a pin manifest; return (layout, pins).
+
+    The layout tag is mandatory and exact: a missing, unknown or misplaced tag
+    (for example inside a repository entry) and any repository set other than
+    that layout's are rejected rather than guessed.
+    """
+    try:
+        data = json.loads(text)
+        layout = data['layout'] if isinstance(data, dict) else None
+        pins = data['repositories']
+    except (ValueError, KeyError, TypeError):
+        raise SetupError('Invalid repository manifest: an explicit layout tag and repositories are required') from None
+    if not isinstance(data, dict) or set(data) - _MANIFEST_KEYS or not isinstance(pins, dict):
         raise SetupError('Invalid repository manifest')
+    try:
+        validate_layout(layout)
+    except ConfigurationError:
+        raise SetupError('Invalid repository manifest: unknown layout tag') from None
+    if set(pins) != set(LAYOUT_REPOSITORIES[layout]):
+        raise SetupError('Invalid repository manifest: repositories do not match the layout')
     for name, pin in pins.items():
-        if pin['url'] != f'https://github.com/kapanet-dev/{name}' or not re.fullmatch(r'[0-9a-f]{40}', pin['commit']):
+        if (not isinstance(pin, dict) or set(pin) != {'url', 'commit'}
+                or pin['url'] != f'https://github.com/kapanet-dev/{name}'
+                or not isinstance(pin['commit'], str) or not re.fullmatch(r'[0-9a-f]{40}', pin['commit'])):
             raise SetupError('Invalid upstream pin')
-    return pins
+    return layout, pins
+
+
+def load_manifest(path=None):
+    """The bundled manifest, or an explicitly selected opt-in manifest file."""
+    if path is None:
+        text = files('kapa_mcp').joinpath('upstream_pins.json').read_text('utf-8')
+    else:
+        _plain_path(Path(os.path.abspath(path)))
+        text = Path(path).read_text('utf-8')
+    return parse_manifest(text)
+
+
+def load_pins():
+    return load_manifest()[1]
 
 
 def validate_dependency_pins(pins, deps_lock_text):
@@ -141,14 +177,23 @@ def _migrate_origin(target, pin):
             temp.unlink(missing_ok=True)
 
 
-def setup_workspace(workspace, pins, *, update=False):
-    """Pins injected by tests may refer to local bare remotes, never the network."""
+def setup_workspace(workspace, pins, *, update=False, layout=DEFAULT_LAYOUT):
+    """Pins injected by tests may refer to local bare remotes, never the network.
+
+    Only the checkouts named by ``pins`` are touched. Checkouts of another
+    layout in the same workspace (kapa_edu_1/2 or kapa_exam) are never
+    modified, so either layout can be selected again with KAPA_LAYOUT.
+    """
+    try:
+        validate_layout(layout)
+    except ConfigurationError:
+        raise SetupError('Invalid layout') from None
     workspace = Path(os.path.abspath(workspace))
     _plain_path(workspace)
     workspace.mkdir(parents=True, exist_ok=True)
     pending = []
     for name, pin in pins.items():
-        if name not in REPOSITORIES or not re.fullmatch(r'[0-9a-f]{40}', pin['commit']):
+        if name not in LAYOUT_REPOSITORIES[layout] or not re.fullmatch(r'[0-9a-f]{40}', pin['commit']):
             raise SetupError('Invalid upstream pin')
         target = workspace / name
         _plain_path(target)
@@ -181,17 +226,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--workspace', required=True, type=Path)
     parser.add_argument('--update', action='store_true', help='Update clean, installer-managed detached snapshots to bundled pins')
+    parser.add_argument('--pins', type=Path, help='Opt-in pin manifest with an explicit layout tag (default: bundled legacy pins)')
     args = parser.parse_args()
     try:
-        workspace = setup_workspace(args.workspace, load_pins(), update=args.update)
-    except (SetupError, OSError, subprocess.SubprocessError) as error:
+        layout, pins = load_manifest(args.pins)
+        workspace = setup_workspace(args.workspace, pins, update=args.update, layout=layout)
+    except (SetupError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'kapa-mcp-setup: {error}', file=sys.stderr)
         return 2
+    # KAPA_LAYOUT is always emitted so a stale value in the shell can never
+    # override the layout of the manifest that was just installed.
+    values = [('KAPA_WORKSPACE', workspace), ('KAPA_JOBS_DIR', workspace / '_kapa_jobs'),
+              ('KAPA_LAYOUT', layout)]
     print('# PowerShell')
-    for name, path in [('KAPA_WORKSPACE', workspace), ('KAPA_JOBS_DIR', workspace / '_kapa_jobs')]:
-        print(f"$env:{name} = '" + str(path).replace("'", "''") + "'")
+    for name, value in values:
+        print(f"$env:{name} = '" + str(value).replace("'", "''") + "'")
     print('# macOS/Linux')
-    for name, path in [('KAPA_WORKSPACE', workspace), ('KAPA_JOBS_DIR', workspace / '_kapa_jobs')]:
-        print(f'export {name}={shlex.quote(str(path))}')
+    for name, value in values:
+        print(f'export {name}={shlex.quote(str(value))}')
     print('# Snapshots installed. Preserve dependency warnings; pins do not establish legal accuracy.')
     return 0

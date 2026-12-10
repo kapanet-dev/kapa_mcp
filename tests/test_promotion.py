@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""No-publish integration: real ZIP/hashes/venv, in-memory GitHub and PyPI boundaries."""
+import ast
+import hashlib
+import inspect
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from zipfile import ZipFile
+
+import pytest
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'tools'))
+import promote_candidate as pc
+import stage_candidate as sc
+
+
+def sha(b): return hashlib.sha256(b).hexdigest()
+
+
+def wheel_bytes(tmp,version):
+    name=f'kapa_mcp-{version}-py3-none-any.whl'; path=tmp/name
+    prefix=f'kapa_mcp-{version}.dist-info/'
+    with ZipFile(path,'w') as z:
+        z.writestr('kapa_mcp/__init__.py',f'__version__ = "{version}"')
+        z.writestr(prefix+'METADATA',f'Metadata-Version: 2.1\nName: kapa-mcp\nVersion: {version}\n')
+        z.writestr(prefix+'WHEEL','Wheel-Version: 1.0\nGenerator: fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
+        z.writestr(prefix+'RECORD',''.join(f'{n},,\n' for n in [*z.namelist(),prefix+'RECORD']))
+    return name,path.read_bytes()
+
+
+class APIs:
+    def __init__(self,tmp):
+        self.tmp=tmp; self.responses={}; self.archives={}; self.pypi=[]; self.assets={}
+        self.release=dict(id=9,tag_name='v0.3.0',draft=True,immutable=False,assets=[])
+        self.responses['releases/9']=self.release
+    def get(self,path): return self.responses[path]
+    def download(self,aid,path): path.write_bytes(self.archives[aid])
+    def attach(self,tag,path):
+        assert self.release['draft'] and tag==self.release['tag_name'] and path.name not in self.assets
+        b=path.read_bytes(); self.assets[path.name]=b
+        self.release['assets'].append(dict(name=path.name,size=len(b),digest='sha256:'+sha(b),state='uploaded'))
+    def submit(self,wheel,name): self.pypi.append((name,wheel.read_bytes()))
+    def artifact(self,id,run,path,prefix,raw):
+        self.archives[id]=raw
+        self.responses[f'actions/runs/{run}/attempts/1']=dict(id=run,run_attempt=1,repository={'full_name':pc.REPO},path=path,event='workflow_dispatch',status='completed',conclusion='success',head_sha='a'*40,head_branch='v0.3.0')
+        self.responses[f'actions/artifacts/{id}']=dict(id=id,workflow_run=dict(id=run,head_sha='a'*40),expired=False,name=f'{prefix}-{run}-1',digest='sha256:'+sha(raw))
+        return dict(commit='a'*40,run=run,attempt=1,artifact_id=id,artifact_sha256=sha(raw))
+
+
+@pytest.fixture
+def candidate(tmp_path):
+    api=APIs(tmp_path);tag='v0.3.0';api.responses['commits/'+tag]={'sha':'a'*40};locks={};archive=tmp_path/'candidate.zip'
+    with ZipFile(archive,'w') as z:
+        for slot,v in [('A','0.2.1'),('B','0.3.0')]:
+            n,b=wheel_bytes(tmp_path,v);z.writestr(slot+'/'+n,b)
+            locks[slot]=dict(wheel=n,pins={},files={n:dict(size=len(b),sha256=sha(b),url=f'https://github.com/{pc.REPO}/releases/download/{tag}/{slot}-{n}')})
+        manifest=json.dumps(locks).encode(); z.writestr('closures.json',manifest)
+    c=dict(api.artifact(5,10,sc.WF,'candidate',archive.read_bytes()),repo=pc.REPO,tag=tag,workflow=sc.WF)
+    e=json.dumps(dict(candidate=c,row='linux-stdio',checks=dict.fromkeys(('install','update','verify','rollback','interrupted_recovery'),True),closures_sha256=sha(manifest))).encode()
+    proof=tmp_path/'proof.zip'
+    with ZipFile(proof,'w') as z:z.writestr('evidence.json',e)
+    u=api.artifact(6,11,'.github/workflows/update-u4.yml','u4',proof.read_bytes())
+    return api,dict(candidate=c,u4=u,row='linux-stdio',release_id=9,evidence_sha256=sha(e))
+
+
+def invoke(api,a,mode,fn=pc.promote):
+    folder=api.tmp/mode;folder.mkdir();fn(api,api,a,folder,'v0.3.0',mode)
+
+
+def test_no_publish_integration(candidate):
+    api,a=candidate;invoke(api,a,'attach');assert not api.pypi
+    api.release.update(draft=False,immutable=True);invoke(api,a,'publish')
+    name,raw=api.pypi[0];assert raw==api.assets['B-'+name] and len(api.pypi)==1
+
+
+@pytest.mark.parametrize('key,reason', [('run','attempt'),('owner','unowned'),('proof','evidence digest'),('member','staging contents'),('url','destination')])
+def test_negative(candidate,key,reason):
+    api,a=candidate
+    if key=='run':api.responses['actions/runs/11/attempts/1']['conclusion']='skipped'
+    elif key=='owner':api.responses['actions/artifacts/5']['workflow_run']['id']=11
+    elif key=='proof':a['evidence_sha256']='0'*64
+    else:
+        import io
+        with ZipFile(io.BytesIO(api.archives[5])) as src, ZipFile(api.tmp/'bad.zip','w') as dst:
+            for name in src.namelist():
+                b=src.read(name)
+                if key=='url' and name=='closures.json':b=b.replace(b'github.com',b'unsafe.net')
+                dst.writestr(name,b)
+            if key=='member':dst.writestr('extra',b'x')
+        p=api.tmp/'bad.zip';actual=dict(a['candidate'],artifact_sha256=sc.digest(p))
+        with pytest.raises(ValueError,match=reason):pc.handoff(actual,actual,p,api.tmp/'badexport')
+        return
+    with pytest.raises(ValueError,match=reason):invoke(api,a,'attach')
+    assert not api.assets and not api.pypi
+
+
+def test_real_offline_installs(candidate, monkeypatch):
+    api,_=candidate;staged=api.tmp/'staged';staged.mkdir()
+    with ZipFile(api.tmp/'candidate.zip') as z:z.extractall(staged)
+    tools=api.tmp/'fixture-tools';tools.mkdir();log=api.tmp/'results'
+    # Only the host probe is synthetic: dry_run creates two real venvs, installs
+    # distinct local wheels via pip --no-index and reopens A's installed module.
+    (tools/'stage_probe.py').write_text(f'import kapa_mcp\nwith open({str(log)!r},"a") as f: print(kapa_mcp.__version__,file=f)\n')
+    monkeypatch.setattr(sc,'ROOT',api.tmp);tools.rename(api.tmp/'tools')
+    sc.dry_run(staged,api.tmp/'trial');assert log.read_text().splitlines()==['0.2.1','0.3.0','0.2.1']
+
+
+@pytest.mark.parametrize('func,args,reason',[
+    (sc.check_baseline,('0'*64,),'baseline wheel digest'),
+    (sc.check_head,('a'*40,'b'*40),'installed revision'),
+    (sc.check_lock,({'commit':'other','vendor':{'commit':'ok'}},'ok'),'knowledge skills pin'),
+    (sc.check_lock,({'commit':'ok','vendor':{'commit':'other'}},'ok'),'knowledge skills pin'),
+    (sc.check_vendor,(b'X',sha(b'Y')),'vendor bytes'),
+])
+def test_stage_snapshot_gates(func,args,reason):
+    with pytest.raises(ValueError,match=reason):func(*args)
+
+
+def staging_policy(text):
+    # Restricted to this workflow's pinned, block-style job/step contract.
+    sc.need('id-token:' not in text and 'write' not in text, 'staging privileges')
+    sc.need(all(__import__('re').fullmatch(r'[\w./-]+@[a-f0-9]{40}',line.split('uses: ')[1].split()[0]) for line in text.splitlines() if 'uses: ' in line),'unpinned action')
+    sc.need("github.ref_type == 'tag' && startsWith(github.ref_name, 'v')" in text,'tag guard')
+
+
+@pytest.mark.parametrize('old,new,reason',[
+    ('contents: read','id-token: write','privileges'),('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1','actions/checkout@main','unpinned action'),
+    ("github.ref_type == 'tag'","true",'tag guard'),
+])
+def test_staging_policy(old,new,reason):
+    text=(ROOT/'.github/workflows/candidate-stage.yml').read_text('utf8');staging_policy(text)
+    with pytest.raises(ValueError,match=reason): staging_policy(text.replace(old,new))

@@ -7,7 +7,70 @@ from pathlib import Path
 import stat
 
 
+MIN_SKILL_RESPONSE_BYTES = 80
+MAX_SKILL_RESPONSE_BYTES = 1024 * 1024
+
+
 REPOSITORIES = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge")
+
+# Checkout layouts. The tag is explicit in every pin manifest; at runtime the
+# legacy four-checkout layout stays the default until a reviewed migration
+# switches the bundled pins. Readers and the renderer always expose the logical
+# repository aliases above (and edu/<1|2>/... question IDs) in either layout.
+LEGACY_LAYOUT = "legacy"
+KAPA_EXAM_LAYOUT = "kapa_exam-first-second-shared"
+DEFAULT_LAYOUT = LEGACY_LAYOUT
+LAYOUT_REPOSITORIES = {
+    LEGACY_LAYOUT: REPOSITORIES,
+    KAPA_EXAM_LAYOUT: ("kapa_exam", "kapa_skills", "kapa_knowledge"),
+}
+# Every checkout directory name used by any layout; writers must stay outside all.
+CHECKOUT_ALIASES = ("kapa_edu_1", "kapa_edu_2", "kapa_exam", "kapa_skills", "kapa_knowledge")
+
+
+@dataclass(frozen=True)
+class ExamLocation:
+    """Where one exam's sources live, relative to KAPA_WORKSPACE.
+
+    ``checkout`` is the Git checkout directory and ``prefix`` the exam root
+    inside it. ``builder``/``style`` are checkout-relative; snapshots and
+    plan hashes keep the legacy names ``tools/build.py``/``latex/kapa-exam.sty``.
+    """
+
+    repo: str
+    checkout: str
+    prefix: str
+    builder: str
+    style: str
+
+
+def validate_layout(value) -> str:
+    if not isinstance(value, str) or value not in LAYOUT_REPOSITORIES:
+        raise ConfigurationError("KAPA_LAYOUT must be legacy or kapa_exam-first-second-shared")
+    return value
+
+
+def exam_location(layout, exam) -> ExamLocation:
+    """Map exam 1/2 to its checkout; the only place that knows both layouts."""
+    if isinstance(exam, bool) or str(exam) not in ("1", "2"):
+        raise ValueError("exam must be 1 or 2")
+    exam = str(exam)
+    repo = f"kapa_edu_{exam}"
+    if validate_layout(layout) == LEGACY_LAYOUT:
+        return ExamLocation(repo, repo, "", "tools/build.py", "latex/kapa-exam.sty")
+    return ExamLocation(repo, "kapa_exam", "first" if exam == "1" else "second",
+                        "shared/tools/build.py", "shared/latex/kapa-exam.sty")
+
+
+def repository_location(layout, repo):
+    """Return (checkout, prefix) for a logical repository alias."""
+    if repo in ("kapa_edu_1", "kapa_edu_2"):
+        location = exam_location(layout, repo[-1])
+        return location.checkout, location.prefix
+    if repo in ("kapa_skills", "kapa_knowledge"):
+        validate_layout(layout)
+        return repo, ""
+    raise ValueError("Unknown repository alias")
 
 
 class ConfigurationError(ValueError):
@@ -49,8 +112,14 @@ def transport_from_env() -> str:
 class Settings:
     workspace: Path
     jobs_dir: Path
+    skill_response_bytes: int = MAX_SKILL_RESPONSE_BYTES
+    layout: str = DEFAULT_LAYOUT
 
     def __post_init__(self) -> None:
+        validate_layout(self.layout)
+        if (type(self.skill_response_bytes) is not int or
+                not MIN_SKILL_RESPONSE_BYTES <= self.skill_response_bytes <= MAX_SKILL_RESPONSE_BYTES):
+            raise ConfigurationError("Comparison response limit must be between 80 and 1048576 bytes")
         for field, variable in (("workspace", "KAPA_WORKSPACE"), ("jobs_dir", "KAPA_JOBS_DIR")):
             path = Path(getattr(self, field))
             if not path.is_absolute():
@@ -76,7 +145,7 @@ class Settings:
         if self.jobs_dir.exists() and not self.jobs_dir.is_dir():
             raise ConfigurationError("KAPA_JOBS_DIR must be a directory")
         # A renderer must never write into an upstream checkout, even through a link.
-        for alias in (*REPOSITORIES, "kapa_mcp"):
+        for alias in (*CHECKOUT_ALIASES, "kapa_mcp"):
             root = (self.workspace / alias).resolve()
             if self.jobs_dir.is_relative_to(root) or root.is_relative_to(self.jobs_dir):
                 raise ConfigurationError("KAPA_JOBS_DIR must be separate from source repositories")
@@ -89,4 +158,7 @@ class Settings:
             if value is None or not value.strip():
                 raise ConfigurationError(f"{name} is required; set an explicit absolute directory path")
             values[name] = Path(value)
-        return cls(workspace=values["KAPA_WORKSPACE"], jobs_dir=values["KAPA_JOBS_DIR"])
+        # Optional for existing configurations; an explicit value must be exact.
+        layout = os.environ.get("KAPA_LAYOUT", DEFAULT_LAYOUT)
+        return cls(workspace=values["KAPA_WORKSPACE"], jobs_dir=values["KAPA_JOBS_DIR"],
+                   layout=validate_layout(layout))
