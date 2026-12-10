@@ -15,15 +15,19 @@ import marketplace_v2 as v2  # noqa: E402  (byte-for-byte copy of the hub verifi
 
 # SHA-256 of the hub's tools/update_sync/marketplace_v2.py that tools/vendor/ copies.
 # The single pin: update it (and the vendored bytes) together when the hub file changes.
-VERIFIER_SHA256 = 'b75e543907b4f78060387b28fc3f67f29518c109bfc19d4c37d6061ed330244c'
+VERIFIER_SHA256 = 'e7b0ef051f32968bf875cd581e0e48454e86677530b0bd0df39f0190ddf7f387'
 
 
 def check_verifier():
     v2.gate(v2.verifier_sha256() == VERIFIER_SHA256, 'vendored verifier')
 
 
-def produce(locks, release, client_version, knowledge_lock):
-    """locks: closures.json; release: repo/tag/commit; knowledge_lock: kapa_knowledge deps.lock kapa_skills entry."""
+def produce(locks, release, client_version, knowledge_lock, stable=None):
+    """locks: closures.json; release: repo/tag/commit; knowledge_lock: kapa_knowledge deps.lock kapa_skills entry.
+
+    stable: PROTECTED digest of the current production record (stable.lock), None only before
+    the first production set. It is the rollback baseline; the candidate never chooses it.
+    """
     check_verifier()
     v2.gate(type(client_version) is str and client_version.strip() != '', 'client version')
     b = locks['B']
@@ -31,8 +35,7 @@ def produce(locks, release, client_version, knowledge_lock):
                       files=r['files']) for row, r in b['rows'].items()}
     raw = v2.encode(dict(schema=v2.SCHEMA, layout=v2.LAYOUT, release=release, pins=b['pins'], wheel=b['wheel'], files=b['files'],
                          rows=rows, knowledge_skills=knowledge_lock['commit'], vendor=knowledge_lock['vendor']['commit'],
-                         # No A slot while stage_candidate.BASELINE is None: nothing to roll back to.
-                         baseline_sha256=v2.sha(v2.encode(locks['A'])) if 'A' in locks else None))
+                         baseline_sha256=stable))
     v2.validate(raw)
     return raw
 
@@ -41,12 +44,13 @@ if __name__ == '__main__':
     import argparse
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('stage', type=Path); ap.add_argument('tag'); ap.add_argument('commit'); ap.add_argument('client_version')
+    ap.add_argument('--stable', default='', help='protected stable.lock digest; empty before the first production set')
     a = ap.parse_args()
     if not a.client_version.strip():
         ap.error('required Claude Code version')
     locks = json.loads((a.stage/'closures.json').read_bytes())
     repo = a.stage.with_name(a.stage.name+'-build')/'B/kapa_knowledge'
     lock = json.loads(subprocess.check_output(['git', 'cat-file', 'blob', locks['B']['pins']['kapa_knowledge']+':deps.lock'], cwd=repo))['kapa_skills']
-    raw = produce(locks, dict(repo='kapanet-dev/kapa_mcp', tag=a.tag, commit=a.commit), a.client_version, lock)
+    raw = produce(locks, dict(repo='kapanet-dev/kapa_mcp', tag=a.tag, commit=a.commit), a.client_version, lock, a.stable or None)
     with (a.stage/'payload.v2.json').open('xb') as out:
         out.write(raw)

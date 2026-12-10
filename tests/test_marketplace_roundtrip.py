@@ -80,7 +80,7 @@ def workflow_stage(tmp, text, python):
         f'[project]\nname = "kapa-mcp"\nversion = "0.3.0"\nrequires-python = ">=3.12"\ndependencies = [{deps}]\n', 'utf8')
     runner = tmp/'runner'; runner.mkdir()
     env = dict(os.environ, RUNNER_TEMP=runner.as_posix(), GITHUB_REF_NAME=fx.TAG, GITHUB_SHA=fx.COMMIT,
-               REQUIRED_CLAUDE_VERSION='2.1.0', MARKETPLACE_ROWS=ROWS, UV_NO_CONFIG='1')
+               REQUIRED_CLAUDE_VERSION='2.1.0', MARKETPLACE_ROWS=ROWS, STABLE_SHA256='', UV_NO_CONFIG='1')
     for key in ('VIRTUAL_ENV', 'PYTHONPATH', 'PYTHONHOME'):
         env.pop(key, None)
     ran = []
@@ -201,6 +201,15 @@ def test_bootstrap_requires_plugin_root_argv(candidate):
         launch['declared_args'] = ['-I', '-B', launch['entry_realpath']]  # no ${CLAUDE_PLUGIN_ROOT}
     with pytest.raises(ValueError, match='plugin root argv'):
         invoke(api, edited(api, a, edit), 'attach')
+    assert not api.assets
+
+
+def test_baseline_comes_from_protected_state(candidate):
+    api, a = candidate
+    # The candidate's baseline claim must equal the protected stable.lock digest in the approval.
+    other = sha(b'another stable.lock') if a['stable_sha256'] is None else None
+    with pytest.raises(ValueError, match='protected baseline'):
+        invoke(api, dict(a, stable_sha256=other, sequence=1 if other is None else 2), 'attach')
     assert not api.assets
 
 

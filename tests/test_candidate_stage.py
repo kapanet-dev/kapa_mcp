@@ -105,6 +105,8 @@ def test_locked_requirements_need_hashes():
     ('candidate-stage.yml','MARKETPLACE_ROWS: ${{ vars.MARKETPLACE_ROWS }}'),
     ('candidate-stage.yml','python -I -B tools/marketplace_stage.py'),
     ('candidate-stage.yml','python -I -B tools/vendor/marketplace_v2.py'),
+    ('candidate-stage.yml','--stable "$STABLE_SHA256"'),
+    ('candidate-stage.yml','STABLE_SHA256: ${{ vars.STABLE_SHA256 }}'),
 ])
 def test_workflow_guard_and_mutation(path,guard):
     text=(ROOT/'.github/workflows'/path).read_text('utf-8')

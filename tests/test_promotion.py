@@ -43,13 +43,14 @@ class APIs:
 
 
 def approval(api,c,payload,package=b'package',edit=None):
+    stable=v2.decode(payload)['baseline_sha256']  # the protected stable.lock digest the payload was produced with
     """Protected inputs: approval values come from the reviewer, never from the candidate."""
     bound=v2.binding(payload,c,sha(package),api.tmp/'candidate'/'B'); found=reports(payload,bound)
     if edit: edit(found)
     e=v2.encode(dict(reports=found))
     with ZipFile(api.tmp/'proof.zip','w') as z:z.writestr('evidence.json',e)
     u=api.artifact(6,11,'.github/workflows/update-u4.yml','u4',(api.tmp/'proof.zip').read_bytes())
-    return dict(sequence=1,withdrawn_sequences=[],candidate=c,u4=u,required_rows=bound['rows'],package_sha256=sha(package),
+    return dict(sequence=1 if stable is None else 2,withdrawn_sequences=[],stable_sha256=stable,candidate=c,u4=u,required_rows=bound['rows'],package_sha256=sha(package),
                 payload_sha256=sha(payload),report_digests={k:sha(v2.encode(v)) for k,v in found.items()},release_id=9,evidence_sha256=sha(e))
 
 
@@ -60,7 +61,8 @@ def candidate(tmp_path,request,monkeypatch):
     # Contract v2 publication is off in code; these in-memory runs model the switched-on gate.
     monkeypatch.setattr(pc,'V2_PUBLICATION',True)
     api=APIs(tmp_path);tag='v0.3.0';api.responses['commits/'+tag]={'sha':'a'*40}
-    staged=staged_candidate(tmp_path,sc.slots()); archive=tmp_path/'candidate.zip'; archive.write_bytes(zip_dir(staged))
+    # With a baseline release there is also a current production set (stable.lock digest).
+    staged=staged_candidate(tmp_path,sc.slots(),stable=None if request.param is None else sha(b'stable.lock')); archive=tmp_path/'candidate.zip'; archive.write_bytes(zip_dir(staged))
     c=dict(api.artifact(5,10,sc.WF,'candidate',archive.read_bytes()),repo=pc.REPO,tag=tag,workflow=sc.WF)
     return api,approval(api,c,(staged/'payload.v2.json').read_bytes())
 

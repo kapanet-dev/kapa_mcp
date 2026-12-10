@@ -106,7 +106,7 @@ def bundles(repos, pins, dest):
         git('bundle', 'create', Path(dest)/(repo+'.bundle'), 'refs/heads/snapshot', cwd=repos/repo)
 
 
-def staged_candidate(tmp, slots=('B',), client_version='2.1.0'):
+def staged_candidate(tmp, slots=('B',), client_version='2.1.0', stable=None):
     """A directory shaped like `stage_candidate.py prepare` + `marketplace_stage.py` output."""
     tmp = Path(tmp)
     pins = snapshot_repos(tmp/'upstream')
@@ -126,7 +126,7 @@ def staged_candidate(tmp, slots=('B',), client_version='2.1.0'):
                            rows={k: dict(os=o, arch=a, files=sorted({*common, *CLOSURES[k]})) for k, (o, a) in ROWS.items()})
     (out/'closures.json').write_bytes(json.dumps(locks, sort_keys=True).encode())
     knowledge = dict(commit=pins['kapa_skills'], vendor=dict(commit=pins['kapa_skills']))
-    payload = produce(locks, dict(repo=REPO, tag=TAG, commit=COMMIT), client_version, knowledge)
+    payload = produce(locks, dict(repo=REPO, tag=TAG, commit=COMMIT), client_version, knowledge, stable)
     (out/'payload.v2.json').write_bytes(payload)
     return out
 

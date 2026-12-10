@@ -80,14 +80,16 @@ def promote(api, sink, approval, directory, tag, mode):
     bound=v2.binding(payload,c,approval['package_sha256'],verification_view(files,directory/'verify-B',b['files']))
     p=v2.decode(payload)
     v2.gate(p['files']==b['files'] and p['pins']==b['pins'] and p['wheel']==b['wheel'] and
-            {k:r['files'] for k,r in p['rows'].items()}=={k:r['files'] for k,r in b['rows'].items()} and
-            p['baseline_sha256']==(v2.sha(v2.encode(locks['A'])) if 'A' in locks else None), 'untested closures')
+            {k:r['files'] for k,r in p['rows'].items()}=={k:r['files'] for k,r in b['rows'].items()}, 'untested closures')
     v2.gate(bound['rows']==approval['required_rows'] and v2.sha(payload)==approval['payload_sha256'], 'unverified U4 closure')
     evidence=v2.decode(raw)
     v2.gate(type(evidence) is dict and set(evidence)=={'reports'} and type(evidence['reports']) is dict, 'U4 evidence shape')
     reports={k:v2.encode(v) for k,v in evidence['reports'].items()}
-    promotion=v2.verify_reports(payload,bound,reports,approval['report_digests'])
-    promotion=v2.publication(promotion,approval['sequence'],approval['withdrawn_sequences'])
+    # Rollback baseline = protected digest of the current production record (stable.lock),
+    # from the protected approval, never from the candidate; None only before the first set.
+    stable=approval['stable_sha256']
+    promotion=v2.verify_reports(payload,bound,reports,approval['report_digests'],stable)
+    promotion=v2.publication(promotion,approval['sequence'],approval['withdrawn_sequences'],stable)
     (files/'promotion.v2.json').write_bytes(v2.encode(promotion))
     locks=json.loads(manifest.read_bytes()); name=locks['B']['wheel']; wheel=files/('B-'+name)
     need(name==f'kapa_mcp-{tag[1:]}-py3-none-any.whl' and digest(wheel)==locks['B']['files'][name]['sha256'],'release wheel')

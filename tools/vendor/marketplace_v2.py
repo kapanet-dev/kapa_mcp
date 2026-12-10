@@ -41,7 +41,7 @@ PAYLOAD_FIELDS = {'schema', 'layout', 'release', 'pins', 'vendor', 'knowledge_sk
 REPORT_FIELDS = {'binding', 'row', 'host', 'installed', 'assets', 'baseline_sha256', 'checks', 'capabilities', 'launch'}
 LAUNCH_FIELDS = {'server_id', 'declared_args', 'observed_argv', 'python', 'plugin_root', 'entry_realpath',
                  'entry_sha256', 'cwd', 'project_cwd', 'env_keys'}
-PROMOTION_FIELDS = {'schema', 'audience', 'binding', 'reports', 'sequence', 'withdrawn_sequences', 'notes_url'}
+PROMOTION_FIELDS = {'schema', 'audience', 'binding', 'reports', 'baseline_sha256', 'sequence', 'withdrawn_sequences', 'notes_url'}
 FORBIDDEN_ENV = re.compile(r'PYTHONPATH|PYTHONHOME|PYTHONUSERBASE|PYTHONSTARTUP|VIRTUAL_ENV|CONDA_PREFIX|(UV|PIP)_.*')
 META_LIMIT = 1 << 20
 
@@ -80,185 +80,221 @@ def canon(name):
     return re.sub(r'[-_.]+', '-', name).lower()
 
 
-# ---- PEP 440 subset (canonical forms only) ----
-VERSION = re.compile(r'(?:(\d+)!)?(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?(?:\.post(\d+))?(?:\.dev(\d+))?')
+# ---- Strict grammar subset (fail closed) ----
+# Accepted forms cover the real kapa-mcp dependency sets; anything else is rejected, never guessed.
+#   version     N(.N)*[(a|b|rc)N][.postN][.devN]   -- no epoch '!', no local '+', lower case only
+#   specifier   OP VERSION | (==|!=) N(.N)*.*      -- OP in == != < <= > >=; no ~= or ===
+#   Requires-Python  same, but versions are N.N or N.N.N only
+#   Requires-Dist    NAME [ '[' NAME, ... ']' ] [ SPECS | '(' SPECS ')' ] [ ';' MARKER ]  -- no URLs
+#   marker      atom (and|or atom)* with parentheses; atom = VARIABLE OP 'literal' (variable on the left)
+#               python_version (N.N) / python_full_version (N.N or N.N.N, no leading zeros): == != < <= > >=
+#               sys_platform, platform_system, platform_python_implementation, implementation_name: == !=
+#               extra: == only; no 'in', 'not in', '~=', '===', other variables or unquoted values
+VERSION = re.compile(r'(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?(?:\.post(\d+))?(?:\.dev(\d+))?', re.ASCII)
+PY_LITERAL = re.compile(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?', re.ASCII)   # no leading zeros
+NAME = r'[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?'
+OPS = ('==', '!=', '<=', '>=', '<', '>')
+MARKER_VARS = {'python_version': 'version', 'python_full_version': 'version', 'sys_platform': 'string',
+               'platform_system': 'string', 'platform_python_implementation': 'string',
+               'implementation_name': 'string', 'extra': 'extra'}
 INF = float('inf')
+MAX_TEXT = 1000
+
+
+def plain(text, reason):
+    """Grammar input: printable ASCII plus space/tab only (no folded lines, \\r, \\x0b, \\x0c or unicode spaces)."""
+    if type(text) is not str or len(text) > MAX_TEXT or re.search(r'[^\t\x20-\x7e]', text):
+        bad(reason)
+    return text
 
 
 def version(text):
     m = VERSION.fullmatch(text) if type(text) is str else None
     if m is None:
         bad('unsupported version')
-    rel = [int(x) for x in m[2].split('.')]
+    rel = [int(x) for x in m[1].split('.')]
     while len(rel) > 1 and rel[-1] == 0:
         rel.pop()
-    pre = (('a', 'b', 'rc').index(m[3]), int(m[4])) if m[3] else None
-    post, dev = m[5], m[6]
+    pre = (('a', 'b', 'rc').index(m[2]), int(m[3])) if m[2] else None
+    post, dev = m[4], m[5]
     prekey = pre or ((-INF,) if dev is not None and post is None else (INF,))
-    return (int(m[1] or 0), tuple(rel), prekey, (-INF,) if post is None else (int(post),),
-            (INF,) if dev is None else (int(dev),))
+    return (tuple(rel), prekey, (-INF,) if post is None else (int(post),), (INF,) if dev is None else (int(dev),))
 
 
 def release(text):
-    return [int(x) for x in VERSION.fullmatch(text)[2].split('.')]
+    return [int(x) for x in VERSION.fullmatch(text)[1].split('.')]
+
+
+def specifiers(text, python=False):
+    """Parse a specifier set into ((op, target, wildcard), ...); reject anything outside the subset."""
+    plain(text, 'unsupported specifier')
+    if not text.strip(' \t'):
+        return ()
+    out = []
+    for clause in text.split(','):
+        m = re.fullmatch(r'[ \t]*(==|!=|<=|>=|<|>)[ \t]*([0-9][0-9a-z.]*?)(\.\*)?[ \t]*', clause, re.ASCII)
+        if m is None or (m[3] and m[1] not in ('==', '!=')):
+            bad('unsupported specifier')
+        literal = PY_LITERAL if python else (re.compile(r'\d+(?:\.\d+)*') if m[3] else VERSION)
+        if literal.fullmatch(m[2]) is None:
+            bad('unsupported specifier')
+        out.append((m[1], m[2], bool(m[3])))
+    return tuple(out)
 
 
 def satisfies(candidate, spec):
-    """True if version text satisfies a comma-separated specifier set ('' = any)."""
+    """True if version text satisfies a specifier set (text or parsed clauses; '' = any)."""
     v = version(candidate)
-    for clause in filter(None, (c.strip() for c in spec.split(','))):
-        m = re.fullmatch(r'(===|~=|==|!=|<=|>=|<|>)\s*(\S+)', clause)
-        if m is None:
-            bad('unsupported specifier')
-        op, target = m.groups()
-        if op == '===':
-            ok = candidate == target
-        elif op in ('==', '!=') and target.endswith('.*'):
-            base = version(target[:-2])
-            prefix = release(target[:-2])
-            ok = (release(candidate) + [0] * len(prefix))[:len(prefix)] == prefix and v[0] == base[0]
+    for op, target, wildcard in (specifiers(spec) if type(spec) is str else spec):
+        if wildcard:
+            prefix = release(target)
+            ok = (release(candidate) + [0] * len(prefix))[:len(prefix)] == prefix
             ok = ok if op == '==' else not ok
-        elif op == '~=':
-            floor = version(target)
-            parts = release(target)
-            if len(parts) < 2:
-                bad('unsupported specifier')
-            ok = v >= floor and satisfies(candidate, '==' + '.'.join(map(str, parts[:-1])) + '.*')
         else:
             t = version(target)
             ok = {'==': v == t, '!=': v != t, '<=': v <= t, '>=': v >= t, '<': v < t, '>': v > t}[op]
-            # Exclusive ordering: <V excludes pre-releases of V, >V excludes post-releases of V.
-            if op == '<' and (t[2], t[4]) == ((INF,), (INF,)) and v[:2] == t[:2] and (v[2], v[4]) != ((INF,), (INF,)):
-                ok = False
-            if op == '>' and t[3] == (-INF,) and v[:3] == t[:3] and v[3] != (-INF,):
-                ok = False
+            # Exclusive ordering. packaging 26 excludes, for <V (V final), pre-releases at or above V.dev0
+            # and, for >V (V not a post-release), post-releases whose base is V; packaging <=25 compares
+            # base versions instead. Where the two rules differ the result depends on pip's version: reject.
+            if ok and op == '<' and (t[1], t[3]) == ((INF,), (INF,)) and (v[1], v[3]) != ((INF,), (INF,)):
+                new, old = v >= version(target + '.dev0'), v[0] == t[0]
+                if new != old:
+                    bad('unsupported specifier')
+                ok = not new
+            if ok and op == '>' and t[2] == (-INF,) and v[2] != (-INF,):
+                new, old = (v[0], v[1], (-INF,), (INF,)) == t, v[0] == t[0]
+                if new != old:
+                    bad('unsupported specifier')
+                ok = not new
         if not ok:
             return False
     return True
 
 
-# ---- PEP 508 markers and requirements ----
-TOKEN = re.compile(r"\s*(\(|\)|===|==|!=|<=|>=|~=|<|>|not\s+in\b|in\b|and\b|or\b|'[^']*'|\"[^\"]*\"|[a-z_]+)")
-VERSION_VARS = {'python_version', 'python_full_version', 'implementation_version'}
-
-
-def marker(text, env):
-    tokens, pos = [], 0
-    text = text.strip()
-    while pos < len(text):
-        m = TOKEN.match(text, pos)
-        if m is None:
-            bad('unsupported marker')
-        tokens.append('not in' if m[1].startswith('not') else m[1])
-        pos = m.end()
+def parse_marker(text):
+    """Marker text -> AST ('or'|'and', [nodes]) or ('cmp', variable, op, literal). Syntax only."""
+    plain(text, 'unsupported marker')
+    tokens = re.findall(r"""[ \t]*(\(|\)|==|!=|<=|>=|<|>|'[^'"]*'|"[^'"]*"|[A-Za-z_][A-Za-z0-9_]*|[^ \t])""", text)
+    if re.sub(r'[ \t]+', '', ''.join(tokens)) != re.sub(r'[ \t]+', '', text) or not tokens:
+        bad('unsupported marker')
     tokens.append(None)
     at = [0]
 
     def take():
+        if at[0] >= len(tokens) - 1:
+            bad('unsupported marker')
         at[0] += 1
         return tokens[at[0] - 1]
 
-    def value():
-        t = take()
-        if t and t[0] in '\'"':
-            return False, t[1:-1]
-        if t not in env:
-            bad('unsupported marker')
-        return t in VERSION_VARS, env[t]
-
-    def atom():
+    def atom(depth):
         if tokens[at[0]] == '(':
             take()
-            result = expr()
+            node = expr(depth + 1)
             if take() != ')':
                 bad('unsupported marker')
-            return result
-        lv, left = value()
-        op = take()
-        if op not in ('==', '!=', '<=', '>=', '<', '>', '~=', '===', 'in', 'not in'):
+            return node
+        var, op, lit = take(), take(), take()
+        kind = MARKER_VARS.get(var)
+        if kind is None or op not in OPS or not lit or lit[0] not in '\'"':
             bad('unsupported marker')
-        rv, right = value()
-        if 'extra' in (tokens[at[0] - 3], tokens[at[0] - 1]):
-            left, right = canon(left), canon(right)
-        if op in ('in', 'not in') and (lv or rv):
-            bad('unsupported marker')   # substring tests on versions escape patch sampling
-        if op == 'in':
-            return left in right
-        if op == 'not in':
-            return left not in right
-        if lv or rv:
-            return satisfies(left, op + right)
-        if op not in ('==', '!='):
+        lit = lit[1:-1]
+        ok = {'version': PY_LITERAL.fullmatch(lit) and (var == 'python_full_version' or lit.count('.') == 1),
+              'string': op in ('==', '!=') and re.fullmatch(r'[A-Za-z0-9_.-]+', lit),
+              'extra': op == '==' and re.fullmatch(NAME, lit)}[kind]
+        if not ok:
             bad('unsupported marker')
-        return (left == right) == (op == '==')
+        return ('cmp', var, op, lit)
 
-    def conj():
-        result = atom()
-        while tokens[at[0]] == 'and':
+    def chain(word, sub, depth):
+        nodes = [sub(depth)]
+        while tokens[at[0]] == word:
             take()
-            result = atom() and result
-        return result
+            nodes.append(sub(depth))
+        return nodes[0] if len(nodes) == 1 else (word, nodes)
 
-    def expr():
-        result = conj()
-        while tokens[at[0]] == 'or':
-            take()
-            result = conj() or result
-        return result
+    def expr(depth):
+        if depth > 8:
+            bad('unsupported marker')
+        return chain('or', lambda d: chain('and', atom, d), depth)
 
-    result = expr()
+    node = expr(0)
     if tokens[at[0]] is not None:
         bad('unsupported marker')
-    return result
+    return node
+
+
+def evaluate(node, env):
+    if node[0] == 'or':
+        return any(evaluate(n, env) for n in node[1])
+    if node[0] == 'and':
+        return all(evaluate(n, env) for n in node[1])
+    _, var, op, lit = node
+    if MARKER_VARS[var] == 'version':
+        return satisfies(env[var], ((op, lit, False),))
+    if var == 'extra':
+        return canon(env[var]) == canon(lit)
+    return (env[var] == lit) == (op == '==')
 
 
 def requirement(text):
-    left, _, mark = text.partition(';')
-    m = re.fullmatch(r'\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?:\[([^\]]*)\])?\s*(.*?)\s*', left)
-    if m is None or m[3].startswith('@'):
+    """Requires-Dist line -> (name, extras, specifier clauses, marker AST or None). Strict syntax only."""
+    plain(text, 'unsupported requirement')
+    w = r'[ \t]*'
+    m = re.fullmatch(rf'{w}({NAME}){w}(?:\[{w}((?:{NAME})(?:{w},{w}{NAME})*)?{w}\])?{w}(\([^()]*\)|[^;()\[\]]*?){w}(?:;(.*))?',
+                     text, re.ASCII)
+    if m is None or (m[4] is not None and not m[4].strip(' \t')):
         bad('unsupported requirement')
-    spec = m[3][1:-1].strip() if m[3].startswith('(') and m[3].endswith(')') else m[3]
-    extras = {canon(e.strip()) for e in (m[2] or '').split(',') if e.strip()}
-    return canon(m[1]), extras, spec, mark.strip()
+    spec = m[3][1:-1] if m[3].startswith('(') else m[3]
+    extras = frozenset(canon(e.strip(' \t')) for e in (m[2] or '').split(',') if e.strip(' \t'))
+    return canon(m[1]), extras, specifiers(spec), (parse_marker(m[4]) if m[4] is not None else None)
 
 
-def patches(text, host):
-    """Integer patch levels that cover every region the version literals in text can split X.Y.* into.
+def patch_levels(literals, host):
+    """Integer patch levels deciding every comparison against the given python literals for X.Y.p hosts.
 
-    A comparison against a literal X.Y.k[...] can only change value at k, so evaluating
-    0, k-1, k, k+1 for every such k and max(k)+1 decides it for every X.Y.p interpreter.
+    A comparison against X.Y.k can only change value at k, so 0, k-1, k, k+1 for every such k
+    and max(k)+1 cover all regions (literals are N.N or N.N.N by grammar).
     """
     minor = tuple(int(x) for x in host['python'].split('.'))
     levels = {0}
-    for literal in re.findall(r'[0-9][0-9A-Za-z.!+]*', text):
-        m = VERSION.fullmatch(literal.rstrip('.'))
-        if m is None or m[1]:
-            continue
-        parts = tuple(int(x) for x in m[2].split('.'))
+    for literal in literals:
+        parts = tuple(int(x) for x in literal.split('.'))
         if parts[:2] == minor and len(parts) > 2:
             levels |= {max(parts[2] - 1, 0), parts[2], parts[2] + 1}
     return sorted(levels | {max(levels) + 1})
 
 
+def marker_literals(node):
+    if node[0] in ('or', 'and'):
+        return [x for n in node[1] for x in marker_literals(n)]
+    return [node[3]] if node[1] == 'python_full_version' else []
+
+
 def environments(host, extra='', levels=(0,)):
     """Marker environments for each sampled patch level; decisions must agree."""
-    base = dict(HOSTS[(host['os'], host['arch'])], python_version=host['python'], extra=extra,
-                implementation_name='cpython', platform_python_implementation='CPython')
-    return [dict(base, python_full_version=f"{host['python']}.{p}", implementation_version=f"{host['python']}.{p}")
-            for p in levels]
+    plat = HOSTS[(host['os'], host['arch'])]
+    base = dict(sys_platform=plat['sys_platform'], platform_system=plat['platform_system'], python_version=host['python'],
+                extra=extra, implementation_name='cpython', platform_python_implementation='CPython')
+    return [dict(base, python_full_version=f"{host['python']}.{p}") for p in levels]
 
 
-def applies(mark, host, extras):
-    if not mark:
+def applies(node, host, extras):
+    if node is None:
         return True
     result = False
-    levels = patches(mark, host)
-    for extra in sorted(extras | {''}):   # each requested extra is decided separately
-        decisions = {marker(mark, env) for env in environments(host, extra, levels)}
+    levels = patch_levels(marker_literals(node), host)
+    for extra in sorted(set(extras) | {''}):   # each requested extra is decided separately
+        decisions = {evaluate(node, env) for env in environments(host, extra, levels)}
         if len(decisions) != 1:
             bad('undecidable marker')   # differs within the supported patch range
         result = result or True in decisions
     return result
+
+
+def python_ok(spec, host):
+    """Requires-Python holds for every X.Y.p host (decided at the boundary patch levels)."""
+    clauses = specifiers(spec, python=True)
+    return all(satisfies(f"{host['python']}.{p}", clauses) for p in patch_levels([t for _, t, _ in clauses], host))
 
 
 # ---- wheel tags ----
@@ -407,17 +443,19 @@ def verify_assets(raw, assets):
                  {tuple(t.split('-')) for t in wheel.get_all('Tag') or []} == tags and
                  len(wheel.get_all('Wheel-Version') or []) == 1 and
                  re.fullmatch(r'1\.[0-9]+', wheel['Wheel-Version'].strip(), re.ASCII) is not None, 'wheel metadata')
-            needs = meta.get('Requires-Python') or ''
-            gate(all(satisfies(f"{host['python']}.{x}", needs) for x in patches(needs, host)), 'requires python')
-            dists[dist] = (ver, meta.get_all('Requires-Dist') or [])
+            needs = meta.get_all('Requires-Python') or ['']
+            if len(needs) != 1:
+                bad('unsupported specifier')
+            gate(python_ok(needs[0], host), 'requires python')
+            # Every Requires-Dist line is parsed strictly before any marker is evaluated.
+            dists[dist] = (ver, [requirement(line) for line in meta.get_all('Requires-Dist') or []])
         reached, todo = {}, [(APP, frozenset())]
         while todo:
             dist, extras = todo.pop()
             if extras <= reached.get(dist, frozenset()) and dist in reached:
                 continue
             reached[dist] = reached.get(dist, frozenset()) | extras
-            for line in dists[dist][1]:
-                name, want, spec, mark = requirement(line)
+            for name, want, spec, mark in dists[dist][1]:
                 if applies(mark, host, set(reached[dist])):
                     gate(name in dists and satisfies(dists[name][0], spec), 'missing dependency')
                     todo.append((name, frozenset(want)))
@@ -511,11 +549,14 @@ def check_launch(launch, host):
          'isolated launch')
 
 
-def verify_reports(payload, bound, reports, expected):
+def verify_reports(payload, bound, reports, expected, stable):
+    """stable: protected digest of the current production record (stable.lock), or None only before the first set."""
     p = validate(payload)
     gate(bound['payload_sha256'] == sha(payload) and bound['rows'] == {k: sha(encode(v)) for k, v in p['rows'].items()} and
          set(reports) == set(expected) == set(p['rows']), 'required reports')
-    checks = set(BASE_CHECKS) | ({'rollback'} if p['baseline_sha256'] else set())
+    # The candidate's baseline claim must equal protected state; a stable set makes rollback mandatory.
+    gate(p['baseline_sha256'] == stable, 'protected baseline')
+    checks = set(BASE_CHECKS) | ({'rollback'} if stable is not None else set())
     entries = set()
     for row, raw in sorted(reports.items()):
         e = decode(raw)
@@ -529,12 +570,14 @@ def verify_reports(payload, bound, reports, expected):
         check_launch(e['launch'], spec['host'])
         entries.add(e['launch']['entry_sha256'])
     gate(len(entries) == 1, 'package entry')
-    return dict(schema=SCHEMA, audience='kapa-production', binding=bound, reports=expected)
+    return dict(schema=SCHEMA, audience='kapa-production', binding=bound, reports=expected, baseline_sha256=stable)
 
 
-def publication(result, sequence, withdrawn):
+def publication(result, sequence, withdrawn, stable):
+    """stable: the same protected digest given to verify_reports. Only sequence 1 may have no baseline."""
     gate(type(sequence) is int and sequence > 0 and type(withdrawn) is list and
          all(type(i) is int and 0 < i < sequence for i in withdrawn) and withdrawn == sorted(set(withdrawn)), 'promotion sequence')
+    gate(result.get('baseline_sha256', 0) == stable and (stable is not None) == (sequence > 1), 'promotion baseline')
     return dict(result, sequence=sequence, withdrawn_sequences=withdrawn,
                 notes_url=f'https://kapanet-dev.github.io/updates/sets/{sequence}/')
 
