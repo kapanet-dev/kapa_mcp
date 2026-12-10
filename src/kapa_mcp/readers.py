@@ -21,6 +21,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from typing import TYPE_CHECKING
 
+from .basis import original_basis
 from .config import DEFAULT_LAYOUT, repository_location, validate_layout
 
 if TYPE_CHECKING:
@@ -793,7 +794,7 @@ class Catalog:
                             continue
                         result = self._envelope(repo, path, digest, state, self._question_meta(text))
                         result.update(id=f"edu/{number}/{folder}/{directory.name}/{file.stem}",
-                                      score=score, excerpt=text[:600])
+                                      score=score, excerpt=text[:600], basis=original_basis(number))
                         items.append(result)
         items.sort(key=lambda x: (-x["score"], x["id"]))
         return {**_page(items, limit, offset), "warnings": warnings, "repositories": states}
@@ -829,7 +830,9 @@ class Catalog:
         if any(kapa.get(k) != v for k, v in (("exam", exam), ("subject", subject), ("round", round_))) or kapa.get("seq") != str(int(seq)):
             raise ValueError("Question metadata does not match its ID")
         result = self._envelope(repo, path, digest, self._git_state(repo), meta)
-        result.update(id=question_id, content=text, common_content=None, answer=None)
+        # Only original fragments are read; revised ledgers are not applied here.
+        result.update(id=question_id, content=text, common_content=None, answer=None,
+                      basis=original_basis(exam))
         common = f"{subject}/{round_}/00.tex"
         if (self._root(repo) / common).exists():
             value, common_hash = self._read(repo, common)
