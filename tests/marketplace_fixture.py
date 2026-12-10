@@ -131,6 +131,22 @@ def staged_candidate(tmp, slots=('B',), client_version='2.1.0', stable=None):
     return out
 
 
+def production_record(tag, sequence=1, withdrawn=(), stable_record=None):
+    """promotion.v2.json bytes of an earlier production set, made by the hub `publication` itself
+    (so every chain step passes its own high-water/withdrawal gates) and encoded as promote writes it.
+
+    stable_record: the record this earlier set replaced (None only for sequence 1).
+    """
+    n = sum(map(int, tag[1:].split('.'))) + sequence
+    candidate = dict(repo=REPO, workflow='.github/workflows/candidate-stage.yml', tag=tag, commit=f'{n:x}'.rjust(40, '1'),
+                     run=n, attempt=1, artifact_id=n, artifact_sha256=sha(tag.encode()))
+    rows = {row: sha(f'{tag}/{row}'.encode()) for row in ROWS}
+    bound = dict(candidate=candidate, payload_sha256=sha(b'payload '+tag.encode()), package_sha256=sha(b'package '+tag.encode()), rows=rows)
+    result = dict(schema=v2.SCHEMA, audience='kapa-production', binding=bound, reports={row: sha(row.encode()) for row in ROWS},
+                  baseline_sha256=None if stable_record is None else sha(stable_record))
+    return v2.encode(v2.publication(result, sequence, list(withdrawn), stable_record))
+
+
 def zip_dir(directory):
     """Bytes of an upload-artifact style zip of a directory's contents."""
     buf = io.BytesIO()

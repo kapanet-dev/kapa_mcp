@@ -32,6 +32,10 @@ class GitHub:
         with path.open('xb') as stream:
             subprocess.run(['gh','api',f'repos/{REPO}/actions/artifacts/{identifier}/zip'], stdout=stream, check=True)
 
+    def asset(self, identifier, path):
+        with path.open('xb') as stream:
+            subprocess.run(['gh','api','-H','Accept: application/octet-stream',f'repos/{REPO}/releases/assets/{identifier}'], stdout=stream, check=True)
+
     def attach(self, tag, path):
         subprocess.run(['gh','release','upload',tag,str(path),'--repo',REPO],check=True)
 
@@ -89,7 +93,10 @@ def promote(api, sink, approval, directory, tag, mode):
     # from the protected approval, never from the candidate; None only before the first set.
     stable=approval['stable_sha256']
     promotion=v2.verify_reports(payload,bound,reports,approval['report_digests'],stable)
-    promotion=v2.publication(promotion,approval['sequence'],approval['withdrawn_sequences'],stable)
+    # The hub checks the new set against the record bytes themselves (sequence high-water,
+    # monotone withdrawals, rollback withdrawal), read from the stable Release, not the candidate.
+    record=stable_record(api,approval,directory)
+    promotion=v2.publication(promotion,approval['sequence'],approval['withdrawn_sequences'],record)
     (files/'promotion.v2.json').write_bytes(v2.encode(promotion))
     locks=json.loads(manifest.read_bytes()); name=locks['B']['wheel']; wheel=files/('B-'+name)
     need(name==f'kapa_mcp-{tag[1:]}-py3-none-any.whl' and digest(wheel)==locks['B']['files'][name]['sha256'],'release wheel')
@@ -104,6 +111,24 @@ def promote(api, sink, approval, directory, tag, mode):
     remote={a['name']:(a['size'],a['digest']) for a in snapshots if a['state']=='uploaded'}
     for p in files.iterdir(): need(remote.get(p.name)==(p.stat().st_size,'sha256:'+digest(p)),'release asset digest')
     if mode=='publish': sink.submit(wheel,name)
+
+
+def stable_record(api, approval, directory):
+    """Bytes of the current production record: `promotion.v2.json` of the published immutable
+    Release `stable_release_id` named by the protected approval, accepted only if their SHA-256
+    is the approved `stable_sha256`. None (with no Release) only before the first set."""
+    stable,rid=approval['stable_sha256'],approval['stable_release_id']
+    if stable is None:
+        need(rid is None,'stable release id'); return None
+    need(type(rid) is int and rid>0 and rid!=approval['release_id'],'stable release id')
+    r=api.get('releases/'+str(rid))
+    need(r['id']==rid and r['draft'] is False and r['immutable'] is True,'protected stable release')
+    found=[a for a in r['assets'] if a['name']=='promotion.v2.json' and a['state']=='uploaded']
+    need(len(found)==1 and found[0]['digest']=='sha256:'+stable,'stable record asset')
+    path=directory/'stable-promotion.v2.json'; api.asset(found[0]['id'],path)
+    raw=path.read_bytes()
+    need(hashlib.sha256(raw).hexdigest()==stable,'stable record digest')
+    return raw
 
 
 def verification_view(files, view, manifest):

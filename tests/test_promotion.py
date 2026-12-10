@@ -17,7 +17,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 import promote_candidate as pc
 import stage_candidate as sc
-from marketplace_fixture import CLOSURES, VERSIONS, reports, staged_candidate, v2, zip_dir
+from marketplace_fixture import CLOSURES, VERSIONS, production_record, reports, staged_candidate, v2, zip_dir
 
 
 def sha(b): return hashlib.sha256(b).hexdigest()
@@ -25,11 +25,19 @@ def sha(b): return hashlib.sha256(b).hexdigest()
 
 class APIs:
     def __init__(self,tmp):
-        self.tmp=tmp; self.responses={}; self.archives={}; self.pypi=[]; self.assets={}
+        self.tmp=tmp; self.responses={}; self.archives={}; self.pypi=[]; self.assets={}; self.published={}
         self.release=dict(id=9,tag_name='v0.3.0',draft=True,immutable=False,assets=[])
         self.responses['releases/9']=self.release
     def get(self,path): return self.responses[path]
     def download(self,aid,path): path.write_bytes(self.archives[aid])
+    def asset(self,aid,path):
+        with path.open('xb') as f: f.write(self.published[aid])
+    def protect(self,record,rid=8,tag=None):
+        """Publish `record` as promotion.v2.json of the immutable stable Release `rid` (protected state)."""
+        tag=tag or v2.decode(record)['binding']['candidate']['tag']; aid=rid*10+1; self.published[aid]=record
+        self.responses[f'releases/{rid}']=dict(id=rid,tag_name=tag,draft=False,immutable=True,
+            assets=[dict(id=aid,name='promotion.v2.json',size=len(record),digest='sha256:'+sha(record),state='uploaded')])
+        return rid
     def attach(self,tag,path):
         assert self.release['draft'] and tag==self.release['tag_name'] and path.name not in self.assets
         b=path.read_bytes(); self.assets[path.name]=b
@@ -42,15 +50,17 @@ class APIs:
         return dict(commit='a'*40,run=run,attempt=1,artifact_id=id,artifact_sha256=sha(raw))
 
 
-def approval(api,c,payload,package=b'package',edit=None):
-    stable=v2.decode(payload)['baseline_sha256']  # the protected stable.lock digest the payload was produced with
+def approval(api,c,payload,package=b'package',edit=None,sequence=None,withdrawn=(),stable_release=8):
     """Protected inputs: approval values come from the reviewer, never from the candidate."""
+    stable=v2.decode(payload)['baseline_sha256']  # the protected stable.lock digest the payload was produced with
+    if sequence is None:
+        sequence=1 if stable is None else v2.decode(api.published[stable_release*10+1])['sequence']+1
     bound=v2.binding(payload,c,sha(package),api.tmp/'candidate'/'B'); found=reports(payload,bound)
     if edit: edit(found)
     e=v2.encode(dict(reports=found))
     with ZipFile(api.tmp/'proof.zip','w') as z:z.writestr('evidence.json',e)
     u=api.artifact(6,11,'.github/workflows/update-u4.yml','u4',(api.tmp/'proof.zip').read_bytes())
-    return dict(sequence=1 if stable is None else 2,withdrawn_sequences=[],stable_sha256=stable,candidate=c,u4=u,required_rows=bound['rows'],package_sha256=sha(package),
+    return dict(sequence=sequence,withdrawn_sequences=list(withdrawn),stable_sha256=stable,stable_release_id=None if stable is None else stable_release,candidate=c,u4=u,required_rows=bound['rows'],package_sha256=sha(package),
                 payload_sha256=sha(payload),report_digests={k:sha(v2.encode(v)) for k,v in found.items()},release_id=9,evidence_sha256=sha(e))
 
 
@@ -61,8 +71,11 @@ def candidate(tmp_path,request,monkeypatch):
     # Contract v2 publication is off in code; these in-memory runs model the switched-on gate.
     monkeypatch.setattr(pc,'V2_PUBLICATION',True)
     api=APIs(tmp_path);tag='v0.3.0';api.responses['commits/'+tag]={'sha':'a'*40}
-    # With a baseline release there is also a current production set (stable.lock digest).
-    staged=staged_candidate(tmp_path,sc.slots(),stable=None if request.param is None else sha(b'stable.lock')); archive=tmp_path/'candidate.zip'; archive.write_bytes(zip_dir(staged))
+    # With a baseline release there is also a current production set: the earlier release's
+    # protected promotion.v2.json (sequence 1), whose digest is stable.lock.
+    record=None if request.param is None else production_record('v'+VERSIONS['A'])
+    if record: api.protect(record)
+    staged=staged_candidate(tmp_path,sc.slots(),stable=record and sha(record)); archive=tmp_path/'candidate.zip'; archive.write_bytes(zip_dir(staged))
     c=dict(api.artifact(5,10,sc.WF,'candidate',archive.read_bytes()),repo=pc.REPO,tag=tag,workflow=sc.WF)
     return api,approval(api,c,(staged/'payload.v2.json').read_bytes())
 

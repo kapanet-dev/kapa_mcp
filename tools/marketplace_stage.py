@@ -15,7 +15,7 @@ import marketplace_v2 as v2  # noqa: E402  (byte-for-byte copy of the hub verifi
 
 # SHA-256 of the hub's tools/update_sync/marketplace_v2.py that tools/vendor/ copies.
 # The single pin: update it (and the vendored bytes) together when the hub file changes.
-VERIFIER_SHA256 = 'e7b0ef051f32968bf875cd581e0e48454e86677530b0bd0df39f0190ddf7f387'
+VERIFIER_SHA256 = '4e83a4f0ec7bd831b95b1e4eafeb68b188a7464f878922aa1ef694de2f58d94d'
 
 
 def check_verifier():
