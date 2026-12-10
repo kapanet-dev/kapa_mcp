@@ -227,10 +227,10 @@ class RenderTests(unittest.TestCase):
 
     def test_original_notice_edit_is_job_local_and_requires_reviewed_heading(self):
         from kapa_mcp.basis import ORIGINAL_NOTICE, notice_tex
-        checkout = (self.repo / "tools" / "build.py").read_bytes()
+        checkout = self.builder.read_bytes()
         job = self._wait(self._start())
         self.assertEqual(job["status"], "succeeded", job)
-        self.assertEqual((self.repo / "tools" / "build.py").read_bytes(), checkout)
+        self.assertEqual(self.builder.read_bytes(), checkout)
         entry = next(i for i in job["inputs"] if i["path"] == "tools/build.py")
         self.assertEqual(entry["sha256"], hashlib.sha256(checkout).hexdigest())
         copied = (self.settings.jobs_dir / job["job_id"] / "snapshot/tools/build.py").read_text(encoding="utf-8")
@@ -243,7 +243,7 @@ class RenderTests(unittest.TestCase):
             body = FAKE_BUILD.replace("MODE", mode)
             if "TWICE" not in mode:
                 body = body.replace("\\section*", "\\subsection*")
-            (self.repo / "tools" / "build.py").write_text(body, encoding="utf-8", newline="\n")
+            self.builder.write_text(body, encoding="utf-8", newline="\n")
             self._patch("kapa_mcp.render._BUILD_HASHES", new={hashlib.sha256(body.encode()).hexdigest()})
             with self.assertRaisesRegex(render.RenderError, "round heading was not found exactly once"):
                 self._start()
