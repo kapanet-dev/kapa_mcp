@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = 'b23dc7e9e8b95998a634156db94c01c193f611c7'
 BASE_WHEEL = 'https://files.pythonhosted.org/packages/4c/43/40dce25ac348738b942efa3c11e72e0dc8e928595a2eb21db042a73018b1/kapa_mcp-0.2.1-py3-none-any.whl'
 BASE_HASH = '0dddcd56d5ef4e8fb4ce41041fce1d48aeed99d06b5f5b5bbb74cfe3e584602b'
-REPOS = {'kapa_edu_1', 'kapa_edu_2', 'kapa_skills', 'kapa_knowledge'}
+LAYOUTS = {'legacy': {'kapa_edu_1', 'kapa_edu_2', 'kapa_skills', 'kapa_knowledge'},
+           'kapa_exam-first-second-shared': {'kapa_exam', 'kapa_skills', 'kapa_knowledge'}}
 WF = '.github/workflows/candidate-stage.yml'
 
 
@@ -30,6 +31,11 @@ def check_baseline(actual):
 
 def check_head(actual, expected):
     need(actual == expected, 'installed revision')
+
+
+def check_snapshot(slot, layout, pins):
+    """Slot A is the legacy 0.2.1 baseline; slot B may carry either known layout."""
+    need(layout in LAYOUTS and (slot == 'B' or layout == 'legacy') and set(pins) == LAYOUTS[layout], 'snapshot set')
 
 
 def check_lock(lock, skills):
@@ -99,8 +105,9 @@ def stage(out, dist, tag, mirrors=None):
         run('uv','export','--frozen','--no-dev','--no-emit-project','--format','requirements-txt','--output-file',req,cwd=work)
         run(sys.executable,'-I','-m','pip','--isolated','download','--only-binary=:all:','--require-hashes','--index-url','https://pypi.org/simple','--dest',assets,'-r',req,cwd=work)
         with ZipFile(wheel) as z:
-            pins = json.loads(z.read('kapa_mcp/upstream_pins.json'))['repositories']
-        need(set(pins) == REPOS,'snapshot set')
+            manifest = json.loads(z.read('kapa_mcp/upstream_pins.json'))
+        pins = manifest['repositories']
+        check_snapshot(slot, manifest.get('layout', 'legacy'), pins)
         for repo, pin in pins.items():
             url = 'https://github.com/kapanet-dev/'+repo; rev = pin['commit']
             need(pin['url'] == url and re.fullmatch('[0-9a-f]{40}',rev),'invalid pin')
