@@ -24,6 +24,7 @@ def fixture(tmp):
             locks[slot] = {'files':{'x.whl':{'size':len(data),'sha256':hashlib.sha256(data).hexdigest(),
                 'url':f'https://github.com/kapanet-dev/kapa_mcp/releases/download/v1.2.3/{slot}-x.whl'}}}
         z.writestr('closures.json',json.dumps(locks))
+        z.writestr('payload.v2.json',b'{}')  # handed off verbatim; the hub verifier judges it later
     identity = dict(repo='kapanet-dev/kapa_mcp',workflow=stage.WF,run=48,attempt=2,tag='v1.2.3',commit='1'*40,
                     artifact_id=125,artifact_sha256=stage.digest(archive))
     return archive, identity
@@ -50,7 +51,40 @@ def test_exact_export(tmp_path):
     transfer.handoff(expected,expected,archive,dest)
     with ZipFile(archive) as z:
         for slot in stage.slots(): assert (dest/(slot+'-x.whl')).read_bytes()==z.read(slot+'/x.whl')
-        assert (dest/'closures.json').read_bytes()==z.read('closures.json')
+        for name in ('closures.json','payload.v2.json'): assert (dest/name).read_bytes()==z.read(name)
+
+
+def test_handoff_requires_v2_payload(tmp_path):
+    archive,expected=fixture(tmp_path); bare=tmp_path/'bare.zip'
+    with ZipFile(archive) as src, ZipFile(bare,'w') as dst:
+        for name in src.namelist():
+            if name!='payload.v2.json': dst.writestr(name,src.read(name))
+    expected['artifact_sha256']=stage.digest(bare)
+    with pytest.raises(ValueError,match='missing v2 payload'): transfer.handoff(expected,expected,bare,tmp_path/'out')
+    assert not (tmp_path/'out').exists()
+
+
+@pytest.mark.parametrize('text,reason',[('','row set'),('linux/x86_64 linux/x86_64','row set'),
+    ('windows/arm64','unsupported platform'),('freebsd/x86_64','unsupported platform'),('linux-x86-64','unsupported platform')])
+def test_rows_reject_unsupported_platforms(text,reason):
+    with pytest.raises(ValueError,match=reason): stage.parse_rows(text)
+
+
+def test_rows_match_hub_hosts():
+    from marketplace_stage import v2
+    assert {tuple(k.split('/')) for k in stage.PLATFORMS}==set(v2.HOSTS)
+    # The uv resolver target of each row names that row's OS/arch.
+    for key,target in stage.PLATFORMS.items():
+        os_name,arch=key.split('/')
+        assert {'windows':'windows','linux':'manylinux_2_28','macos':'apple-darwin'}[os_name] in target
+        assert target.startswith({'x86_64':'x86_64','aarch64':'aarch64','arm64':'aarch64'}[arch]), key
+    assert stage.parse_rows('windows/x86_64 linux/x86_64')==['linux/x86_64','windows/x86_64']
+
+
+def test_locked_requirements_need_hashes():
+    h='1'*64
+    assert stage.locked_requirements(f"Foo_Bar==1.0 ; sys_platform == 'win32' \\\r\n    --hash=sha256:{h}\n")=={'foo-bar':('1.0',[h])}
+    with pytest.raises(ValueError,match='unhashed lock'): stage.locked_requirements('foo==1.0\n')
 
 
 @pytest.mark.parametrize('path,guard',[
@@ -67,6 +101,10 @@ def test_exact_export(tmp_path):
     ('publish-mcp-registry.yml','cmp "$RUNNER_TEMP/$bundle" "registry-dist/$bundle"'),
     ('candidate-stage.yml','environment: candidate-staging'),('candidate-stage.yml','on: workflow_dispatch'),
     ('candidate-stage.yml','python -I -B tools/stage_candidate.py'),
+    ('candidate-stage.yml','--rows "$MARKETPLACE_ROWS"'),
+    ('candidate-stage.yml','MARKETPLACE_ROWS: ${{ vars.MARKETPLACE_ROWS }}'),
+    ('candidate-stage.yml','python -I -B tools/marketplace_stage.py'),
+    ('candidate-stage.yml','python -I -B tools/vendor/marketplace_v2.py'),
 ])
 def test_workflow_guard_and_mutation(path,guard):
     text=(ROOT/'.github/workflows'/path).read_text('utf-8')

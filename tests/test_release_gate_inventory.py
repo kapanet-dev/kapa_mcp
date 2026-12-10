@@ -20,7 +20,7 @@ import promote_candidate as pc
 
 
 def witnesses(tmp):
-    f=tmp/'f';f.write_bytes(b'x');fake=SimpleNamespace(is_symlink=lambda:True)
+    f=tmp/'f';f.write_bytes(b'x');g=tmp/'g';g.write_bytes(b'y');fake=SimpleNamespace(is_symlink=lambda:True)
     invalid='0'*64; ident=dict(repo=pc.REPO,workflow=sc.WF,tag='v0.3.0',commit='a'*40,artifact_sha256=invalid,run=1,attempt=1,artifact_id=1)
     return {
         'baseline wheel digest':dict(actual=invalid,BASELINE={'sha256':'1'*64}),'installed revision':dict(actual='x',expected='y'),
@@ -47,8 +47,11 @@ def witnesses(tmp):
         'authorization artifact contents':dict(z=SimpleNamespace(namelist=lambda:['x'])),
         'unexpected proof contents':dict(z=SimpleNamespace(namelist=lambda:['x'])),
         'U4 evidence digest':dict(raw=b'x',approval={'evidence_sha256':invalid}),
-        'unverified U4 closure':dict(evidence={'candidate':{}},c=ident),
-        'untested closures':dict(manifest=f,evidence={'closures_sha256':invalid}),
+        'row set':dict(keys=[]),'unsupported platform':dict(keys=['linux/riscv64']),'unhashed lock':dict(m=None),
+        'row resolution':dict(m=None,names=[],pins={'alpha':'1.0'}),'conflicting row wheel':dict(q=f,p=g),
+        'no rehearsal row':dict(row=None),'missing v2 payload':dict(z=SimpleNamespace(namelist=lambda:['closures.json'])),
+        'v2 publication disabled':dict(mode='publish',V2_PUBLICATION=False),
+        'ledger inside trial directory':dict(outside=lambda ledger,directory:False,ledger=None,directory=tmp),
         'release wheel':dict(name='wrong.whl',tag='v0.3.0'),
         'release identity':dict(release={'id':1},approval={'release_id':2},tag='v0.3.0'),
         'attach requires draft':dict(release={'draft':False}),

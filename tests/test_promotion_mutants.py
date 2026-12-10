@@ -35,6 +35,7 @@ def compile_mutant(label):
     Remove().visit(tree); assert len(replaced)==1
     ns={'__name__':'_mutant','__file__':str(Path(pc.__file__).resolve())}
     exec(compile(tree,'<release-gate-mutant>','exec'),ns)
+    ns['V2_PUBLICATION']=True  # the switched-on gate, as in the fixture
     return ns['promote']
 
 

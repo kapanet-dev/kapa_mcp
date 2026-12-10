@@ -37,9 +37,10 @@ def handoff(expected, actual, archive, destination):
                 with z.open(member) as src, p.open('xb') as dst:
                     shutil.copyfileobj(src,dst)
                 need(p.stat().st_size == info['size'] and digest(p) == info['sha256'], 'wrong release bytes')
-        if 'payload.v2.json' in z.namelist():
-            members.add('payload.v2.json')
-            (stage/'payload.v2.json').write_bytes(z.read('payload.v2.json'))
+        # Contract v2 is mandatory: a candidate without the producer's payload cannot be handed off.
+        need('payload.v2.json' in z.namelist(), 'missing v2 payload')
+        members.add('payload.v2.json')
+        (stage/'payload.v2.json').write_bytes(z.read('payload.v2.json'))
         entries = [i.filename for i in z.infolist() if not i.is_dir()]
         need(sorted(entries) == sorted(members), 'unexpected staging contents')
         (stage/'closures.json').write_bytes(manifest)
