@@ -12,10 +12,15 @@ import sys
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from marketplace_stage import v2
 from stage_candidate import WF, digest, need
 from staged_handoff import handoff
 
 REPO = 'kapanet-dev/kapa_mcp'
+# Contract v2 publication stays off until the merged hub + MCP SHA combination has been
+# re-verified (hub first, vendored verifier hash re-checked, then MCP). Flip only in a
+# reviewed PR; there is no environment or flag override.
+V2_PUBLICATION = False
 
 
 class GitHub:
@@ -55,6 +60,7 @@ def artifact(api, receipt, workflow, prefix, directory):
 
 def promote(api, sink, approval, directory, tag, mode):
     """Approval comes solely from protected environment, not the Release or either zip."""
+    need(mode!='publish' or V2_PUBLICATION,'v2 publication disabled')
     c=approval['candidate']; u=approval['u4']
     need(c['repo']==REPO and c['workflow']==WF and c['tag']==tag and re.fullmatch(r'v\d+\.\d+\.\d+',tag) and tag!='v0.2.1','protected candidate tag')
     need(api.get('commits/'+tag)['sha']==c['commit'],'tag target')
@@ -65,12 +71,26 @@ def promote(api, sink, approval, directory, tag, mode):
         need(z.namelist()==['evidence.json'],'unexpected proof contents')
         raw=z.read('evidence.json')
     need(hashlib.sha256(raw).hexdigest()==approval['evidence_sha256'],'U4 evidence digest')
-    evidence=json.loads(raw)
-    need(evidence['candidate']==c and evidence['row']==approval['row'] and evidence['checks']==
-         dict.fromkeys(('install','update','verify','rollback','interrupted_recovery'),True) and
-         all(v is True for v in evidence['checks'].values()),'unverified U4 closure')
     files=directory/'release-files'; handoff(c,candidate_identity(c,run),candidate,files)
-    manifest=files/'closures.json'; need(digest(manifest)==evidence['closures_sha256'],'untested closures')
+    manifest=files/'closures.json'
+    # v2 is mandatory in the live gate: a v1 approval cannot select a fallback.
+    payload=(files/'payload.v2.json').read_bytes()
+    locks=json.loads(manifest.read_bytes()); b=locks['B']
+    # The hub verifier re-reads the real staged bytes (sizes, digests, bundle heads, per-row closure).
+    bound=v2.binding(payload,c,approval['package_sha256'],verification_view(files,directory/'verify-B',b['files']))
+    p=v2.decode(payload)
+    v2.gate(p['files']==b['files'] and p['pins']==b['pins'] and p['wheel']==b['wheel'] and
+            {k:r['files'] for k,r in p['rows'].items()}=={k:r['files'] for k,r in b['rows'].items()}, 'untested closures')
+    v2.gate(bound['rows']==approval['required_rows'] and v2.sha(payload)==approval['payload_sha256'], 'unverified U4 closure')
+    evidence=v2.decode(raw)
+    v2.gate(type(evidence) is dict and set(evidence)=={'reports'} and type(evidence['reports']) is dict, 'U4 evidence shape')
+    reports={k:v2.encode(v) for k,v in evidence['reports'].items()}
+    # Rollback baseline = protected digest of the current production record (stable.lock),
+    # from the protected approval, never from the candidate; None only before the first set.
+    stable=approval['stable_sha256']
+    promotion=v2.verify_reports(payload,bound,reports,approval['report_digests'],stable)
+    promotion=v2.publication(promotion,approval['sequence'],approval['withdrawn_sequences'],stable)
+    (files/'promotion.v2.json').write_bytes(v2.encode(promotion))
     locks=json.loads(manifest.read_bytes()); name=locks['B']['wheel']; wheel=files/('B-'+name)
     need(name==f'kapa_mcp-{tag[1:]}-py3-none-any.whl' and digest(wheel)==locks['B']['files'][name]['sha256'],'release wheel')
     release=api.get('releases/'+str(approval['release_id']))
@@ -84,6 +104,17 @@ def promote(api, sink, approval, directory, tag, mode):
     remote={a['name']:(a['size'],a['digest']) for a in snapshots if a['state']=='uploaded'}
     for p in files.iterdir(): need(remote.get(p.name)==(p.stat().st_size,'sha256:'+digest(p)),'release asset digest')
     if mode=='publish': sink.submit(wheel,name)
+
+
+def verification_view(files, view, manifest):
+    """Plain-named B files for the hub verifier, linked (or copied) from the flat release files."""
+    view.mkdir()
+    for name in manifest:
+        try:
+            os.link(files/('B-'+name),view/name)
+        except OSError:
+            shutil.copyfile(files/('B-'+name),view/name)
+    return view
 
 
 def candidate_identity(c,run):
