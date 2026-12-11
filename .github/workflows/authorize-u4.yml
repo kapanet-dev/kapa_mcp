@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Issue the single-use U4 grant for one PENDING `update-u4.yml` run/attempt (dispatch that run
+# first; its claim job waits for the `candidate-u4` environment). The grant binds the staged
+# candidate, the frozen kapa_skills plugin package and that run/attempt. It is evidence for the
+# reviewer, not an authority: the reviewer copies its receipt and digest into U4_PROTECTED.
+name: Authorize U4 rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      u4_run:
+        description: 'Run ID of the pending update-u4.yml run on this tag'
+        required: true
+      u4_attempt:
+        description: 'Attempt of that run'
+        required: true
+        default: '1'
+      ttl_minutes:
+        description: 'Grant lifetime in minutes (1-720)'
+        required: true
+        default: '120'
+permissions: {}
+jobs:
+  issue:
+    if: github.repository == 'kapanet-dev/kapa_mcp' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    environment: u4-authorization
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Bind candidate, plugin package and the pending U4 run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Protected: {"candidate": <staging receipt>, "skills_ref": <40-hex kapa_skills commit>}
+          U4_CANDIDATE: ${{ vars.U4_CANDIDATE }}
+          U4_RUN: ${{ inputs.u4_run }}
+          U4_ATTEMPT: ${{ inputs.u4_attempt }}
+          U4_TTL_MINUTES: ${{ inputs.ttl_minutes }}
+        run: python -I -B tools/u4_host.py authorize "$RUNNER_TEMP/issue" | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: authorization-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/issue/out/authorization.json
+          if-no-files-found: error
+      - name: Record the issuer receipt for U4_PROTECTED
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+        run: printf 'issuer: commit=%s run=%s attempt=%s artifact_id=%s artifact_sha256=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$ARTIFACT_ID" "$ARTIFACT_DIGEST" >> "$GITHUB_STEP_SUMMARY"

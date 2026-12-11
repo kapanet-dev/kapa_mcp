@@ -17,6 +17,7 @@ TOOLS=Path(__file__).resolve().parents[1]/'tools'
 sys.path.insert(0,str(TOOLS))
 import stage_candidate as sc
 import promote_candidate as pc
+import u4_host as uh
 
 
 def witnesses(tmp):
@@ -61,11 +62,44 @@ def witnesses(tmp):
         'protected stable release':dict(r={'id':1,'draft':True,'immutable':True},rid=1),
         'stable record asset':dict(found=[],stable=invalid),
         'stable record digest':dict(raw=b'x',stable=invalid),
+        # u4_host: protected U4 inputs, remote claim, real-host steps, evidence
+        'protected fields':dict(c=None),'skills refs':dict(s=None),
+        'protected digests':dict(c={'authorization_sha256':'x','stable_sha256':None}),
+        'host versions':dict(c={'claude_version':'x','codex_version':'1.0.0'}),
+        'package files':dict(files={},entry={'files':{'a':'b'}}),'package digest':dict(raw=b'x',entry={'sha256':invalid}),
+        'plugin runtime pin':dict(rt={},c={'repo':1,'tag':1,'commit':1},bound={'payload_sha256':'x'}),
+        'skills checkout':dict(head='a',ref='b',dirty=''),'claim key':dict(key='u4-x'),
+        'rehearsal coordinates':dict(run=0,attempt=1,ttl=1),
+        'pending rehearsal run':dict(u4=dict(id=1,run_attempt=1,repository={'full_name':pc.REPO},path='other',event='workflow_dispatch',head_sha='a',head_branch='v'),
+                                     run=1,attempt=1,c={'commit':'a','tag':'v'}),
+        'rehearsal commit':dict(head='b'*40,cfg={'candidate':{'commit':'a'*40}}),
+        'claimed attempt':dict(claimed={'run':1,'attempt':1},run=1,attempt=2),
+        'remote claim':dict(api=SimpleNamespace(ref_target=lambda r:'b'),run=1,attempt=1,claimed={'binding':{'candidate':{'commit':'a'}}}),
+        'host command failed':dict(r=SimpleNamespace(returncode=1)),
+        'claude marketplace':dict(host=SimpleNamespace(run=lambda *a,**k:'{"outcome":"failed"}'),source='x'),
+        'claude installed version':dict(found=[],lock_entry={'version':'1'}),
+        'claude installed copy':dict(found=[{'installPath':str(tmp)}],lock_entry={'files':{'x':'y'}}),
+        'exactly one plugin:kapa:kapa':dict(kapa={}),
+        'no download before consent':dict(data=SimpleNamespace(iterdir=lambda:[])),
+        'bootstrap status':dict(record={'status':'x'},lock_entry={}),
+        'codex installed version':dict(found=[],lock_entry={'version':'1'}),
+        'codex installed copy':dict(added={'installedPath':str(tmp)},lock_entry={'files':{}}),
+        'codex skill discovery':dict(host=SimpleNamespace(run=lambda *a,**k:'',project=None)),
+        'codex registers no MCP server':dict(host=SimpleNamespace(run=lambda *a,**k:'[{"name":"kapa"}]')),
+        'update changes version':dict(base={'version':'1'},cand={'version':'1'}),
+        'interrupted slot usable':dict(slot=f),'slot recovery':dict(slot=tmp),
+        'runner row':dict(row='x',bound={'rows':{}}),
+        'claim binding':dict(v2=SimpleNamespace(binding=lambda *a:1,sha=lambda r:'x'),payload=None,cfg={'candidate':None},raw=b'',assets=None,bound=2),
+        'claude version':dict(host={'client_version':'1'},cfg={'claude_version':'2'}),
+        'claude host version':dict(claude_version=lambda h:'1',h=None,cfg={'claude_version':'2'}),
+        'codex version':dict(h=SimpleNamespace(run=lambda *a:'codex-cli 0.1.0'),cfg={'codex_version':'0.2.0'}),
+        'missing row report':dict(reports={},bound={'rows':{'a':1}}),
+        'issuer input':dict(issued={}),'missing codex row':dict(codex={},reports={'a':1}),
     }
 
 
 def gates():
-    for module in ('stage_candidate','staged_handoff','promote_candidate','u4_trial'):
+    for module in ('stage_candidate','staged_handoff','promote_candidate','u4_trial','u4_host'):
         for n in ast.walk(ast.parse((TOOLS/(module+'.py')).read_text('utf8'))):
             if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='need':
                 label=n.args[1]; name=label.value if isinstance(label,ast.Constant) else ast.unparse(label)
@@ -74,7 +108,7 @@ def gates():
 
 @pytest.mark.parametrize('module,label,node',list(gates()),ids=[f'{m}:{s}' for m,s,_ in gates()])
 def test_no_surviving_gate_mutant(module,label,node,tmp_path):
-    env={**vars(sc),**vars(pc),**witnesses(tmp_path)[label]}
+    env={**vars(sc),**vars(pc),**(vars(uh) if module=='u4_host' else {}),**witnesses(tmp_path)[label]}
     original=compile(ast.Expression(node),module,'eval')
     with pytest.raises(ValueError):eval(original,env)
     # The same rejecting test must fail when its registered gate is removed.
