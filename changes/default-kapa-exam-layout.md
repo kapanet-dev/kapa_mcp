@@ -1,1 +1,0 @@
-- 기본 레이아웃과 번들 핀을 `kapa_exam-first-second-shared`(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)로 전환했다(마이그레이션 3단계). `KAPA_LAYOUT` 기본값도 같다. 문서·문항 ID와 `kapa_edu_1|2` 별칭은 그대로다.

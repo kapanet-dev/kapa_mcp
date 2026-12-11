@@ -1,2 +1,0 @@
-- 문항 출력에 원본·개정 기준 시점 표시를 추가했다(관리자 결정 2026-12-10). `kapa_read_question`과 `kapa_search_questions`의 각 문항에 추가 필드 `basis`(`kind: "original"`, `standard: "exam_time"`, `as_of: null`, `note`, `note_en`, `reference`)가 붙으며 기존 필드는 그대로다. 어댑터는 원본 문항만 읽고 개정 대장은 읽지 않는다.
-  회차·단일 문항 조판과 선택 조판 계획의 PDF는 회차 제목 아래에 kapa_exam(092341f)과 같은 원본 안내를 인쇄한다. 회차·단일 조판은 job 사본 `build.py`의 검토된 회차 제목 문자열 뒤에만 안내를 덧붙이며, 원본 checkout·`_BUILD_HASHES`·핀은 바뀌지 않는다. 서버 instructions와 문항·조판 도구 설명도 이 기준을 사용자에게 밝히도록 안내한다.
