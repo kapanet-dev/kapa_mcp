@@ -349,11 +349,34 @@ def test_u4_ledger_must_outlive_trial_directory(candidate):
         rehearse(api, protected, 20, 1, d, b'package', lambda *args: None, v2.DirectoryLedger(d/'ledger'), now=90)
 
 
-def test_publication_switch_is_off_in_code(monkeypatch):
-    # v2 publication opens only via a reviewed change after the merged SHA combination is verified.
+def test_publication_switch_is_on_in_code_and_still_gated(candidate, monkeypatch):
+    # Switched on in a reviewed PR after the merged hub/MCP/U4 SHA combination was re-verified,
+    # so the tagged commit itself can publish. A literal constant: no environment or flag override.
     tree = ast.parse((ROOT/'tools/promote_candidate.py').read_text('utf8'))
     assigned = [n.value.value for n in tree.body if isinstance(n, ast.Assign) and [t.id for t in n.targets] == ['V2_PUBLICATION']]
-    assert assigned == [False]
+    assert assigned == [True] and pc.V2_PUBLICATION is True
+    api, a = candidate
+    # Publish now passes the switch, but without valid protected inputs it is still refused
+    # before any distribution reaches the PyPI job.
+    with pytest.raises((KeyError, TypeError)):
+        pc.promote(api, api, {}, api.tmp/'empty', fx.TAG, 'publish')
+    refusals = [
+        ('protected candidate tag', lambda x: x['candidate'].update(tag='main')),
+        ('U4 evidence digest', lambda x: x.update(evidence_sha256='0'*64)),
+        ('unverified U4 closure', lambda x: x.update(payload_sha256='0'*64)),
+        ('immutable release required', lambda x: None),  # the Release is still a draft
+    ]
+    for i, (reason, edit) in enumerate(refusals):
+        bad = json.loads(json.dumps(a)); edit(bad)
+        folder = api.tmp/f'refused-{i}'; folder.mkdir()
+        with pytest.raises(ValueError, match=reason):
+            pc.promote(api, api, bad, folder, fx.TAG, 'publish')
+    api.release.update(draft=False, immutable=False)
+    folder = api.tmp/'refused-mutable'; folder.mkdir()
+    with pytest.raises(ValueError, match='immutable release required'):
+        pc.promote(api, api, a, folder, fx.TAG, 'publish')
+    assert not api.pypi and not api.assets
+    # The switch remains the single code-level stop: turned off, publish stops before any API call.
     monkeypatch.setattr(pc, 'V2_PUBLICATION', False)
     with pytest.raises(ValueError, match='v2 publication disabled'):
         pc.promote(None, None, {}, None, fx.TAG, 'publish')
