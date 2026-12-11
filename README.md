@@ -43,7 +43,7 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 
 ## 설치와 실행
 
-기본은 [PyPI](https://pypi.org/project/kapa-mcp/0.3.0/)의 `uvx --python 3.12 kapa-mcp==0.3.0`입니다. **[Windows PowerShell](docs/install.md#windows-powershell)** 또는 **[macOS / Linux bash·zsh](docs/install.md#macos-linux)** 준비 블록부터 [PyPI 설치](docs/install.md#pypi-install)까지 같은 터미널에 순서대로 붙여 넣으세요. 홈 아래에 공개 원본 세 곳(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)과 별도의 조판 출력 폴더를 준비합니다. 경로를 손으로 바꾸거나 토큰을 만들지 않아도 됩니다. `KAPA_WORKSPACE` 또는 `KAPA_JOBS_DIR`가 빠지면 서버가 설정 오류로 종료됩니다.
+기본은 [PyPI](https://pypi.org/project/kapa-mcp/0.3.2/)의 `uvx --python 3.12 kapa-mcp==0.3.2`입니다. **[Windows PowerShell](docs/install.md#windows-powershell)** 또는 **[macOS / Linux bash·zsh](docs/install.md#macos-linux)** 준비 블록부터 [PyPI 설치](docs/install.md#pypi-install)까지 같은 터미널에 순서대로 붙여 넣으세요. 홈 아래에 공개 원본 세 곳(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)과 별도의 조판 출력 폴더를 준비합니다. 경로를 손으로 바꾸거나 토큰을 만들지 않아도 됩니다. `KAPA_WORKSPACE` 또는 `KAPA_JOBS_DIR`가 빠지면 서버가 설정 오류로 종료됩니다.
 
 | 사용할 클라이언트 | 원본 복제 후 선택할 단계 |
 |---|---|
