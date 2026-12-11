@@ -1,1 +1,0 @@
-- 병합된 허브·MCP·U4 SHA 조합을 다시 대조한 뒤 계약 v2 게시 스위치(`V2_PUBLICATION`)를 켜고, U4 행·발급 job에 `contents: read`를 더하고, RELEASING을 실제 승인·환경 설정과 운영 기록 digest에 맞게 고쳤습니다.
