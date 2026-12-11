@@ -16,4 +16,4 @@ def test_runtime_version_matches_release_manifests():
     server = json.loads((ROOT / 'server.json').read_text(encoding='utf-8'))
     lock = re.search(r'name = "kapa-mcp"\nversion = "([^"]+)"', (ROOT / 'uv.lock').read_text(encoding='utf-8')).group(1)
     assert __version__ == project == manifest == server['version'] == lock
-    assert {p['version'] for p in server.get('packages', [])} <= {project}
+    assert {p['version'] for p in server.get('packages', []) if 'version' in p} == {project}
