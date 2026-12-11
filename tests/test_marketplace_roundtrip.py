@@ -74,6 +74,13 @@ def workflow_stage(tmp, text, python):
     links = tmp/'links'; fx.dependency_wheels(links)
     project = tmp/'project'; project.mkdir()
     shutil.copytree(ROOT/'tools', project/'tools', ignore=shutil.ignore_patterns('__pycache__'))
+    # This round trip models the first production set (STABLE_SHA256 empty, slot B only): offline,
+    # with no PyPI download of the published baseline wheel. Slot A is covered by test_candidate_stage
+    # and test_promotion's with-baseline fixture.
+    script = project/'tools/stage_candidate.py'
+    text_, n = re.subn(r'^BASELINE = \{\n.*?^\}\n', 'BASELINE = None\n', script.read_text('utf8'), count=1, flags=re.M | re.S)
+    assert n == 1, 'stage_candidate.BASELINE layout changed'
+    script.write_text(text_, 'utf8', newline='\n')
     deps = ', '.join(json.dumps(r) for r in fx.REQUIRES)
     (project/'pyproject.toml').write_text(
         '[build-system]\nrequires = ["setuptools>=77"]\nbuild-backend = "setuptools.build_meta"\n\n'
@@ -143,6 +150,13 @@ def producer_roundtrip(tmp, text, python):
     return api
 
 
+@pytest.fixture
+def first_set(monkeypatch):
+    # Candidate-only first production set, in-process too (the copied CLI is rewritten the same way).
+    monkeypatch.setattr(sc, 'BASELINE', None)
+
+
+@pytest.mark.usefixtures('first_set')
 def test_workflow_producer_roundtrip(tmp_path, pip_python):
     producer_roundtrip(tmp_path, WORKFLOW.read_text('utf8'), pip_python)
 
@@ -151,6 +165,7 @@ def test_workflow_producer_roundtrip(tmp_path, pip_python):
     (PRODUCER, r'tools/vendor/marketplace_v2\.py failed'),       # no payload.v2.json for the verifier
     (VERIFIER, r"workflow tools ran: \[.*'tools/marketplace_stage\.py'\]\n"),  # verifier never ran on the staged bytes
 ])
+@pytest.mark.usefixtures('first_set')
 def test_workflow_producer_roundtrip_mutation(tmp_path, pip_python, removed, failure):
     text = WORKFLOW.read_text('utf8')
     mutated = '\n'.join(line for line in text.splitlines() if not line.strip().startswith(removed))
