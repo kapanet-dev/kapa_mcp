@@ -122,7 +122,7 @@ if ($LASTEXITCODE -ne 0) { throw '설치 버전 확인 실패' }
 
 ## 재시작 후 읽기 전용 확인
 
-- 실제 사용하는 클라이언트에서 초기화와 도구 발견을 확인한다. v0.2.1 릴리스는 **18개**, 토지 비교 파일럿을 포함한 소스 트리는 **22개 도구**다.
+- 실제 사용하는 클라이언트에서 초기화와 도구 발견을 확인한다. 토지 비교 파일럿을 포함한 현재 소스 트리는 **22개 도구**다.
 - `kapa_list_repositories()`로 저장소의 revision, dirty, warnings를 확인한다.
   기대한 승인 원본 SHA와 비교하고 불명확한 revision·dirty·경고를 성공으로 숨기지 않는다.
 - `kapa_route_task(task='<READ_ONLY_CHECK_TASK>')`와 반환된 입구 문서 읽기를 확인한다.

@@ -14,7 +14,7 @@
 [![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet-dev/kapa_mcp/traffic/.traffic/badge-clones.json)](https://github.com/kapanet-dev/kapa_mcp)
 
 감정평가사 기출문제와 감정평가 실무 자료를 AI 클라이언트에서 읽는 로컬 MCP 어댑터입니다.
-**[클라이언트별 설치](https://kapanet-dev.github.io/kapa_mcp/install/) → [버전·도구 18개·실제 문항 확인](https://kapanet-dev.github.io/kapa_mcp/maintenance/#verify-installation) → [제거](https://kapanet-dev.github.io/kapa_mcp/maintenance/#uninstall)**
+**[클라이언트별 설치](https://kapanet-dev.github.io/kapa_mcp/install/) → [버전·도구 22개·실제 문항 확인](https://kapanet-dev.github.io/kapa_mcp/maintenance/#verify-installation) → [제거](https://kapanet-dev.github.io/kapa_mcp/maintenance/#uninstall)**
 
 [MCP 어댑터 유지보수 안내](MAINTENANCE.md) · [보안 취약점 비공개 신고](SECURITY.md)
 
@@ -43,7 +43,7 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 
 ## 설치와 실행
 
-기본은 [PyPI 0.2.1](https://pypi.org/project/kapa-mcp/0.2.1/)의 `uvx --python 3.12 kapa-mcp==0.2.1`입니다. **[Windows PowerShell](docs/install.md#windows-powershell)** 또는 **[macOS / Linux bash·zsh](docs/install.md#macos-linux)** 준비 블록부터 [PyPI 설치](docs/install.md#pypi-install)까지 같은 터미널에 순서대로 붙여 넣으세요. 홈 아래에 공개 원본 네 곳과 별도의 조판 출력 폴더를 준비합니다. 경로를 손으로 바꾸거나 토큰을 만들지 않아도 됩니다. `KAPA_WORKSPACE` 또는 `KAPA_JOBS_DIR`가 빠지면 서버가 설정 오류로 종료됩니다.
+기본은 [PyPI](https://pypi.org/project/kapa-mcp/) 최신 릴리스의 `uvx --python 3.12 kapa-mcp`입니다. **[Windows PowerShell](docs/install.md#windows-powershell)** 또는 **[macOS / Linux bash·zsh](docs/install.md#macos-linux)** 준비 블록부터 [PyPI 설치](docs/install.md#pypi-install)까지 같은 터미널에 순서대로 붙여 넣으세요. 홈 아래에 공개 원본 세 곳(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)과 별도의 조판 출력 폴더를 준비합니다. 경로를 손으로 바꾸거나 토큰을 만들지 않아도 됩니다. `KAPA_WORKSPACE` 또는 `KAPA_JOBS_DIR`가 빠지면 서버가 설정 오류로 종료됩니다.
 
 | 사용할 클라이언트 | 원본 복제 후 선택할 단계 |
 |---|---|
@@ -52,15 +52,15 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 | Claude Code | [프로젝트에 CLI로 등록](docs/install.md#use-with-claude-code) |
 | Codex | [CLI로 등록](docs/install.md#use-with-codex) |
 
-[도구 18개와 실제 문항 1개 확인](docs/maintenance.md#verify-installation) · [업데이트](docs/maintenance.md#update) · [등록 제거](docs/maintenance.md#uninstall)
+[도구 22개와 실제 문항 1개 확인](docs/maintenance.md#verify-installation) · [업데이트](docs/maintenance.md#update) · [등록 제거](docs/maintenance.md#uninstall)
 
 ### MCPB 설치 (Windows 선택 경로)
 
-[GitHub 릴리스 v0.2.1](https://github.com/kapanet-dev/kapa_mcp/releases/tag/v0.2.1)의 `kapa-mcp-0.2.1.mcpb`를 사용하세요. [다운로드 블록](docs/install.md#mcpb-pilot-windows)은 SHA-256이 `373fdad1a2984c6f4ed5de6980be0d81886876d75245f1ce54f2ef0600c76b17`인지 확인합니다. 번들은 서명되지 않았으며 Windows 외 플랫폼에는 설치하지 않습니다. 실제 Desktop 확장 설치·업데이트·제거는 미시험입니다.
+새 `kapa_exam` 배치를 반영한 [최신 GitHub 릴리스](https://github.com/kapanet-dev/kapa_mcp/releases/latest)에 번들이 있을 때만 사용하세요. [확인 블록](docs/install.md#mcpb-pilot-windows)이 릴리스의 `.sha256` 파일과 SHA-256을 대조합니다. 번들은 서명되지 않았으며 Windows 외 플랫폼에는 설치하지 않습니다. 실제 Desktop 확장 설치·업데이트·제거는 미시험입니다.
 
 ## MCP 인터페이스
 
-아래는 소스 트리의 인터페이스입니다. 설치 안내가 고정하는 **v0.2.1에는 18개** 도구만 있으며, 토지 비교 후보와 skills 관계·근거 도구는 미출시 변경입니다.
+아래는 소스 트리의 인터페이스이며 총 **22개** 도구입니다. 토지 비교 후보와 skills 관계·근거 도구는 표에 "미출시"로 표시했고, 이전 PyPI 릴리스(0.2.x)에는 없습니다.
 
 | Tool | 계약 메서드 | 동작 |
 |---|---|---|
