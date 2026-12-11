@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 연결 확인·업데이트·제거 { #verify-and-maintain }
 
-[설치](install.md) 직후에는 등록 목록에 이름이 있는지만 보지 말고, **도구 18개 발견 → 실제 기출문항 읽기**까지 확인하세요. 사용을 중단하려면 [제거](#uninstall)로 이동하세요.
+[설치](install.md) 직후에는 등록 목록에 이름이 있는지만 보지 말고, **도구 22개 발견 → 실제 기출문항 읽기**까지 확인하세요. 사용을 중단하려면 [제거](#uninstall)로 이동하세요.
 
 ## 설치 성공 확인 { #verify-installation }
 
-[설치할 때 사용한 터미널](install.md#choose-a-reviewed-revision)에서 아래 블록을 실행하세요. SDK가 PyPI의 0.2.1 서버를 로컬 stdio로 직접 시작해 서버 버전·도구 목록과 민법 기출 1문항을 확인합니다. 클라이언트 설정을 읽거나 수정하지 않고, 모델 호출이나 조판도 하지 않습니다. MCPB 사용자에게도 이 블록은 동일 버전의 **PyPI 서버만** 확인합니다. 번들의 실제 연결은 이어지는 Desktop 앱 확인에서 확인하세요.
+[설치할 때 사용한 터미널](install.md#choose-a-reviewed-revision)에서 아래 블록을 실행하세요. SDK가 PyPI의 0.3.2 서버를 로컬 stdio로 직접 시작해 서버 버전·도구 목록과 민법 기출 1문항을 확인합니다. 클라이언트 설정을 읽거나 수정하지 않고, 모델 호출이나 조판도 하지 않습니다. MCPB 사용자에게도 이 블록은 **PyPI 서버만** 확인합니다. 번들의 실제 연결은 이어지는 Desktop 앱 확인에서 확인하세요.
 
 **PowerShell**
 
@@ -19,12 +19,14 @@ async def main():
     params = StdioServerParameters(command=sys.argv[1], args=sys.argv[2:], env=env)
     async with Client(params, mode='legacy', read_timeout_seconds=120) as client:
         info = client.server_info
-        if info is None or info.version != '0.2.1':
-            raise SystemExit(f'Expected server 0.2.1, got {info}')
+        if info is None:
+            raise SystemExit('No server info')
         print(f'Server: {info.version}')
+        if info.version != '0.3.2':
+            raise SystemExit('Unexpected server version')
         names = {tool.name for tool in (await client.list_tools()).tools}
         print(f'Tools: {len(names)}')
-        if len(names) != 18 or 'kapa_read_question' not in names:
+        if len(names) != 22 or 'kapa_read_question' not in names:
             raise SystemExit('Unexpected tool list')
         qid = 'edu/1/civil_law/36/01'
         result = await client.call_tool('kapa_read_question', {'question_id': qid})
@@ -53,12 +55,14 @@ async def main():
     params = StdioServerParameters(command=sys.argv[1], args=sys.argv[2:], env=env)
     async with Client(params, mode='legacy', read_timeout_seconds=120) as client:
         info = client.server_info
-        if info is None or info.version != '0.2.1':
-            raise SystemExit(f'Expected server 0.2.1, got {info}')
+        if info is None:
+            raise SystemExit('No server info')
         print(f'Server: {info.version}')
+        if info.version != '0.3.2':
+            raise SystemExit('Unexpected server version')
         names = {tool.name for tool in (await client.list_tools()).tools}
         print(f'Tools: {len(names)}')
-        if len(names) != 18 or 'kapa_read_question' not in names:
+        if len(names) != 22 or 'kapa_read_question' not in names:
             raise SystemExit('Unexpected tool list')
         qid = 'edu/1/civil_law/36/01'
         result = await client.call_tool('kapa_read_question', {'question_id': qid})
@@ -74,7 +78,7 @@ asyncio.run(main())
 PY
 ```
 
-`Server: 0.2.1`, `Tools: 18`, `Question: edu/1/civil_law/36/01 | kapa_edu_1:civil_law/36/01.tex`가 나와야 합니다. 0.2.1 wheel(구 4저장소 핀)에서 이 문항의 `revision`은 `48dccdd83fe017927c58c3f57e0dde0e23225ae8`(`kapa_edu_1`)이고, 기본 3저장소 핀(`kapa_exam`)을 담은 이후 빌드에서는 `kapa_exam` 체크아웃의 `c973b780a30bb9f8d9947a1e83879670ed341a14`입니다. 문서 ID·문항 ID·`repo` 별칭(`kapa_edu_1`)은 두 배치에서 같습니다. `head_verified`, `dirty`, `warnings`도 확인하고 경고를 숨기지 마세요. 조회 성공이 법적 정확성이나 공식 정답을 보증하지는 않습니다.
+`Server: 0.3.2`, `Tools: 22`, `Question: edu/1/civil_law/36/01 | kapa_edu_1:civil_law/36/01.tex`가 나와야 합니다. 이 문항은 실제로 `kapa_exam/first`에서 읽으며 `revision`은 `kapa_exam` 체크아웃의 핀 커밋입니다. `kapa_edu_1`은 저장소가 아니라 문서·문항 ID와 `repo` 필드에 쓰는 논리 별칭입니다. `head_verified`, `dirty`, `warnings`도 확인하고 경고를 숨기지 마세요. 조회 성공이 법적 정확성이나 공식 정답을 보증하지는 않습니다.
 
 ### 실제 앱에서 확인
 
@@ -88,7 +92,7 @@ claude mcp list
 codex mcp list
 ```
 
-Claude Code는 `kapa`에 `Connected`를 표시해야 합니다. Codex는 `kapa`에 `enabled`를 표시해야 합니다(등록 상태이며 연결 검사는 아닙니다). CLI 실행 인자에 `kapa-mcp==0.2.1`이 보여야 합니다. 이전 버전을 가리키면 [제거](#uninstall) 후 다시 등록하세요. 앱을 새로 열고 Claude Code/Codex는 `/mcp`, Desktop은 **설정 → 확장 프로그램**(MCPB) 또는 **설정 → 개발자**(수동)에서 상태를 확인하세요. 연결이 확인되면 대화창에 아래 문장을 붙여 넣고 Enter를 누르세요. CLI 목록에 이름이 있는 것만으로는 실제 앱 연결이 확인되지 않습니다.
+Claude Code는 `kapa`에 `Connected`를 표시해야 합니다. Codex는 `kapa`에 `enabled`를 표시해야 합니다(등록 상태이며 연결 검사는 아닙니다). CLI 실행 인자에 `kapa-mcp==0.3.2`가 보여야 합니다. 다른 서버나 옛 설정을 가리키면 [제거](#uninstall) 후 다시 등록하세요. 앱을 새로 열고 Claude Code/Codex는 `/mcp`, Desktop은 **설정 → 확장 프로그램**(MCPB) 또는 **설정 → 개발자**(수동)에서 상태를 확인하세요. 연결이 확인되면 대화창에 아래 문장을 붙여 넣고 Enter를 누르세요. CLI 목록에 이름이 있는 것만으로는 실제 앱 연결이 확인되지 않습니다.
 
 ```text
 KAPA의 kapa_read_question 도구에 question_id="edu/1/civil_law/36/01"을 전달해 36회 감정평가사 1차 민법 1번 원문을 읽어줘. 파일 경로, 리비전, 경고도 알려줘. 조판은 하지 마.
@@ -96,13 +100,13 @@ KAPA의 kapa_read_question 도구에 question_id="edu/1/civil_law/36/01"을 전�
 
 ### 의존성 스냅샷 일치 확인 { #consistent-dependency-snapshots }
 
-`kapa_skills` 핀 `b8d9d8d93e59d0a7da29d0fe120177ea9b0d1b02`는 지식 스냅샷 `a023555fd288718a84e592bf463d407b4dd52cfa`의 `deps.lock`과 일치합니다. 깨끗한 설치에서 `version_unresolved`가 나온다면 실제 리비전·변경 상태·잠금 파일 출처의 불일치를 조사하세요. 원본 잠금 파일을 수정하거나 경고를 숨기지 마세요. 고정된 메타데이터도 별도 출처 확인이 필요하며 과거 조문 원문, 법적 정확성, 근거 범위의 완전성을 보장하지 않습니다.
+`upstream_pins.json`의 `kapa_skills` 핀은 같은 파일의 `kapa_knowledge` 스냅샷에 들어 있는 `deps.lock`과 일치해야 합니다. 깨끗한 설치에서 `version_unresolved`가 나온다면 실제 리비전·변경 상태·잠금 파일 출처의 불일치를 조사하세요. 원본 잠금 파일을 수정하거나 경고를 숨기지 마세요. 고정된 메타데이터도 별도 출처 확인이 필요하며 과거 조문 원문, 법적 정확성, 근거 범위의 완전성을 보장하지 않습니다.
 
 **유지보수자가 핀을 변경할 때:** 작업트리가 아닌 새 지식 커밋의 `deps.lock`에서 `kapa_skills.commit`을 제안된 핀과 비교하고 다른 원본 의존성 매니페스트도 확인하세요. 그 커밋에서 `tests/fixtures/knowledge-deps.lock`을 갱신한 뒤 `uv run --locked --extra test pytest -q tests/test_dependency_pins.py`를 실행하세요. 오프라인 테스트는 테스트 자료와 패키지의 핀을 비교하므로 자료의 출처는 유지보수자가 확인해야 합니다. 새 임시 작업공간에서 설치 및 위 검증을 반복하세요. 설치 도구는 검증을 통과시키기 위해 원본을 수정하지 않습니다.
 
 ## 업데이트 { #update }
 
-내가 실행한 서버와 작업공간에 쓰는 다른 프로세스를 중지하고 기존 조판 결과와 로컬 변경을 보존하세요. 새 버전이 나오면 그 릴리스가 제공하는 설치 안내를 따르세요. 아래 명령은 **현재 터미널에서 선택한 버전**에 맞게 설치 관리 원본만 동기화합니다. 이 안내의 PyPI 경로는 0.2.1에 포함된 핀을 유지하며 최신 브랜치를 따라가지 않습니다. 클라이언트 등록과 번들은 변경하지 않습니다.
+내가 실행한 서버와 작업공간에 쓰는 다른 프로세스를 중지하고 기존 조판 결과와 로컬 변경을 보존하세요. 새 버전이 나오면 그 릴리스가 제공하는 설치 안내를 따르세요. 아래 명령은 **현재 터미널에서 선택한 버전**에 맞게 설치 관리 원본만 동기화합니다. 설치 관리 원본은 선택한 패키지 버전에 포함된 핀(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)으로만 이동하며 최신 브랜치를 따라가지 않습니다. 새 버전의 핀을 받으려면 `uv cache clean kapa-mcp` 후 다시 실행하세요. 클라이언트 등록과 번들은 변경하지 않습니다.
 
 **PowerShell**
 

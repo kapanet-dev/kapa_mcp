@@ -1,0 +1,1 @@
+- 설치 안내(README·docs·예제)를 `kapa_exam` 3저장소 배치(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)와 도구 22개 기준으로 갱신하고, 폐기된 0.2.1·4저장소·`kapa_edu_1`/`kapa_edu_2` 복제 안내와 구 번들 해시를 제거한다.
