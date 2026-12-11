@@ -11,21 +11,29 @@ MIN_SKILL_RESPONSE_BYTES = 80
 MAX_SKILL_RESPONSE_BYTES = 1024 * 1024
 
 
+# Logical repository aliases exposed by readers and the renderer. kapa_edu_1/2
+# are not checkouts: they name the exam roots kapa_exam/first and
+# kapa_exam/second and are part of the stable document/question ID scheme
+# (edu/<1|2>/...).
 REPOSITORIES = ("kapa_edu_1", "kapa_edu_2", "kapa_skills", "kapa_knowledge")
 
-# Checkout layouts. The tag is explicit in every pin manifest; at runtime the
-# legacy four-checkout layout stays the default until a reviewed migration
-# switches the bundled pins. Readers and the renderer always expose the logical
-# repository aliases above (and edu/<1|2>/... question IDs) in either layout.
-LEGACY_LAYOUT = "legacy"
+# Checkout layout. The tag is explicit in every pin manifest and KAPA_LAYOUT
+# may name it; it is the only supported layout.
 KAPA_EXAM_LAYOUT = "kapa_exam-first-second-shared"
-DEFAULT_LAYOUT = LEGACY_LAYOUT
+DEFAULT_LAYOUT = KAPA_EXAM_LAYOUT
 LAYOUT_REPOSITORIES = {
-    LEGACY_LAYOUT: REPOSITORIES,
     KAPA_EXAM_LAYOUT: ("kapa_exam", "kapa_skills", "kapa_knowledge"),
 }
-# Every checkout directory name used by any layout; writers must stay outside all.
-CHECKOUT_ALIASES = ("kapa_edu_1", "kapa_edu_2", "kapa_exam", "kapa_skills", "kapa_knowledge")
+# Every checkout directory name of the supported layout.
+CHECKOUT_ALIASES = LAYOUT_REPOSITORIES[KAPA_EXAM_LAYOUT]
+# Writers must stay outside every upstream checkout, including removed-layout
+# directories a workspace may still contain (never read, never written).
+PROTECTED_CHECKOUTS = (*CHECKOUT_ALIASES, "kapa_edu_1", "kapa_edu_2", "kapa_mcp")
+# The removed four-checkout layout; named only to reject it with guidance.
+_REMOVED_LAYOUT = "legacy"
+_REMOVED_LAYOUT_MESSAGE = (
+    "the four-checkout legacy layout (kapa_edu_1/kapa_edu_2 checkouts) was removed; "
+    "run kapa-mcp-setup into a new workspace to install the kapa_exam layout")
 
 
 @dataclass(frozen=True)
@@ -34,7 +42,7 @@ class ExamLocation:
 
     ``checkout`` is the Git checkout directory and ``prefix`` the exam root
     inside it. ``builder``/``style`` are checkout-relative; snapshots and
-    plan hashes keep the legacy names ``tools/build.py``/``latex/kapa-exam.sty``.
+    plan hashes keep the names ``tools/build.py``/``latex/kapa-exam.sty``.
     """
 
     repo: str
@@ -45,19 +53,20 @@ class ExamLocation:
 
 
 def validate_layout(value) -> str:
+    if value == _REMOVED_LAYOUT:
+        raise ConfigurationError("KAPA_LAYOUT=legacy is no longer supported: " + _REMOVED_LAYOUT_MESSAGE)
     if not isinstance(value, str) or value not in LAYOUT_REPOSITORIES:
-        raise ConfigurationError("KAPA_LAYOUT must be legacy or kapa_exam-first-second-shared")
+        raise ConfigurationError("KAPA_LAYOUT must be kapa_exam-first-second-shared")
     return value
 
 
 def exam_location(layout, exam) -> ExamLocation:
-    """Map exam 1/2 to its checkout; the only place that knows both layouts."""
+    """Map exam 1/2 to its checkout; the only exam-to-checkout mapping."""
     if isinstance(exam, bool) or str(exam) not in ("1", "2"):
         raise ValueError("exam must be 1 or 2")
     exam = str(exam)
     repo = f"kapa_edu_{exam}"
-    if validate_layout(layout) == LEGACY_LAYOUT:
-        return ExamLocation(repo, repo, "", "tools/build.py", "latex/kapa-exam.sty")
+    validate_layout(layout)
     return ExamLocation(repo, "kapa_exam", "first" if exam == "1" else "second",
                         "shared/tools/build.py", "shared/latex/kapa-exam.sty")
 
@@ -145,7 +154,7 @@ class Settings:
         if self.jobs_dir.exists() and not self.jobs_dir.is_dir():
             raise ConfigurationError("KAPA_JOBS_DIR must be a directory")
         # A renderer must never write into an upstream checkout, even through a link.
-        for alias in (*CHECKOUT_ALIASES, "kapa_mcp"):
+        for alias in PROTECTED_CHECKOUTS:
             root = (self.workspace / alias).resolve()
             if self.jobs_dir.is_relative_to(root) or root.is_relative_to(self.jobs_dir):
                 raise ConfigurationError("KAPA_JOBS_DIR must be separate from source repositories")
@@ -158,7 +167,13 @@ class Settings:
             if value is None or not value.strip():
                 raise ConfigurationError(f"{name} is required; set an explicit absolute directory path")
             values[name] = Path(value)
-        # Optional for existing configurations; an explicit value must be exact.
-        layout = os.environ.get("KAPA_LAYOUT", DEFAULT_LAYOUT)
-        return cls(workspace=values["KAPA_WORKSPACE"], jobs_dir=values["KAPA_JOBS_DIR"],
-                   layout=validate_layout(layout))
+        # Optional; an explicit value must be exact.
+        explicit = os.environ.get("KAPA_LAYOUT")
+        layout = validate_layout(DEFAULT_LAYOUT if explicit is None else explicit)
+        root = values["KAPA_WORKSPACE"]
+        if not (root / "kapa_exam").exists() and (
+                (root / "kapa_edu_1").exists() or (root / "kapa_edu_2").exists()):
+            # Fail clearly instead of reporting every exam repository as unavailable.
+            raise ConfigurationError("KAPA_WORKSPACE has kapa_edu_1/2 checkouts but no kapa_exam: "
+                                     + _REMOVED_LAYOUT_MESSAGE)
+        return cls(workspace=values["KAPA_WORKSPACE"], jobs_dir=values["KAPA_JOBS_DIR"], layout=layout)

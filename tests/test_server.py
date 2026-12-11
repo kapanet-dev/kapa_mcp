@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from mcp import Client, StdioServerParameters
 
-from kapa_mcp.config import ConfigurationError, REPOSITORIES, Settings
+from kapa_mcp.config import CHECKOUT_ALIASES, PROTECTED_CHECKOUTS, ConfigurationError, Settings
 from kapa_mcp.server import INSTRUCTIONS, create_server
 
 
@@ -54,7 +54,8 @@ class ConfigurationTests(unittest.TestCase):
             root = Path(directory).resolve()
             with self.assertRaisesRegex(ConfigurationError, "KAPA_WORKSPACE"):
                 Settings(Path("relative"), root / "jobs")
-            for alias in REPOSITORIES:
+            self.assertTrue({"kapa_edu_1", "kapa_edu_2", "kapa_mcp"} <= set(PROTECTED_CHECKOUTS))
+            for alias in PROTECTED_CHECKOUTS:
                 with self.assertRaisesRegex(ConfigurationError, "separate"):
                     Settings(root, root / alias / "build")
             with self.assertRaisesRegex(ConfigurationError, "separate"):
@@ -222,11 +223,11 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_stdio_initialize_list_and_call_with_empty_fixture(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            for alias in REPOSITORIES:
+            for alias in CHECKOUT_ALIASES:
                 (root / alias).mkdir()
             params = StdioServerParameters(
                 command=sys.executable, args=["-I", "-B", "-m", "kapa_mcp"],
-                env={"KAPA_WORKSPACE": str(root), "KAPA_JOBS_DIR": str(root / "jobs"),
+                env={"KAPA_LAYOUT": "kapa_exam-first-second-shared", "KAPA_WORKSPACE": str(root), "KAPA_JOBS_DIR": str(root / "jobs"),
                      "KAPA_TRANSPORT": "stdio"},
             )
             async with asyncio.timeout(20):

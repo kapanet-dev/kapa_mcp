@@ -22,11 +22,20 @@ jobs:
         with:
           version: '0.11.14'
           enable-cache: false
-      - name: Build once and exercise exact A and B bytes offline
+      - name: Build once and exercise the exact staged bytes offline
+        env:
+          # Protected candidate-staging variables: the real Claude Code version under test and
+          # the space-separated os/arch rows (e.g. "windows/x86_64 linux/x86_64").
+          REQUIRED_CLAUDE_VERSION: ${{ vars.REQUIRED_CLAUDE_VERSION }}
+          MARKETPLACE_ROWS: ${{ vars.MARKETPLACE_ROWS }}
+          # Protected digest of the current production stable.lock; empty before the first set.
+          STABLE_SHA256: ${{ vars.STABLE_SHA256 }}
         run: |
           uv build --no-create-gitignore --out-dir "$RUNNER_TEMP/dist"
           python -I -B tools/check_release_dist.py --tag "$GITHUB_REF_NAME" --dist "$RUNNER_TEMP/dist"
-          python -I -B tools/stage_candidate.py prepare "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/dist" "$GITHUB_REF_NAME"
+          python -I -B tools/stage_candidate.py prepare --rows "$MARKETPLACE_ROWS" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/dist" "$GITHUB_REF_NAME"
+          python -I -B tools/marketplace_stage.py "$RUNNER_TEMP/candidate" "$GITHUB_REF_NAME" "$GITHUB_SHA" "$REQUIRED_CLAUDE_VERSION" --stable "$STABLE_SHA256"
+          python -I -B tools/vendor/marketplace_v2.py "$RUNNER_TEMP/candidate/payload.v2.json" "$RUNNER_TEMP/candidate/B"
           parent_netns="$(python -I -B tools/stage_candidate.py namespace-id)"
           sudo unshare --net -- sudo -u "$(id -un)" "$(command -v python)" -I -B tools/stage_candidate.py rehearse --parent-netns "$parent_netns" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/trial"
       - id: upload

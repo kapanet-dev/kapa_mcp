@@ -18,6 +18,10 @@
 
 [MCP 어댑터 유지보수 안내](MAINTENANCE.md) · [보안 취약점 비공개 신고](SECURITY.md)
 
+이 저장소는 로컬 `kapa` MCP의 **설치와 문제 해결**을 담당합니다. 수험생·실무자·개발자별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/), 법령·실무 안내는 [kapa_skills](https://kapanet-dev.github.io/kapa_skills/), 범용 에이전트 도구 준비는 [agent-kit](https://github.com/kapanet-dev/agent-kit)을 보세요.
+
+**기본은 로컬 `kapa` 하나입니다.** 서울 아파트 거래 조회 서버 `kapa-data`는 [kapa_runtime](https://github.com/kapanet-dev/kapa_runtime#로컬-데이터-조회-mcp)의 **선택** 기능이며 이 설치 안내로 함께 설치·활성화되지 않습니다. 쓰려면 같은 클라이언트에 별도 로컬 stdio 서버로 따로 등록합니다. `kapa`는 `kapa-data` 없이 그대로 동작하고, 두 서버는 서로 호출하거나 자격증명을 공유하지 않으며 거래 조회 결과가 근거 묶음에 자동으로 들어가지 않습니다. 공개 HEAD·네트워크로 대체 조회하지 않으며 공개 endpoint·터널도 없습니다.
+
 이 어댑터와 원본 저장소는 공개할 수 있지만 **로컬 전용 사용** 경계는 유지한다.
 저장소 공개 여부는 접근 권한의 근거가 아니다. 공개 endpoint·터널 배포와 어댑터의
 게시 기능은 제공하지 않는다. 기본 stdio와 명시적으로 켜는 인증된 loopback
@@ -63,7 +67,7 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 | `kapa_list_repositories` | `Catalog.list_repositories` | 저장소 가용성 |
 | `kapa_route_task` | `Catalog.route_task` | 업무 입구·원문 조회 경로 |
 | `kapa_search_questions` | `Catalog.search_questions` | 문항 검색·페이지 |
-| `kapa_read_question` | `Catalog.read_question` | 문항 원문 |
+| `kapa_read_question` | `Catalog.read_question` | 문항 원문과 기준 시점 표시(`basis`) |
 | `kapa_search_knowledge` | `Catalog.search_knowledge` | 저장된 지식 검색 |
 | `kapa_read_document` | `Catalog.read_document` | 허용 문서 페이지 |
 | `kapa_get_relations` | `Catalog.get_relations` | knowledge 관계·검토 상태 |
@@ -94,6 +98,16 @@ entry는 업무 흐름과 tools fallback을, repositories는 저장소 목록을
 원문은 `kapa_read_document(<repo>:<allowed-relative-path>)`, 문항은
 `kapa_read_question(edu/<1|2>/<subject>/<round>/<seq>)`로 읽는다.
 원문 resource template이나 revision 고정 URI를 구현했다고 주장하지 않는다.
+
+**원본과 개정 문항의 기준 시점.** 이 어댑터는 원본 문항만 읽고 조판한다. 원본 문항은 출제 당시의
+문구와 공식 정답을 그대로 보존하며 현행 법령·판례·기준과 다를 수 있다. 개정 문항은 개정 시점(대장의
+기준일 `as_of`)의 최신 기준에 따른 것으로, 어댑터는 개정 대장(`first/revised/…`)을 읽거나 적용하지
+않는다. 그래서 `kapa_read_question`과 `kapa_search_questions`의 각 문항에는 추가 필드
+`basis`(`kind: "original"`, `standard: "exam_time"`, `as_of: null`, kapa_exam과 같은 한국어 `note`,
+영어 `note_en`, 기준 문서 `reference`)가 붙는다. 회차·단일 문항 조판(`kapa_start_render`)과 선택 조판
+계획의 PDF에는 회차 제목 아래에 같은 원본 안내가 인쇄된다. 회차·단일 조판은 job 사본의 `build.py`에서
+회차 제목 문자열 뒤에만 안내를 덧붙이므로 원본 checkout과 `_BUILD_HASHES` 고정값은 바뀌지 않는다.
+기준 문구의 원본: [kapa_exam 원본과 개정 문항의 기준 시점](https://github.com/kapanet-dev/kapa_exam/blob/main/first/revised/README.md#원본과-개정-문항의-기준-시점).
 prompt `kapa_research_and_render(task)`는 선택 가능한 업무 양식이다.
 
 서버 instructions는 위키 검색을 따로 요청하지 않아도 `kapa_route_task`부터

@@ -90,7 +90,7 @@ esac
 
 아래 명령은 PyPI의 0.2.1에서 설치 도구를 실행합니다. Windows 번들을 쓸 때도 먼저 이 단계를 실행하세요. 서버는 3단계에서 클라이언트가 시작하므로 여기서 따로 실행할 필요가 없습니다.
 
-설치 도구가 `KAPA_WORKSPACE` 아래에 `kapa_edu_1`, `kapa_edu_2`, `kapa_skills`, `kapa_knowledge`를 공개 GitHub에서 복제하고 검토된 전체 커밋 SHA로 고정합니다. 같은 핀으로 재실행해도 원본을 덮어쓰지 않습니다. 개인 작업 폴더나 변경된 복제본은 재사용하지 않습니다.
+설치 도구가 `KAPA_WORKSPACE` 아래에 `kapa_exam`, `kapa_skills`, `kapa_knowledge` 세 곳을 공개 GitHub에서 복제하고 검토된 전체 커밋 SHA로 고정합니다. 같은 핀으로 재실행해도 원본을 덮어쓰지 않습니다. 개인 작업 폴더나 변경된 복제본은 재사용하지 않습니다.
 
 **PowerShell**
 
@@ -124,15 +124,13 @@ server_args=(--python 3.12 "$package")
 
 성공하면 마지막에 `# Snapshots installed.` 문구가 표시됩니다. 설치 도구가 출력한 환경 변수 예시는 **붙여 넣지 마세요**. 출력 예시의 작업 폴더는 `<workspace>/_kapa_jobs`이지만, 이 안내는 `<home>/kapa-jobs`를 사용합니다. PyPI 경로는 패키지 버전을 고정하지만 저장소의 `uv.lock`을 적용하지 않습니다. Windows MCPB는 릴리스의 잠금 파일을 사용합니다.
 
-### 기존 조직 주소에서 이전 { #organization-migration }
-
-이전 설치와 별도로 진행하려면 위 블록에서 자동 지정한 `kapa-workspace-pypi`를 그대로 사용하세요. `pacappkor` 주소를 쓰던 설치의 기존 스냅샷을 재사용해야 한다면 [업데이트 조건](maintenance.md#update)을 먼저 확인하세요. `kapanet` 주소가 마커에 남아 있거나 조건이 맞지 않으면 기존 데이터를 보존하고 새 전용 작업공간을 사용하세요. 주소나 마커를 직접 바꾸지 마세요.
-
 ## 3. 사용할 클라이언트 연결
 
 - **Claude Desktop:** 기본은 [PyPI 수동 stdio(JSON)](#claude-desktop-local-stdio)입니다. Windows에서는 대신 [v0.2.1 MCPB](#mcpb-pilot-windows)를 사용할 수 있습니다. 두 경로를 동시에 등록하지 마세요.
 - **Claude Code:** [프로젝트에 등록](#use-with-claude-code)하세요.
 - **Codex:** [CLI로 등록](#use-with-codex)하세요.
+
+호스트마다 설정 위치와 명령이 달라 위 절차를 각각 따로 수행합니다. 한 호스트의 설정이 다른 호스트에 자동 적용되지 않습니다. 이 절차는 로컬 `kapa`만 등록합니다. 선택 기능 `kapa-data`는 [kapa_runtime 안내](https://github.com/kapanet-dev/kapa_runtime#로컬-데이터-조회-mcp)에 따라 별도로 등록합니다.
 
 ### Claude Desktop: Windows MCPB 설치 (선택) { #mcpb-pilot-windows }
 

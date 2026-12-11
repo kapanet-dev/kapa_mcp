@@ -21,6 +21,7 @@ FILES = (
     "pyproject.toml",
     "src/kapa_mcp/__init__.py",
     "src/kapa_mcp/__main__.py",
+    "src/kapa_mcp/basis.py",
     "src/kapa_mcp/citations.py",
     "src/kapa_mcp/config.py",
     "src/kapa_mcp/planning.py",

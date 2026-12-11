@@ -5,7 +5,7 @@
 >
 > *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*
 
-감정평가사 기출문제와 저장된 감정평가 실무 자료를 내 AI 클라이언트에서 검색하고 원문을 읽는 로컬 도구입니다. 시험 준비나 실무 자료 조사에 쓸 수 있습니다.
+감정평가사 기출문제와 저장된 감정평가 실무 자료를 내 AI 클라이언트에서 검색하고 원문을 읽는 로컬 도구입니다. 시험 준비나 실무 자료 조사에 쓸 수 있습니다. 이 사이트는 **설치와 문제 해결**만 다룹니다. 수험생·실무자·개발자별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/)에서 고르세요.
 
 1. **준비:** [Windows PowerShell](install.md#windows-powershell) 또는 [macOS / Linux bash·zsh](install.md#macos-linux) 블록을 붙여 넣으세요. uv, Git, Python을 확인하고 홈 아래 경로를 지정합니다.
 2. **설치:** 같은 터미널에서 [PyPI 0.2.1 설치 블록](install.md#pypi-install)을 붙여 넣으세요. 공개 원본 저장소 네 곳을 복제합니다.
@@ -36,9 +36,13 @@ PDF 조판에만 XeLaTeX, 원본이 요구하는 TeX 패키지와 한글 글꼴�
 
 개발 소스의 `kapa_get_comparisons`는 기존 `kapa_route_task`와 별개로 토지 비교 후보와 skills·knowledge 커밋을 반환합니다. 목적과 기준을 확인한 후 `kapa_read_skill_page`에 페이지 ID와 skills 리비전을 전달하세요. 이 도구들은 Git 커밋 객체만 읽고 미커밋 변경은 무시합니다. `kapa_get_skill_relations`는 skills 관계, `kapa_read_skill_evidence`는 색인에 등록된 원문 범위만 조회합니다. 검증에 실패하면 기존 4개 입구로 돌아갑니다. 법적 판단·현행성 보증이 아니며 v0.2.1 설치에는 포함되지 않습니다. [도구 사용법과 경계](https://github.com/kapanet-dev/kapa_mcp#토지-비교-파일럿-미출시)를 참고하세요.
 
-## 시장자료 MCP는 별도입니다 { #market-data-coming-later }
+## 거래 조회 MCP `kapa-data`는 선택이며 별도입니다 { #market-data-coming-later }
 
-`kapanet-dev/kapa_runtime`의 시장자료 MCP인 `kapa-data`는 외부 사용자에게 아직 제공되지 않습니다. 이 안내로는 함께 설치되거나 활성화되지 않습니다.
+기본은 이 안내의 로컬 `kapa` 하나입니다. [`kapa_runtime`](https://github.com/kapanet-dev/kapa_runtime#로컬-데이터-조회-mcp)의 `kapa-data`는 이 안내로 함께 설치되거나 활성화되지 않으며, 쓰려면 같은 클라이언트에 **별도 로컬 stdio 서버로 따로 등록**합니다. 검증된 로컬 ACTIVE 스냅샷이 필요하고 외부 사용자에게 스냅샷을 제공하는 일은 아직 예정 단계입니다.
+
+- `kapa`는 `kapa-data` 없이 그대로 동작합니다. 두 서버는 서로 호출하지 않고 자격증명을 공유하지 않으며, 거래 조회 결과는 근거 묶음에 자동으로 편입되지 않습니다.
+- 공개 저장소 HEAD나 네트워크로 대체 조회하지 않으며 공개 endpoint·터널도 없습니다.
+- 정상적인 조회 0건(`no_data`)과 ACTIVE 스냅샷 부재(`no_active_release`)·손상 또는 미검증(`active_snapshot_unverified` 오류)은 다릅니다. 진단은 [kapa_runtime RUNBOOK](https://github.com/kapanet-dev/kapa_runtime/blob/main/docs/RUNBOOK.md#로컬-조회-mcp-stdio)을 따르세요.
 
 ## English summary
 

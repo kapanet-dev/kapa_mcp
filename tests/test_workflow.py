@@ -19,6 +19,13 @@ from kapa_mcp.workflow import WorkflowManager
 from test_readers import _git_fixture
 
 
+def _exam_fixture(root, first, second=None):
+    """One kapa_exam checkout; first/second are the logical kapa_edu_1/2 roots."""
+    files = {"first/" + k: v for k, v in first.items()}
+    files.update({"second/" + k: v for k, v in (second or {}).items()})
+    return _git_fixture(root / "kapa_exam", files)
+
+
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
         self.temp = GitTemporaryDirectory()
@@ -52,7 +59,7 @@ class WorkflowTests(unittest.TestCase):
                           "civil_law/37/01.tex": "%% kapa: exam=1 round=37 period=1 subject=civil_law seq=1\nquestion fixture\n",
                           "civil_law/37/00.tex": "common fixture",
                           "answers/answers.csv": "round,period,subject,number,answer\n37,1,Civil,1,2\n"}
-        _git_fixture(self.root / "kapa_edu_1", self.edu_files)
+        _exam_fixture(self.root, self.edu_files)
         self.settings = Settings(self.root, self.root / "jobs")
         self.catalog = Catalog(self.settings)
         self.manager = WorkflowManager(self.settings, self.catalog)
@@ -104,7 +111,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("찾을 수 없습니다", asyncio.run(read(missing)).content[0].text)
         files = {"subjects.json": self.edu_files["subjects.json"],
                  "civil_law/37/01.tex": self.edu_files["civil_law/37/01.tex"].replace("exam=1", "exam=2")}
-        _git_fixture(self.root / "kapa_edu_2", files)
+        _exam_fixture(self.root, self.edu_files, files)
         question = "edu/2/civil_law/37/01"
         self.assertIn("No official answers or explanations for exam 2", self.catalog.read_question(question)["warnings"])
         knowledge = dict(self.knowledge_files)
@@ -146,9 +153,9 @@ class WorkflowTests(unittest.TestCase):
     def test_question_auxiliary_change_invalidates_and_rejects_use(self):
         for relative in ("civil_law/37/00.tex", "answers/answers.csv", "subjects.json", "civil_law/37/01.tex"):
             with self.subTest(relative=relative):
-                _git_fixture(self.root / "kapa_edu_1", self.edu_files)
+                _exam_fixture(self.root, self.edu_files)
                 bundle = self.create()
-                path = self.root / "kapa_edu_1" / relative
+                path = self.root / "kapa_exam/first" / relative
                 with path.open("a", encoding="utf-8") as stream:
                     stream.write("\nchanged fixture")
                 validation = self.manager.validate_bundle(bundle["bundle_id"])

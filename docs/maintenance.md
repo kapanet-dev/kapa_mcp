@@ -74,7 +74,7 @@ asyncio.run(main())
 PY
 ```
 
-`Server: 0.2.1`, `Tools: 18`, `Question: edu/1/civil_law/36/01 | kapa_edu_1:civil_law/36/01.tex`가 나와야 합니다. 0.2.1에 고정된 이 문항의 `revision`은 `48dccdd83fe017927c58c3f57e0dde0e23225ae8`입니다. `head_verified`, `dirty`, `warnings`도 확인하고 경고를 숨기지 마세요. 조회 성공이 법적 정확성이나 공식 정답을 보증하지는 않습니다.
+`Server: 0.2.1`, `Tools: 18`, `Question: edu/1/civil_law/36/01 | kapa_edu_1:civil_law/36/01.tex`가 나와야 합니다. 0.2.1 wheel(구 4저장소 핀)에서 이 문항의 `revision`은 `48dccdd83fe017927c58c3f57e0dde0e23225ae8`(`kapa_edu_1`)이고, 기본 3저장소 핀(`kapa_exam`)을 담은 이후 빌드에서는 `kapa_exam` 체크아웃의 `c973b780a30bb9f8d9947a1e83879670ed341a14`입니다. 문서 ID·문항 ID·`repo` 별칭(`kapa_edu_1`)은 두 배치에서 같습니다. `head_verified`, `dirty`, `warnings`도 확인하고 경고를 숨기지 마세요. 조회 성공이 법적 정확성이나 공식 정답을 보증하지는 않습니다.
 
 ### 실제 앱에서 확인
 
@@ -121,9 +121,9 @@ test -n "$uvx_path" && test -n "$package" && test -n "$KAPA_WORKSPACE" &&
 
 `# Snapshots installed.`가 표시되면 [연결을 다시 확인](#verify-installation)하세요. 실제 Desktop 확장 업데이트는 **미시험**입니다.
 
-HEAD가 요청한 핀과 이미 같아도, 변경 없는 설치 관리 detached HEAD와 일치하는 origin·기존 마커가 필요합니다. [조직 주소 이전](install.md#organization-migration)은 요청한 핀으로 HEAD가 이미 고정된 경우에만 정확한 옛 마커 URL과 옛 origin 또는 수정된 origin을 허용하며, 가져오기나 체크아웃을 하지 않습니다. 수정된 HEAD, 브랜치, 누락·잘못된 마커, 링크, 미추적·무시 파일, 변경을 숨기는 Git 인덱스 플래그는 거부합니다. 마커 쓰기에 실패해 마커가 없는 경우라도 자동 인수하지 않습니다. 개인 체크아웃을 초기화하지 말고 새 작업공간을 사용하세요.
+HEAD가 요청한 핀과 이미 같아도, 변경 없는 설치 관리 detached HEAD와 일치하는 origin·기존 마커가 필요합니다. 수정된 HEAD, 브랜치, 누락·잘못된 마커, 링크, 미추적·무시 파일, 변경을 숨기는 Git 인덱스 플래그는 거부합니다. 마커 쓰기에 실패해 마커가 없는 경우라도 자동 인수하지 않습니다. 개인 체크아웃을 초기화하지 말고 새 작업공간을 사용하세요.
 
-원본 네 곳을 하나의 트랜잭션으로 처리하지 않습니다. 네트워크 오류로 일부만 업데이트되거나 덜 받은 저장소가 남을 수 있습니다. 상태를 확인하고 재시도하거나 새 작업공간을 사용하세요. 자동 삭제는 하지 않습니다. 기존 근거 묶음과 조판 계획은 새 리비전에서 유효하지 않을 수 있습니다. 필요하면 묶음을 검증하고 원문을 다시 읽고 새 계획을 만드세요. 경고와 출력 파일은 보존하세요.
+원본 저장소 전체를 하나의 트랜잭션으로 처리하지 않습니다. 네트워크 오류로 일부만 업데이트되거나 덜 받은 저장소가 남을 수 있습니다. 상태를 확인하고 재시도하거나 새 작업공간을 사용하세요. 자동 삭제는 하지 않습니다. 기존 근거 묶음과 조판 계획은 새 리비전에서 유효하지 않을 수 있습니다. 필요하면 묶음을 검증하고 원문을 다시 읽고 새 계획을 만드세요. 경고와 출력 파일은 보존하세요.
 
 ## 제거 { #uninstall }
 
@@ -240,6 +240,7 @@ PY
 - **Windows의 긴 경로:** 깊게 중첩된 프로필에서 `Git operation failed`가 나면 경로 길이도 확인하세요. 짧은 로컬 프로필 경로를 가진 계정에서 설치를 다시 시작하세요. 기존 복제본을 강제로 초기화하지 마세요.
 - **터미널이 멈춘 것처럼 보임:** stdio는 채팅 입력이 아니라 MCP 메시지를 기다립니다. 클라이언트에서 실행하세요. stdout은 프로토콜 전용입니다.
 - **TeX·글꼴이 없음:** 조회는 가능합니다. 신뢰할 수 있는 원본의 조판 준비물을 별도로 설치하세요. 글자가 빠진 결과를 성공으로 보지 마세요.
+- **`kapa-data` 문제:** `kapa` 설치 확인과 무관합니다. 거래 조회가 `no_data`이면 검증된 스냅샷의 정상 0건이고, `no_active_release`나 `active_snapshot_unverified`는 스냅샷이 없거나 손상·미검증이라는 뜻이므로 0건으로 읽지 마세요. 진단은 [kapa_runtime RUNBOOK](https://github.com/kapanet-dev/kapa_runtime/blob/main/docs/RUNBOOK.md#로컬-조회-mcp-stdio)을 따르고, `kapa`가 대신 조회하거나 공개 데이터로 대체하지 않습니다.
 - **HTTP:** 이 설치 안내는 로컬 stdio만 사용합니다. 선택 기능은 [인증된 루프백 안내](https://github.com/kapanet-dev/kapa_mcp/blob/main/examples/private-http.md)를 참고하세요. 숫자 루프백 주소, 유효한 bearer, Host/Origin 검사 및 터널 금지 원칙을 지키세요.
 
 ## 문서 유지보수 { #documentation-maintenance }

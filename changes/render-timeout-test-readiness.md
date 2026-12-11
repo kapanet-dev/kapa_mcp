@@ -1,1 +1,0 @@
-- Make the compiler-descendant timeout test wait for child-process readiness before asserting descendant termination.

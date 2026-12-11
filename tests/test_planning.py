@@ -45,12 +45,12 @@ class PlanningTests(unittest.TestCase):
                 (directory / (seq + '.tex')).write_text(
                     '\\begin{question}{' + str(int(seq)) + '}\nRound ' + rd + ' question ' + seq
                     + '\n\\answer{3}\n\\end{question}\n', encoding='utf-8')
-        (self.repo / 'tools/build.py').write_text(BUILD, encoding='utf-8', newline='\n')
+        self.builder.write_text(BUILD, encoding='utf-8', newline='\n')
         self._patch('kapa_mcp.render._BUILD_HASHES', new={hashlib.sha256(BUILD.encode()).hexdigest()})
         self.ids = ['edu/1/civil_law/37/02', 'edu/1/civil_law/36/01', 'edu/1/civil_law/37/01']
 
     def test_order_renumber_answers_and_common_instruction_blocks(self):
-        original = {p: p.read_bytes() for p in self.repo.rglob('*') if p.is_file()}
+        original = {p: p.read_bytes() for p in self.checkout.rglob('*') if p.is_file()}
         plan = self.manager.create_plan(self.ids)
         job = self._wait(self.manager.start_render_plan(plan['plan_id']))
         self.assertEqual(job['status'], 'succeeded', job)
@@ -59,6 +59,12 @@ class PlanningTests(unittest.TestCase):
         wrapper = observed['wrapper']
         self.assertIn('\\usepackage[noanswers]{kapa-exam}', wrapper)
         self.assertEqual(wrapper.count('{00.tex}'), 3)
+        notice = ('\\noindent{\\small 원본 문항: 출제 당시의 문구와 공식 정답을 그대로 보존하며, '
+                  '현행 법령·판례·기준과 다를 수 있습니다.}\\par\\medskip')
+        lines = wrapper.splitlines()
+        rounds = [i for i, line in enumerate(lines) if line.startswith('\\section*{Round ')]
+        self.assertEqual(len(rounds), 3)
+        self.assertEqual([lines[i + 1] for i in rounds], [notice] * 3)
         positions = [wrapper.index('selected_%03d.tex' % number) for number in (1, 2, 3)]
         self.assertEqual(positions, sorted(positions))
         for n, rd in ((1, '37'), (2, '36'), (3, '37')):
@@ -73,7 +79,7 @@ class PlanningTests(unittest.TestCase):
         plan = self.manager.create_plan(self.ids, noanswers=False, include_instructions=False)
         job = self._wait(self.manager.start_render_plan(plan['plan_id']))
         self.assertEqual(job['status'], 'succeeded')
-        wrapper = (self.settings.jobs_dir / job['job_id'] / 'snapshot/selection.tex').read_text()
+        wrapper = (self.settings.jobs_dir / job['job_id'] / 'snapshot/selection.tex').read_text(encoding='utf-8')
         self.assertIn('\\usepackage{kapa-exam}', wrapper)
         self.assertNotIn('{00.tex}', wrapper)
 
@@ -101,7 +107,7 @@ class PlanningTests(unittest.TestCase):
         for relative in ('civil_law/37/02.tex', 'civil_law/37/00.tex',
                          'civil_law/37/figures/01-1.png', 'latex/kapa-exam.sty', 'subjects.json'):
             plan = self.manager.create_plan(self.ids)
-            path = self.repo / relative
+            path = self.style if relative == 'latex/kapa-exam.sty' else self.repo / relative
             previous = path.read_bytes()
             path.write_bytes(previous + b' ')
             try:
@@ -212,7 +218,7 @@ sys.path.insert(0, sys.argv[1])
 from kapa_mcp.config import Settings
 from kapa_mcp import render
 settings = Settings(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]))
-render._BUILD_HASHES = {hashlib.sha256((settings.workspace / 'kapa_edu_1/tools/build.py').read_bytes()).hexdigest()}
+render._BUILD_HASHES = {hashlib.sha256((settings.workspace / 'kapa_exam/shared/tools/build.py').read_bytes()).hexdigest()}
 assert render.shutil.which('xelatex') is None
 assert render.shutil.which('kpsewhich') is None
 # The synthetic build never invokes TeX. Discovery needs its own test double

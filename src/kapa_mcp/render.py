@@ -47,7 +47,8 @@ from typing import TYPE_CHECKING
 import uuid
 
 from . import planning
-from .config import CHECKOUT_ALIASES, DEFAULT_LAYOUT, LEGACY_LAYOUT, exam_location, validate_layout
+from .basis import notice_tex
+from .config import DEFAULT_LAYOUT, PROTECTED_CHECKOUTS, exam_location, validate_layout
 
 if TYPE_CHECKING:
     from .config import Settings
@@ -64,6 +65,19 @@ _BUILD_HASHES = {
 }
 _COMPILER_ARGV = "cmd = ['xelatex', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', tex.name]"
 _HARDENED_ARGV = _COMPILER_ARGV.replace("'xelatex',", "'xelatex', '-no-shell-escape',")
+# Round/single renders call the reviewed builder directly, not the kapa_exam shim
+# that adds the original-question notice (exam_layout.adapt_build). The job-local
+# copy therefore appends the same notice paragraph after the round heading
+# literal of the builder's wrapper(); --single keeps it as upstream does. The
+# checkout and the _BUILD_HASHES pin are unchanged.
+_ROUND_HEADING = "'\\\\section*{제%s회 감정평가사 시험 — %s}\\n'"
+
+
+def _notice_heading(exam):
+    """Builder source for the round heading followed by the original-question notice."""
+    return _ROUND_HEADING + " " + repr(notice_tex(exam).replace("%", "%%") + "\n")
+
+
 _ASSETS = {".png", ".jpg", ".jpeg", ".pdf"}
 _SUBJECT = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
 _ROUND = re.compile(r"[1-9][0-9]{0,2}\Z")
@@ -262,7 +276,7 @@ class RenderManager:
         self.workspace = _safe(Path(settings.workspace))
         self.jobs_dir = _safe(Path(settings.jobs_dir))
         self.layout = validate_layout(getattr(settings, "layout", DEFAULT_LAYOUT))
-        for alias in (*CHECKOUT_ALIASES, "kapa_mcp"):
+        for alias in PROTECTED_CHECKOUTS:
             if _inside(self.jobs_dir, self.workspace / alias):
                 raise RenderError("jobs_dir must be outside source repositories")
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
@@ -535,9 +549,9 @@ class RenderManager:
     def _exam_sources(self, exam):
         """Exam root and fixed (source path, snapshot path) pairs for this layout.
 
-        Snapshot paths, plan source-hash keys and job inputs keep the legacy
-        names in every layout, so snapshots, selection_driver.py and existing
-        plans are layout independent.
+        Snapshot paths, plan source-hash keys and job inputs keep the exam-root
+        names, so snapshots, selection_driver.py and existing plans are
+        independent of the checkout layout.
         """
         location = exam_location(self.layout, exam)
         checkout = _safe(self.workspace / location.checkout)
@@ -685,6 +699,7 @@ class RenderManager:
             directory = snapshot / subject / rd
             if previous != rd:
                 body.append(r"\section*{Round %s}" % rd)
+                body.append(notice_tex(plan['exam']))
                 if plan['include_instructions'] and (directory / '00.tex').is_file():
                     body.append(r"\subimport{../%s/%s/}{00.tex}" % (subject, rd))
             previous = rd
@@ -790,6 +805,8 @@ class RenderManager:
         code = build_bytes.decode("utf-8")
         if code.count(_COMPILER_ARGV) != 1:
             raise RenderError("Reviewed compiler argv was not found exactly once")
+        if not plan and code.count(_ROUND_HEADING) != 1:
+            raise RenderError("Reviewed round heading was not found exactly once")
         snapshot = job_dir / "snapshot"
         snapshot.mkdir()
         source = repo / job["subject"] / job["round"]
@@ -819,7 +836,10 @@ class RenderManager:
             if path == build:
                 if data != build_bytes:
                     raise RenderError("Build source changed during copy")
-                data = code.replace(_COMPILER_ARGV, _HARDENED_ARGV).encode("utf-8")
+                hardened = code.replace(_COMPILER_ARGV, _HARDENED_ARGV)
+                if not plan:
+                    hardened = hardened.replace(_ROUND_HEADING, _notice_heading(job["exam"]))
+                data = hardened.encode("utf-8")
             dest.write_bytes(data)
             copied_files[dest] = _file_identity(dest.stat())
             parent = dest.parent
@@ -846,9 +866,7 @@ class RenderManager:
                 job["warnings"].append("Upstream --single does not include 00.tex common instructions; preserved in snapshot only.")
         else:
             argv.append(f"{job['subject']}/{job['round']}")
-        if self.layout != LEGACY_LAYOUT:
-            # Legacy job records stay unchanged; other layouts name their source.
-            job["source_layout"] = self.layout
+        job["source_layout"] = self.layout
         job.update(inputs=inputs, argv=argv, limits={
             "timeout_seconds": self.TIMEOUT_SECONDS, "max_concurrent": self.MAX_CONCURRENT,
             "max_files": self.MAX_FILES, "max_output_bytes": self.MAX_OUTPUT_BYTES,

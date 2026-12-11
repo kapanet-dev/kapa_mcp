@@ -15,7 +15,7 @@ from unittest.mock import Mock, patch
 
 # Also runnable directly with python -I -B tests/test_render.py, before install.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from kapa_mcp.config import Settings
+from kapa_mcp.config import DEFAULT_LAYOUT, ConfigurationError, Settings
 from kapa_mcp import render
 
 
@@ -23,9 +23,11 @@ FAKE_BUILD = '''import json, os, pathlib, sys, time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 tex = pathlib.Path('paper.tex')
 cmd = ['xelatex', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', tex.name]
+heading = ('\\\\section*{제%s회 감정평가사 시험 — %s}\\n'
+           '%s\\n') % ('37', 'test', 'BODY')
 build = ROOT / 'build'
 build.mkdir()
-(ROOT / 'observed.json').write_text(json.dumps({'argv':sys.argv[1:], 'compiler':cmd, 'env':dict(os.environ), 'isolated':sys.flags.isolated, 'bytecode':sys.dont_write_bytecode}))
+(ROOT / 'observed.json').write_text(json.dumps({'argv':sys.argv[1:], 'compiler':cmd, 'heading':heading, 'env':dict(os.environ), 'isolated':sys.flags.isolated, 'bytecode':sys.dont_write_bytecode}))
 MODE
 '''
 
@@ -44,19 +46,24 @@ class RenderTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.workspace = self.root / "workspace"
         self.workspace.mkdir()
-        self.repo = self.workspace / "kapa_edu_1"
+        # Exam 1 root (logical kapa_edu_1) inside the kapa_exam checkout.
+        self.checkout = self.workspace / "kapa_exam"
+        self.repo = self.checkout / "first"
+        self.builder = self.checkout / "shared" / "tools" / "build.py"
+        self.style = self.checkout / "shared" / "latex" / "kapa-exam.sty"
         self.rd = self.repo / "civil_law" / "37"
         self.rd.mkdir(parents=True)
         (self.repo / "tools").mkdir()
-        (self.repo / "latex").mkdir()
+        self.builder.parent.mkdir(parents=True)
+        self.style.parent.mkdir(parents=True)
         (self.repo / "subjects.json").write_text(json.dumps({"subjects": [{"folder": "civil_law", "name_ko": "test"}]}), encoding="utf-8")
-        (self.repo / "latex" / "kapa-exam.sty").write_text("% fake style", encoding="utf-8")
+        self.style.write_text("% fake style", encoding="utf-8")
         for name in ("00.tex", "01.tex", "02.tex"):
             (self.rd / name).write_text("% fake " + name, encoding="utf-8")
         (self.rd / "figures").mkdir()
         (self.rd / "figures" / "01-1.png").write_bytes(b"fake PNG")
-        (self.repo / ".git").mkdir()
-        (self.repo / ".git" / "config").write_text("do not copy", encoding="utf-8")
+        (self.checkout / ".git").mkdir()
+        (self.checkout / ".git" / "config").write_text("do not copy", encoding="utf-8")
         (self.repo / "tools" / "unrelated.py").write_text("raise AssertionError", encoding="utf-8")
         (self.rd / "unrelated.txt").write_text("do not copy", encoding="utf-8")
         (self.rd / "unrelated.pdf").write_bytes(b"do not copy")
@@ -103,7 +110,7 @@ class RenderTests(unittest.TestCase):
         if mode is None:
             mode = "(build / 'paper.pdf').write_bytes(b'%PDF-fake')\n(build / 'paper.log').write_text('Missing character: There is no X in font fake')\nprint('build ok')\nprint('diagnostic', file=sys.stderr)"
         data = FAKE_BUILD.replace("MODE", mode).encode("utf-8")
-        (self.repo / "tools" / "build.py").write_bytes(data)
+        self.builder.write_bytes(data)
         self._patch("kapa_mcp.render._BUILD_HASHES", new={hashlib.sha256(data).hexdigest()})
 
     def _start(self, **kw):
@@ -163,7 +170,7 @@ class RenderTests(unittest.TestCase):
                 _join_owned_render_workers(self._render_workers)
 
     def test_round_isolated_argv_environment_manifest_and_metadata(self):
-        original = {str(p.relative_to(self.repo)): p.read_bytes() for p in self.repo.rglob("*") if p.is_file()}
+        original = {str(p.relative_to(self.checkout)): p.read_bytes() for p in self.checkout.rglob("*") if p.is_file()}
         with patch.dict(os.environ, {"FAKE_CREDENTIAL_TOKEN": "do-not-inherit", "HTTPS_PROXY": "do-not-inherit", "TEXINPUTS": "untrusted", "PYTHONPATH": "untrusted", "COMSPEC": "untrusted"}):
             job = self._wait(self._start())
         self.assertEqual(job["status"], "succeeded", job)
@@ -171,6 +178,10 @@ class RenderTests(unittest.TestCase):
         snapshot = job_dir / "snapshot"
         observed = json.loads((snapshot / "observed.json").read_text())
         self.assertEqual(observed["argv"], ["--noanswers", "civil_law/37"])
+        self.assertEqual(observed["heading"].splitlines(), [
+            "\\section*{제37회 감정평가사 시험 — test}",
+            "\\noindent{\\small 원본 문항: 출제 당시의 문구와 공식 정답을 그대로 보존하며, "
+            "현행 법령·판례·기준과 다를 수 있습니다.}\\par\\medskip", "BODY"])
         self.assertIn("-no-shell-escape", observed["compiler"])
         self.assertEqual(job["argv"][1:4], ["-I", "-B", "tools/build.py"])
         self.assertEqual(observed["isolated"], 1)
@@ -192,7 +203,7 @@ class RenderTests(unittest.TestCase):
         self.assertFalse((snapshot / "civil_law" / "37" / "unrelated.txt").exists())
         self.assertFalse((snapshot / "civil_law" / "37" / "unrelated.pdf").exists())
         self.assertTrue((snapshot / "civil_law" / "37" / "figures" / "01-1.png").is_file())
-        self.assertEqual(original, {str(p.relative_to(self.repo)): p.read_bytes() for p in self.repo.rglob("*") if p.is_file()})
+        self.assertEqual(original, {str(p.relative_to(self.checkout)): p.read_bytes() for p in self.checkout.rglob("*") if p.is_file()})
         self.assertEqual(json.loads((job_dir / "manifest.json").read_text(encoding="utf-8")), job)
         self.assertEqual(job["missing_glyphs"], ["X"])
         artifact = next(a for a in job["artifacts"] if a["media_type"] == "application/pdf")
@@ -207,10 +218,35 @@ class RenderTests(unittest.TestCase):
         job = self._wait(self._start(question_id="edu/1/civil_law/37/01", noanswers=False))
         self.assertEqual(job["status"], "succeeded")
         self.assertEqual(job["argv"][4:], ["--single", "civil_law/37/01.tex"])
+        observed = json.loads((self.settings.jobs_dir / job["job_id"] / "snapshot/observed.json").read_text())
+        self.assertIn("원본 문항: 출제 당시의 문구와 공식 정답", observed["heading"])
         snapshot = self.settings.jobs_dir / job["job_id"] / "snapshot"
         self.assertTrue((snapshot / "civil_law/37/00.tex").is_file())
         self.assertFalse((snapshot / "civil_law/37/02.tex").exists())
         self.assertTrue(any("common instructions" in warning for warning in job["warnings"]))
+
+    def test_original_notice_edit_is_job_local_and_requires_reviewed_heading(self):
+        from kapa_mcp.basis import ORIGINAL_NOTICE, notice_tex
+        checkout = self.builder.read_bytes()
+        job = self._wait(self._start())
+        self.assertEqual(job["status"], "succeeded", job)
+        self.assertEqual(self.builder.read_bytes(), checkout)
+        entry = next(i for i in job["inputs"] if i["path"] == "tools/build.py")
+        self.assertEqual(entry["sha256"], hashlib.sha256(checkout).hexdigest())
+        copied = (self.settings.jobs_dir / job["job_id"] / "snapshot/tools/build.py").read_text(encoding="utf-8")
+        self.assertEqual(copied.count(ORIGINAL_NOTICE[1]), 1)
+        # Exam 2 uses its own notice; '%' would be a format directive, so it is doubled.
+        self.assertIn(repr(notice_tex(2) + "\n"), render._notice_heading(2))
+        with patch("kapa_mcp.basis.ORIGINAL_NOTICE", {1: "100%", 2: "x"}):
+            self.assertIn("100%%", render._notice_heading(1))
+        for mode in ("print('ok')", "HEADING_TWICE = ('\\\\section*{제%s회 감정평가사 시험 — %s}\\n', '\\\\section*{제%s회 감정평가사 시험 — %s}\\n')"):
+            body = FAKE_BUILD.replace("MODE", mode)
+            if "TWICE" not in mode:
+                body = body.replace("\\section*", "\\subsection*")
+            self.builder.write_text(body, encoding="utf-8", newline="\n")
+            self._patch("kapa_mcp.render._BUILD_HASHES", new={hashlib.sha256(body.encode()).hexdigest()})
+            with self.assertRaisesRegex(render.RenderError, "round heading was not found exactly once"):
+                self._start()
 
     def test_single_copies_only_selected_sequence_figures(self):
         (self.rd / "figures" / "01-2.pdf").write_bytes(b"selected figure")
@@ -245,14 +281,14 @@ class RenderTests(unittest.TestCase):
             self._start(noanswers="false")
 
     def test_unreviewed_build_rejected_without_execution(self):
-        (self.repo / "tools/build.py").write_text("raise AssertionError('never run')")
+        self.builder.write_text("raise AssertionError('never run')")
         with self.assertRaisesRegex(render.RenderError, "Unreviewed"):
             self._start()
 
     def test_failed_preparations_remain_owned_until_retention_retires_metadata(self):
         self.manager.MAX_JOBS = 2
         # Copy subjects.json and build.py, then fail on the style budget.
-        style = self.repo / "latex" / "kapa-exam.sty"
+        style = self.style
         style.write_bytes(b"x" * 10000)
         self.manager.MAX_FILE_BYTES = 9000
         for _ in range(2):
@@ -438,7 +474,7 @@ class RenderTests(unittest.TestCase):
         child = "import os,pathlib,time; pathlib.Path('child.ready').write_text(str(os.getpid())); time.sleep(4)"
         self._fake_build("import subprocess\n(ROOT / 'build.ready').write_text(str(os.getpid()))\n"
                          "subprocess.Popen([sys.executable, '-I', '-B', '-c', " + repr(child) + "])\ntime.sleep(4)")
-        digest = hashlib.sha256((self.repo / "tools/build.py").read_bytes()).hexdigest()
+        digest = hashlib.sha256(self.builder.read_bytes()).hexdigest()
         note = self.root / "stdio-job-id.txt"
         script = "\n".join([
             "import pathlib,sys",
@@ -832,6 +868,8 @@ def digest():
     return h.hexdigest()
 def preflight():
     return True
+def wrapper(rd):
+    return '\\\\section*{제%s회 감정평가사 시험 — %s}\\n' % (rd, 'civil_law')
 def compile_tex(tex, cwd):
     cmd = ['xelatex', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', tex.name]
     (cwd / (tex.stem + '.pdf')).write_bytes(('%PDF-' + digest() + ' ' + tex.read_text(encoding='utf-8')).encode())
@@ -845,23 +883,17 @@ if __name__ == '__main__':
 """
 
 
-def _layout_tree(workspace, layout):
-    """Write one synthetic exam tree in either layout; returns the exam-1 root."""
-    from kapa_mcp.config import KAPA_EXAM_LAYOUT
-    if layout == KAPA_EXAM_LAYOUT:
-        checkout = workspace / "kapa_exam"
-        exam = checkout / "first"
-        builder = checkout / "shared" / "tools" / "build.py"
-        style = checkout / "shared" / "latex" / "kapa-exam.sty"
-        # The exam shim and an exam-local style must never be snapshotted.
-        (exam / "tools").mkdir(parents=True)
-        (exam / "tools" / "build.py").write_text("raise SystemExit('shim must not run')", encoding="utf-8")
-        (checkout / "publishing").mkdir()
-        (checkout / "publishing" / "note.tex").write_text("% not an exam input", encoding="utf-8")
-    else:
-        exam = workspace / "kapa_edu_1"
-        builder = exam / "tools" / "build.py"
-        style = exam / "latex" / "kapa-exam.sty"
+def _exam_tree(workspace):
+    """Write one synthetic kapa_exam tree; returns the exam-1 root."""
+    checkout = workspace / "kapa_exam"
+    exam = checkout / "first"
+    builder = checkout / "shared" / "tools" / "build.py"
+    style = checkout / "shared" / "latex" / "kapa-exam.sty"
+    # The exam shim and an exam-local style must never be snapshotted.
+    (exam / "tools").mkdir(parents=True)
+    (exam / "tools" / "build.py").write_text("raise SystemExit('shim must not run')", encoding="utf-8")
+    (checkout / "publishing").mkdir()
+    (checkout / "publishing" / "note.tex").write_text("% not an exam input", encoding="utf-8")
     for path in (builder, style):
         path.parent.mkdir(parents=True, exist_ok=True)
     builder.write_text(LAYOUT_BUILD, encoding="utf-8", newline="\n")
@@ -879,24 +911,19 @@ def _layout_tree(workspace, layout):
     return exam
 
 
-class LayoutRenderTests(unittest.TestCase):
-    """Both checkout layouts produce the same snapshot, hashes and artifact."""
+class ExamLayoutRenderTests(unittest.TestCase):
+    """The kapa_exam checkout renders with exam-root snapshot names."""
 
     _wait = RenderTests._wait
 
     def setUp(self):
-        from kapa_mcp.config import KAPA_EXAM_LAYOUT, LEGACY_LAYOUT
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.layouts = (LEGACY_LAYOUT, KAPA_EXAM_LAYOUT)
-        self.managers, self.exams = {}, {}
-        for layout in self.layouts:
-            workspace = self.root / layout / "workspace"
-            workspace.mkdir(parents=True)
-            self.exams[layout] = _layout_tree(workspace, layout)
-            settings = Settings(workspace, self.root / layout / "jobs", layout=layout)
-            self.managers[layout] = render.RenderManager(settings)
+        self.workspace = self.root / "workspace"
+        self.workspace.mkdir()
+        self.exam = _exam_tree(self.workspace)
+        self.manager = render.RenderManager(Settings(self.workspace, self.root / "jobs"))
         digest = hashlib.sha256(LAYOUT_BUILD.encode()).hexdigest()
         for target, kw in (("kapa_mcp.render._BUILD_HASHES", {"new": {digest}}),
                            ("kapa_mcp.render.shutil.which", {"return_value": str(Path(sys._base_executable).resolve())})):
@@ -905,47 +932,34 @@ class LayoutRenderTests(unittest.TestCase):
             self.addCleanup(item.stop)
 
     def tearDown(self):
-        for manager in self.managers.values():
-            for job in list(manager._jobs.values()):
-                self.manager = manager
-                self._wait(job)
+        for job in list(self.manager._jobs.values()):
+            self._wait(job)
 
-    def _run(self, layout, start):
-        self.manager = self.managers[layout]
+    def _run(self, start):
         job = self._wait(start(self.manager))
         self.assertEqual(job["status"], "succeeded", job)
+        self.assertEqual(job["source_layout"], DEFAULT_LAYOUT)
         pdf = next(a for a in job["artifacts"] if a["media_type"] == "application/pdf")
-        path = Path(self.manager.get_artifact(job["job_id"], pdf["artifact_id"])["download_path"])
-        return job, hashlib.sha256(path.read_bytes()).hexdigest()
+        self.assertTrue(Path(self.manager.get_artifact(job["job_id"], pdf["artifact_id"])["download_path"]).is_file())
+        return job
 
-    def _compare(self, start):
-        results = {layout: self._run(layout, start) for layout in self.layouts}
-        (old_job, old_pdf), (new_job, new_pdf) = (results[layout] for layout in self.layouts)
-        self.assertEqual(old_pdf, new_pdf)
-        self.assertEqual(old_job["inputs"], new_job["inputs"])
-        self.assertEqual(old_job["argv"][2:], new_job["argv"][2:])
-        self.assertNotIn("source_layout", old_job)
-        self.assertEqual(new_job["source_layout"], self.layouts[1])
-        return old_job, new_job
-
-    def test_round_single_and_ordered_selection_match_across_layouts(self):
-        old, _ = self._compare(lambda m: m.start_render(1, "civil_law", "37"))
-        paths = [entry["path"] for entry in old["inputs"]]
+    def test_round_single_and_ordered_selection(self):
+        job = self._run(lambda m: m.start_render(1, "civil_law", "37"))
+        paths = [entry["path"] for entry in job["inputs"]]
         self.assertEqual(paths[:3], ["subjects.json", "tools/build.py", "latex/kapa-exam.sty"])
         self.assertIn("civil_law/37/figures/01-1.png", paths)
-        self._compare(lambda m: m.start_render(1, "civil_law", "37", "edu/1/civil_law/37/02", noanswers=False))
+        self.assertFalse(any(path.startswith(("shared/", "first/", "publishing/")) for path in paths))
+        self._run(lambda m: m.start_render(1, "civil_law", "37", "edu/1/civil_law/37/02", noanswers=False))
         ids = ["edu/1/civil_law/37/02", "edu/1/civil_law/36/01", "edu/1/civil_law/37/01"]
-        plans = {layout: self.managers[layout].create_plan(ids) for layout in self.layouts}
-        hashes = [plans[layout]["source_hashes"] for layout in self.layouts]
-        self.assertEqual(hashes[0], hashes[1])
-        self.assertIn("tools/build.py", hashes[0])
-        self.assertIn("latex/kapa-exam.sty", hashes[0])
-        self.assertFalse(any(key.startswith(("shared/", "first/")) for key in hashes[0]))
-        iterator = iter(self.layouts)
-        def start_plan(manager):
-            return manager.start_render_plan(plans[next(iterator)]["plan_id"])
-        old_job, new_job = self._compare(start_plan)
-        snapshot = self.managers[self.layouts[1]].jobs_dir / new_job["job_id"] / "snapshot"
+        plan = self.manager.create_plan(ids)
+        hashes = plan["source_hashes"]
+        self.assertIn("tools/build.py", hashes)
+        self.assertIn("latex/kapa-exam.sty", hashes)
+        self.assertFalse(any(key.startswith(("shared/", "first/")) for key in hashes))
+        self.assertEqual(self.manager._plan_sources(1, "civil_law", ["36"]),
+                         self.manager.create_plan(["edu/1/civil_law/36/02"])["source_hashes"])
+        job = self._run(lambda m: m.start_render_plan(plan["plan_id"]))
+        snapshot = self.manager.jobs_dir / job["job_id"] / "snapshot"
         wrapper = (snapshot / "selection.tex").read_text(encoding="utf-8")
         positions = [wrapper.index("selected_%03d.tex" % n) for n in (1, 2, 3)]
         self.assertEqual(positions, sorted(positions))
@@ -954,14 +968,8 @@ class LayoutRenderTests(unittest.TestCase):
         self.assertFalse((snapshot / "shared").exists() or (snapshot / "first").exists()
                          or (snapshot / "publishing").exists())
 
-    def test_existing_legacy_plan_hashes_stay_valid_in_new_layout(self):
-        ids = ["edu/1/civil_law/36/02"]
-        legacy = self.managers[self.layouts[0]].create_plan(ids)
-        self.assertEqual(self.managers[self.layouts[1]]._plan_sources(1, "civil_law", ["36"]),
-                         legacy["source_hashes"])
-
-    def test_new_layout_uses_only_reviewed_shared_builder_and_style(self):
-        manager, exam = self.managers[self.layouts[1]], self.exams[self.layouts[1]]
+    def test_uses_only_reviewed_shared_builder_and_style(self):
+        manager, exam = self.manager, self.exam
         shared = exam.parent / "shared"
         (shared / "tools" / "build.py").write_text(LAYOUT_BUILD + "\n# unreviewed\n", encoding="utf-8", newline="\n")
         with self.assertRaisesRegex(render.RenderError, "Unreviewed build.py"):
@@ -976,44 +984,70 @@ class LayoutRenderTests(unittest.TestCase):
         with self.assertRaises((render.RenderError, OSError)):
             manager.create_plan(["edu/1/civil_law/37/01"])
 
-    def test_new_layout_rejects_links_and_jobs_inside_kapa_exam(self):
+    def test_rejects_jobs_inside_kapa_exam(self):
         from kapa_mcp.config import ConfigurationError
-        layout = self.layouts[1]
-        workspace = self.exams[layout].parent.parent
         with self.assertRaises(ConfigurationError):
-            Settings(workspace, workspace / "kapa_exam" / "jobs", layout=layout)
+            Settings(self.workspace, self.workspace / "kapa_exam" / "jobs")
         # The renderer guard is independent of Settings validation.
-        unchecked = Mock(workspace=workspace, jobs_dir=workspace / "kapa_exam" / "jobs", layout=layout)
+        unchecked = Mock(workspace=self.workspace, jobs_dir=self.workspace / "kapa_exam" / "jobs", layout=DEFAULT_LAYOUT)
         with self.assertRaisesRegex(render.RenderError, "outside source repositories"):
             render.RenderManager(unchecked)
 
-    def test_layout_tag_is_exact(self):
+    def test_rejects_jobs_inside_removed_layout_checkouts(self):
         from kapa_mcp.config import ConfigurationError
-        workspace = self.exams[self.layouts[0]].parent
-        for value in ("", "kapa_exam", "Legacy", None, "legacy "):
+        for old in ("kapa_edu_1", "kapa_edu_2"):
+            (self.workspace / old).mkdir(exist_ok=True)
+            with self.assertRaises(ConfigurationError):
+                Settings(self.workspace, self.workspace / old / "build")
+            unchecked = Mock(workspace=self.workspace, jobs_dir=self.workspace / old / "build", layout=DEFAULT_LAYOUT)
+            with self.assertRaisesRegex(render.RenderError, "outside source repositories"):
+                render.RenderManager(unchecked)
+            self.assertFalse((self.workspace / old / "build").exists())
+
+    def test_layout_tag_is_exact_and_legacy_is_removed(self):
+        from kapa_mcp.config import ConfigurationError
+        for value in ("", "kapa_exam", "Legacy", None, "legacy ", "legacy"):
             with self.subTest(value=value), self.assertRaises(ConfigurationError):
-                Settings(workspace, self.root / "other-jobs", layout=value)
-        environment = {"KAPA_WORKSPACE": str(workspace), "KAPA_JOBS_DIR": str(self.root / "env-jobs")}
+                Settings(self.workspace, self.root / "other-jobs", layout=value)
+        with self.assertRaisesRegex(ConfigurationError, "legacy layout .* was removed"):
+            Settings(self.workspace, self.root / "other-jobs", layout="legacy")
+        environment = {"KAPA_WORKSPACE": str(self.workspace), "KAPA_JOBS_DIR": str(self.root / "env-jobs")}
         with patch.dict(os.environ, environment):
             os.environ.pop("KAPA_LAYOUT", None)
-            self.assertEqual(Settings.from_env().layout, self.layouts[0])
-            os.environ["KAPA_LAYOUT"] = self.layouts[1]
-            self.assertEqual(Settings.from_env().layout, self.layouts[1])
-            os.environ["KAPA_LAYOUT"] = "kapa_exam-3pin"
-            with self.assertRaises(ConfigurationError):
-                Settings.from_env()
+            self.assertEqual(Settings.from_env().layout, DEFAULT_LAYOUT)
+            os.environ["KAPA_LAYOUT"] = DEFAULT_LAYOUT
+            self.assertEqual(Settings.from_env().layout, DEFAULT_LAYOUT)
+            for value in ("kapa_exam-3pin", "legacy"):
+                os.environ["KAPA_LAYOUT"] = value
+                with self.subTest(value=value), self.assertRaises(ConfigurationError):
+                    Settings.from_env()
+
+    def test_old_edu_checkouts_without_kapa_exam_fail_clearly(self):
+        from kapa_mcp.config import ConfigurationError
+        old = self.root / "old"
+        (old / "kapa_edu_1").mkdir(parents=True)
+        environment = {"KAPA_WORKSPACE": str(old), "KAPA_JOBS_DIR": str(self.root / "old-jobs")}
+        with patch.dict(os.environ, environment):
+            for value in (None, DEFAULT_LAYOUT):
+                if value is None:
+                    os.environ.pop("KAPA_LAYOUT", None)
+                else:
+                    os.environ["KAPA_LAYOUT"] = value
+                with self.subTest(value=value), self.assertRaisesRegex(ConfigurationError, "run kapa-mcp-setup into a new workspace"):
+                    Settings.from_env()
 
     def test_question_ids_keep_edu_prefix_and_exam_mapping(self):
         from kapa_mcp.config import exam_location
-        old, new = (exam_location(layout, 2) for layout in self.layouts)
-        self.assertEqual((old.repo, old.checkout, old.prefix), ("kapa_edu_2", "kapa_edu_2", ""))
-        self.assertEqual((new.repo, new.checkout, new.prefix), ("kapa_edu_2", "kapa_exam", "second"))
-        self.assertEqual((new.builder, new.style), ("shared/tools/build.py", "shared/latex/kapa-exam.sty"))
+        location = exam_location(DEFAULT_LAYOUT, 2)
+        self.assertEqual((location.repo, location.checkout, location.prefix), ("kapa_edu_2", "kapa_exam", "second"))
+        self.assertEqual((location.builder, location.style), ("shared/tools/build.py", "shared/latex/kapa-exam.sty"))
         for exam in (True, 3, "0", None):
             with self.subTest(exam=exam), self.assertRaises(ValueError):
-                exam_location(self.layouts[1], exam)
+                exam_location(DEFAULT_LAYOUT, exam)
+        with self.assertRaises(ConfigurationError):
+            exam_location("legacy", 1)
         with self.assertRaisesRegex(render.RenderError, "Question ID does not match"):
-            self.managers[self.layouts[1]].start_render(1, "civil_law", "37", "kapa_exam/1/civil_law/37/01")
+            self.manager.start_render(1, "civil_law", "37", "kapa_exam/1/civil_law/37/01")
 
 
 if __name__ == "__main__":
