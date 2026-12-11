@@ -1,1 +1,0 @@
-- 보호 U4 리허설 `update-u4.yml`(승인 1회 원격 claim → Linux·Windows 실호스트 행 → 허브 `verify_reports` 후 `u4-<run>-<attempt>` 증거)과 발급 `authorize-u4.yml`, 실호스트 도구 `tools/u4_host.py`를 추가했습니다. 게시는 여전히 꺼져 있습니다.
