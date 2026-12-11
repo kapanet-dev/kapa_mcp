@@ -3,6 +3,7 @@
 import hashlib
 import inspect
 import json
+import re
 from pathlib import Path
 import sys
 from zipfile import ZipFile
@@ -144,8 +145,17 @@ def test_rehearsal_order_and_rollback_mutation(tmp_path,monkeypatch,baseline,ord
         with pytest.raises(AssertionError): probe(ns['dry_run'],tmp_path/'second')
 
 
+def test_published_baseline_pinned():
+    # The rollback baseline is the published 0.3.2 release; staging covers A and B.
+    b=stage.BASELINE
+    assert b['version']=='0.3.2' and stage.slots()==('A','B') and stage.rehearsal_order()==('A','B','A')
+    assert re.fullmatch('[0-9a-f]{40}',b['commit']) and re.fullmatch('[0-9a-f]{64}',b['sha256'])
+    assert b['wheel'].startswith('https://files.pythonhosted.org/') and b['wheel'].endswith('/kapa_mcp-0.3.2-py3-none-any.whl')
+
+
 def test_slots_follow_baseline(monkeypatch):
-    assert stage.BASELINE is None and stage.slots()==('B',)
+    monkeypatch.setattr(stage,'BASELINE',None)
+    assert stage.slots()==('B',)
     monkeypatch.setattr(stage,'BASELINE',BASELINE)
     assert stage.slots()==('A','B')
     with pytest.raises(ValueError,match='baseline wheel digest'): stage.check_baseline('0'*64)
