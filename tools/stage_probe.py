@@ -24,6 +24,8 @@ async def main():
             d = json.loads(r.content[0].text)
             if r.is_error or not d.get('comparisons') or not d.get('knowledge_join_allowed'):
                 raise ValueError('candidate approved bytes or pins do not agree')
+        # The tool names the slot actually served (U4 host reports read this last line).
+        print(json.dumps(sorted(names)))
 
 
 if __name__ == '__main__': asyncio.run(main())

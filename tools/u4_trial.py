@@ -4,9 +4,10 @@
 Single use (hub `consume_trial`): the approval is bound to one workflow run/attempt and
 is claimed in a ledger before any trial callback runs; the claim is never released.
 
-Durability choice: the protected U4 workflow runs consume and every row's trial in ONE
-job, with a `DirectoryLedger` created at job start outside every trial/candidate
-directory (e.g. `$RUNNER_TEMP/u4-ledger`). Within that job a second consume (fresh trial
+Durability: a single-job rehearsal may use a `DirectoryLedger` created at job start outside
+every trial/candidate directory (e.g. `$RUNNER_TEMP/u4-ledger`). update-u4.yml needs one
+runner per real-host row, so its `claim` job passes `u4_host.RefLedger` (remote claim) instead
+and row jobs never call `rehearse` (tools/u4_host.py). Within that job a second consume (fresh trial
 directory, concurrent call, retry loop) hits the same O_EXCL claim and fails. A re-run
 gets a new attempt number, which the run/attempt-bound approval rejects. No second job
 of the same attempt may call `rehearse`; and the attempt can upload only one
