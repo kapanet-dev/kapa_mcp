@@ -17,10 +17,12 @@ from stage_candidate import WF, digest, need
 from staged_handoff import handoff
 
 REPO = 'kapanet-dev/kapa_mcp'
-# Contract v2 publication stays off until the merged hub + MCP SHA combination has been
-# re-verified (hub first, vendored verifier hash re-checked, then MCP). Flip only in a
-# reviewed PR; there is no environment or flag override.
-V2_PUBLICATION = False
+# Contract v2 publication switch. Re-verified 2026-12-11 against the merged combination
+# hub f622ec5 (tools/update_sync/marketplace_v2.py sha256 4e83a4f0...d94d = vendored copy =
+# VERIFIER_SHA256) / MCP e68952a / U4 workflows #46 (92eb4b9). On only so the tagged commit can
+# publish: every protected gate below (APPROVED_HANDOFF, U4 evidence, immutable Release, stable
+# record) still applies. Change only in a reviewed PR; there is no environment or flag override.
+V2_PUBLICATION = True
 
 
 class GitHub:
@@ -89,8 +91,8 @@ def promote(api, sink, approval, directory, tag, mode):
     evidence=v2.decode(raw)
     v2.gate(type(evidence) is dict and set(evidence)=={'reports'} and type(evidence['reports']) is dict, 'U4 evidence shape')
     reports={k:v2.encode(v) for k,v in evidence['reports'].items()}
-    # Rollback baseline = protected digest of the current production record (stable.lock),
-    # from the protected approval, never from the candidate; None only before the first set.
+    # Rollback baseline = protected SHA-256 of the current production record (promotion.v2.json
+    # of the stable Release), from the protected approval, never from the candidate; None only before the first set.
     stable=approval['stable_sha256']
     promotion=v2.verify_reports(payload,bound,reports,approval['report_digests'],stable)
     # The hub checks the new set against the record bytes themselves (sequence high-water,

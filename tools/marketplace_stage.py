@@ -25,7 +25,7 @@ def check_verifier():
 def produce(locks, release, client_version, knowledge_lock, stable=None):
     """locks: closures.json; release: repo/tag/commit; knowledge_lock: kapa_knowledge deps.lock kapa_skills entry.
 
-    stable: PROTECTED digest of the current production record (stable.lock), None only before
+    stable: PROTECTED digest of the current production record (promotion.v2.json of the stable Release), None only before
     the first production set. It is the rollback baseline; the candidate never chooses it.
     """
     check_verifier()
@@ -44,7 +44,7 @@ if __name__ == '__main__':
     import argparse
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('stage', type=Path); ap.add_argument('tag'); ap.add_argument('commit'); ap.add_argument('client_version')
-    ap.add_argument('--stable', default='', help='protected stable.lock digest; empty before the first production set')
+    ap.add_argument('--stable', default='', help='protected SHA-256 of the current production promotion.v2.json; empty before the first production set')
     a = ap.parse_args()
     if not a.client_version.strip():
         ap.error('required Claude Code version')

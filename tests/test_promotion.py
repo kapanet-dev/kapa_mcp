@@ -68,8 +68,7 @@ def approval(api,c,payload,package=b'package',edit=None,sequence=None,withdrawn=
 def candidate(tmp_path,request,monkeypatch):
     # Slot A exists only once a previous release on the current layout is configured.
     monkeypatch.setattr(sc,'BASELINE',request.param)
-    # Contract v2 publication is off in code; these in-memory runs model the switched-on gate.
-    monkeypatch.setattr(pc,'V2_PUBLICATION',True)
+    # Contract v2 publication is on in code; these in-memory runs exercise the real switch.
     api=APIs(tmp_path);tag='v0.3.0';api.responses['commits/'+tag]={'sha':'a'*40}
     # With a baseline release there is also a current production set: the earlier release's
     # protected promotion.v2.json (sequence 1), whose digest is stable.lock.

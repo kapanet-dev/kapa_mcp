@@ -358,9 +358,13 @@ def test_workflows_consume_once_and_isolate_authority():
     jobs = {j.split(':')[0].strip(): j for j in re.split(r'\n(?=  [a-z]+:\n)', u4)[1:]}
     claim_job = jobs['claim']
     assert set(jobs) == {'claim', 'trial', 'evidence'} and 'environment' not in jobs['trial'] + jobs['evidence']
+    # Row and evidence jobs read the repository (checkout, claim ref) but never write it.
+    for name in ('trial', 'evidence'):
+        assert 'contents: read' in jobs[name] and 'contents: write' not in jobs[name] and 'id-token' not in jobs[name]
     assert u4.count('u4_host.py claim') == 1 and 'environment: candidate-u4' in claim_job
     assert u4.count('environment:') == 1 and u4.count('contents: write') == 1 and 'contents: write' in claim_job
     assert 'u4_host.py trial' in u4 and 'u4_host.py evidence' in u4 and 'name: u4-${{ github.run_id }}-${{ github.run_attempt }}' in u4
-    assert 'u4_host.py authorize' in auth and 'environment: u4-authorization' in auth and 'contents:' not in auth
+    assert 'u4_host.py authorize' in auth and 'environment: u4-authorization' in auth and 'contents: read' in auth
+    assert 'contents: write' not in auth and 'id-token' not in auth
     assert 'name: authorization-${{ github.run_id }}-${{ github.run_attempt }}' in auth
     assert uh.UPDATE_WF == '.github/workflows/update-u4.yml' and uh.AUTHORIZE_WF == '.github/workflows/authorize-u4.yml'
