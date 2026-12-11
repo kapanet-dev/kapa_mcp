@@ -5,7 +5,7 @@ Claude Code 또는 Codex를 사용할 프로젝트 폴더에서 일반 권한의
 
 ## 1. 경로와 준비물 설정 { #choose-a-reviewed-revision }
 
-기본 설치는 [PyPI의 `kapa-mcp`](https://pypi.org/project/kapa-mcp/) 최신 릴리스입니다. 서버 실행 명령은 `uvx --python 3.12 kapa-mcp`이며, 다음 블록은 클라이언트에 전달할 두 환경 변수를 설정합니다. 어느 하나라도 빠지면 서버가 설정 오류로 종료됩니다. `KAPA_WORKSPACE`는 내 홈 아래 원본 복제 전용 폴더, `KAPA_JOBS_DIR`는 원본과 별개인 조판 출력 폴더입니다. 홈이 네트워크 드라이브로 리디렉션되거나 링크된 환경은 지원하지 않습니다. 로컬 홈을 가진 계정에서 진행하세요. 클라이언트는 사용할 것만 먼저 설치하세요: [Claude Desktop](https://claude.com/download), [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli).
+기본 설치는 [PyPI의 `kapa-mcp==0.3.0`](https://pypi.org/project/kapa-mcp/0.3.0/)입니다. 서버 실행 명령은 `uvx --python 3.12 kapa-mcp==0.3.0`이며, 다음 블록은 클라이언트에 전달할 두 환경 변수를 설정합니다. 어느 하나라도 빠지면 서버가 설정 오류로 종료됩니다. `KAPA_WORKSPACE`는 내 홈 아래 원본 복제 전용 폴더, `KAPA_JOBS_DIR`는 원본과 별개인 조판 출력 폴더입니다. 홈이 네트워크 드라이브로 리디렉션되거나 링크된 환경은 지원하지 않습니다. 로컬 홈을 가진 계정에서 진행하세요. 클라이언트는 사용할 것만 먼저 설치하세요: [Claude Desktop](https://claude.com/download), [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli).
 
 ### Windows PowerShell { #windows-powershell }
 
@@ -13,7 +13,7 @@ Claude Code 또는 Codex를 사용할 프로젝트 폴더에서 일반 권한의
 $env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-exam'
 $env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
 $env:KAPA_TRANSPORT = 'stdio'
-$package = 'kapa-mcp'
+$package = 'kapa-mcp==0.3.0'
 $serverArgs = @('--python', '3.12', $package)
 $uvBin = Join-Path $env:USERPROFILE '.local/bin'
 if (($env:Path -split ';') -notcontains $uvBin) { $env:Path = "$uvBin;$env:Path" }
@@ -45,7 +45,7 @@ Git이 없다면 macOS에서는 아래 블록에서 열린 창의 **설치 → �
 export KAPA_WORKSPACE="$HOME/kapa-workspace-exam"
 export KAPA_JOBS_DIR="$HOME/kapa-jobs"
 export KAPA_TRANSPORT=stdio
-package='kapa-mcp'
+package='kapa-mcp==0.3.0'
 server_args=(--python 3.12 "$package")
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
@@ -88,7 +88,7 @@ esac
 
 ### 공개 원본 복제 { #clone-upstreams }
 
-아래 명령은 PyPI 최신 릴리스에서 설치 도구를 실행합니다. Windows 번들을 쓸 때도 먼저 이 단계를 실행하세요. 서버는 3단계에서 클라이언트가 시작하므로 여기서 따로 실행할 필요가 없습니다.
+아래 명령은 PyPI의 0.3.0에서 설치 도구를 실행합니다. Windows 번들을 쓸 때도 먼저 이 단계를 실행하세요. 서버는 3단계에서 클라이언트가 시작하므로 여기서 따로 실행할 필요가 없습니다.
 
 설치 도구가 `KAPA_WORKSPACE` 아래에 `kapa_exam`, `kapa_skills`, `kapa_knowledge` 세 곳을 공개 GitHub에서 복제하고 검토된 전체 커밋 SHA로 고정합니다. 같은 핀으로 재실행해도 원본을 덮어쓰지 않습니다. 이 안내의 모든 블록은 새 작업공간 `kapa-workspace-exam`을 사용합니다. 이전 0.2.x 안내의 `kapa-workspace-pypi`(`kapa_edu_1`·`kapa_edu_2` 폴더 포함)는 재사용하지 않으며, 다른 경로를 쓰려면 설치·등록 블록 전부에서 같은 값으로 바꾸세요. 이전 버전의 `uvx` 캐시가 남아 있으면 `uv cache clean kapa-mcp`를 먼저 실행하세요. `kapa_edu_1`·`kapa_edu_2` 저장소는 더 이상 복제하지 않습니다. 개인 작업 폴더나 변경된 복제본은 재사용하지 않습니다.
 
@@ -101,7 +101,7 @@ $env:KAPA_TRANSPORT = 'stdio'
 $uvBin = Join-Path $env:USERPROFILE '.local/bin'
 if (($env:Path -split ';') -notcontains $uvBin) { $env:Path = "$uvBin;$env:Path" }
 $uvx = (Get-Command uvx -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
-$package = 'kapa-mcp'
+$package = 'kapa-mcp==0.3.0'
 $serverArgs = @('--python', '3.12', $package)
 & $uvx --python 3.12 --from $package kapa-mcp-setup --workspace $env:KAPA_WORKSPACE
 if ($LASTEXITCODE -ne 0) { throw 'Source setup failed; stop here' }
@@ -116,13 +116,13 @@ export KAPA_JOBS_DIR="$HOME/kapa-jobs"
 export KAPA_TRANSPORT=stdio
 export PATH="$HOME/.local/bin:$PATH"
 uvx_path=$(command -v uvx) || return 1 2>/dev/null || exit 1
-package='kapa-mcp'
+package='kapa-mcp==0.3.0'
 server_args=(--python 3.12 "$package")
 "$uvx_path" --python 3.12 --from "$package" kapa-mcp-setup --workspace "$KAPA_WORKSPACE" &&
   mkdir -p -- "$KAPA_JOBS_DIR"
 ```
 
-성공하면 마지막에 `# Snapshots installed.` 문구가 표시됩니다. 설치 도구가 출력한 환경 변수 예시는 **붙여 넣지 마세요**. 출력 예시의 작업 폴더는 `<workspace>/_kapa_jobs`이지만, 이 안내는 `<home>/kapa-jobs`를 사용합니다. PyPI 경로는 저장소의 `uv.lock`을 적용하지 않습니다. 원본 3곳의 커밋은 패키지에 포함된 핀(`upstream_pins.json`)으로 고정됩니다. Windows MCPB는 릴리스의 잠금 파일을 사용합니다.
+성공하면 마지막에 `# Snapshots installed.` 문구가 표시됩니다. 설치 도구가 출력한 환경 변수 예시는 **붙여 넣지 마세요**. 출력 예시의 작업 폴더는 `<workspace>/_kapa_jobs`이지만, 이 안내는 `<home>/kapa-jobs`를 사용합니다. PyPI 경로는 패키지 버전을 고정하지만 저장소의 `uv.lock`을 적용하지 않습니다. 원본 3곳의 커밋은 패키지에 포함된 핀(`upstream_pins.json`)으로 고정됩니다. Windows MCPB는 릴리스의 잠금 파일을 사용합니다.
 
 ## 3. 사용할 클라이언트 연결
 
@@ -134,18 +134,13 @@ server_args=(--python 3.12 "$package")
 
 ### Claude Desktop: Windows MCPB 설치 (선택) { #mcpb-pilot-windows }
 
-MCPB 번들은 **새 `kapa_exam` 배치를 반영한 릴리스부터** 제공됩니다. 이전 릴리스의 번들은 폐기된 4저장소 배치를 사용하므로 설치하지 마세요. 최신 [GitHub 릴리스](https://github.com/kapanet-dev/kapa_mcp/releases/latest)에 `kapa-mcp-<버전>.mcpb`와 `.sha256` 파일이 있을 때만 이 경로를 쓰세요. 없으면 위의 [PyPI 수동 stdio(JSON)](#claude-desktop-local-stdio)를 사용하세요. **확장 설치는 Windows만 지원**합니다. 2단계의 원본 복제를 먼저 마쳐야 합니다.
-
-1. 릴리스 페이지에서 `.mcpb`와 `.sha256` 파일을 같은 폴더(`kapa-downloads`)에 내려받으세요.
-2. 그 폴더에서 PowerShell로 SHA-256을 확인하세요. `OK`가 아니면 파일을 열지 마세요.
+[v0.3.0 GitHub 릴리스](https://github.com/kapanet-dev/kapa_mcp/releases/tag/v0.3.0)의 [번들](https://github.com/kapanet-dev/kapa_mcp/releases/download/v0.3.0/kapa-mcp-0.3.0.mcpb)을 `kapa-downloads` 폴더에 내려받습니다. 예상 SHA-256은 이 안내에 고정된 `@@MCPB_SHA256@@`입니다(릴리스 파일 옆의 `.sha256`이 아니라 이 값과 대조합니다). 이전 릴리스의 번들은 폐기된 4저장소 배치를 사용하므로 설치하지 마세요. **확장 설치는 Windows만 지원**합니다. 2단계의 원본 복제를 먼저 마쳐야 합니다.
 
 ```powershell
-$dir = Join-Path $env:USERPROFILE 'kapa-downloads'
-$bundle = Get-ChildItem -LiteralPath $dir -Filter 'kapa-mcp-*.mcpb' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $bundle) { throw 'Download the .mcpb and .sha256 files into kapa-downloads first' }
-$expected = ((Get-Content -Raw -LiteralPath "$($bundle.FullName).sha256").Trim() -split '\s+')[0].ToLower()
-if ((Get-FileHash -Algorithm SHA256 -LiteralPath $bundle.FullName).Hash.ToLower() -ne $expected) { throw 'SHA-256 mismatch; do not open the bundle' }
-Write-Output "SHA-256 OK: $($bundle.FullName)"
+$bundle = Join-Path (Join-Path $env:USERPROFILE 'kapa-downloads') 'kapa-mcp-0.3.0.mcpb'
+$expected = '@@MCPB_SHA256@@'
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $bundle).Hash.ToLower() -ne $expected) { throw 'SHA-256 mismatch; do not open the bundle' }
+Write-Output "SHA-256 OK: $bundle"
 ```
 
 해시는 다운로드 무결성을 확인하지만 서명되지 않은 번들의 게시자 신원을 보증하지 않습니다.
@@ -181,7 +176,7 @@ $env:KAPA_TRANSPORT = 'stdio'
 $uvBin = Join-Path $env:USERPROFILE '.local/bin'
 if (($env:Path -split ';') -notcontains $uvBin) { $env:Path = "$uvBin;$env:Path" }
 $uvx = (Get-Command uvx -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
-$package = 'kapa-mcp'
+$package = 'kapa-mcp==0.3.0'
 $serverArgs = @('--python', '3.12', $package)
 Get-Command claude -ErrorAction Stop | Out-Null
 & { $ErrorActionPreference = "Continue"; claude mcp get kapa *> $null }
@@ -199,7 +194,7 @@ export KAPA_JOBS_DIR="$HOME/kapa-jobs"
 export KAPA_TRANSPORT=stdio
 export PATH="$HOME/.local/bin:$PATH"
 uvx_path=$(command -v uvx) || return 1 2>/dev/null || exit 1
-package='kapa-mcp'
+package='kapa-mcp==0.3.0'
 server_args=(--python 3.12 "$package")
 claude mcp get kapa >/dev/null 2>&1 ||
   claude mcp add --scope local --transport stdio kapa --env "KAPA_WORKSPACE=$KAPA_WORKSPACE" --env "KAPA_JOBS_DIR=$KAPA_JOBS_DIR" --env KAPA_TRANSPORT=stdio -- "$uvx_path" "${server_args[@]}"
@@ -220,7 +215,7 @@ $env:KAPA_TRANSPORT = 'stdio'
 $uvBin = Join-Path $env:USERPROFILE '.local/bin'
 if (($env:Path -split ';') -notcontains $uvBin) { $env:Path = "$uvBin;$env:Path" }
 $uvx = (Get-Command uvx -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
-$package = 'kapa-mcp'
+$package = 'kapa-mcp==0.3.0'
 $serverArgs = @('--python', '3.12', $package)
 Get-Command codex -ErrorAction Stop | Out-Null
 & { $ErrorActionPreference = "Continue"; codex mcp get kapa *> $null }
@@ -238,7 +233,7 @@ export KAPA_JOBS_DIR="$HOME/kapa-jobs"
 export KAPA_TRANSPORT=stdio
 export PATH="$HOME/.local/bin:$PATH"
 uvx_path=$(command -v uvx) || return 1 2>/dev/null || exit 1
-package='kapa-mcp'
+package='kapa-mcp==0.3.0'
 server_args=(--python 3.12 "$package")
 codex mcp get kapa >/dev/null 2>&1 ||
   codex mcp add kapa --env "KAPA_WORKSPACE=$KAPA_WORKSPACE" --env "KAPA_JOBS_DIR=$KAPA_JOBS_DIR" --env KAPA_TRANSPORT=stdio -- "$uvx_path" "${server_args[@]}"
@@ -263,7 +258,7 @@ $env:KAPA_TRANSPORT = 'stdio'
 $uvBin = Join-Path $env:USERPROFILE '.local/bin'
 if (($env:Path -split ';') -notcontains $uvBin) { $env:Path = "$uvBin;$env:Path" }
 $uvx = (Get-Command uvx -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
-$package = 'kapa-mcp'
+$package = 'kapa-mcp==0.3.0'
 $serverArgs = @('--python', '3.12', $package)
 $config = Join-Path $env:APPDATA 'Claude/claude_desktop_config.json'
 @'
@@ -298,7 +293,7 @@ export KAPA_JOBS_DIR="$HOME/kapa-jobs"
 export KAPA_TRANSPORT=stdio
 export PATH="$HOME/.local/bin:$PATH"
 uvx_path=$(command -v uvx) || return 1 2>/dev/null || exit 1
-package='kapa-mcp'
+package='kapa-mcp==0.3.0'
 server_args=(--python 3.12 "$package")
 uv run --no-project --python 3.12 python -I - "$HOME/Library/Application Support/Claude/claude_desktop_config.json" "$uvx_path" "${server_args[@]}" <<'PY'
 import json, os, sys, tempfile

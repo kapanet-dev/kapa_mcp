@@ -5,7 +5,7 @@
 
 ## 설치 성공 확인 { #verify-installation }
 
-[설치할 때 사용한 터미널](install.md#choose-a-reviewed-revision)에서 아래 블록을 실행하세요. SDK가 PyPI 최신 릴리스 서버를 로컬 stdio로 직접 시작해 서버 버전·도구 목록과 민법 기출 1문항을 확인합니다. 클라이언트 설정을 읽거나 수정하지 않고, 모델 호출이나 조판도 하지 않습니다. MCPB 사용자에게도 이 블록은 **PyPI 서버만** 확인합니다. 번들의 실제 연결은 이어지는 Desktop 앱 확인에서 확인하세요.
+[설치할 때 사용한 터미널](install.md#choose-a-reviewed-revision)에서 아래 블록을 실행하세요. SDK가 PyPI의 0.3.0 서버를 로컬 stdio로 직접 시작해 서버 버전·도구 목록과 민법 기출 1문항을 확인합니다. 클라이언트 설정을 읽거나 수정하지 않고, 모델 호출이나 조판도 하지 않습니다. MCPB 사용자에게도 이 블록은 **PyPI 서버만** 확인합니다. 번들의 실제 연결은 이어지는 Desktop 앱 확인에서 확인하세요.
 
 **PowerShell**
 
@@ -22,6 +22,8 @@ async def main():
         if info is None:
             raise SystemExit('No server info')
         print(f'Server: {info.version}')
+        if info.version != '0.3.0':
+            raise SystemExit('Unexpected server version')
         names = {tool.name for tool in (await client.list_tools()).tools}
         print(f'Tools: {len(names)}')
         if len(names) != 22 or 'kapa_read_question' not in names:
@@ -56,6 +58,8 @@ async def main():
         if info is None:
             raise SystemExit('No server info')
         print(f'Server: {info.version}')
+        if info.version != '0.3.0':
+            raise SystemExit('Unexpected server version')
         names = {tool.name for tool in (await client.list_tools()).tools}
         print(f'Tools: {len(names)}')
         if len(names) != 22 or 'kapa_read_question' not in names:
@@ -74,7 +78,7 @@ asyncio.run(main())
 PY
 ```
 
-`Server: <설치한 버전>`, `Tools: 22`, `Question: edu/1/civil_law/36/01 | kapa_edu_1:civil_law/36/01.tex`가 나와야 합니다. 이 문항은 실제로 `kapa_exam/first`에서 읽으며 `revision`은 `kapa_exam` 체크아웃의 핀 커밋입니다. `kapa_edu_1`은 저장소가 아니라 문서·문항 ID와 `repo` 필드에 쓰는 논리 별칭입니다. `head_verified`, `dirty`, `warnings`도 확인하고 경고를 숨기지 마세요. 조회 성공이 법적 정확성이나 공식 정답을 보증하지는 않습니다.
+`Server: 0.3.0`, `Tools: 22`, `Question: edu/1/civil_law/36/01 | kapa_edu_1:civil_law/36/01.tex`가 나와야 합니다. 이 문항은 실제로 `kapa_exam/first`에서 읽으며 `revision`은 `kapa_exam` 체크아웃의 핀 커밋입니다. `kapa_edu_1`은 저장소가 아니라 문서·문항 ID와 `repo` 필드에 쓰는 논리 별칭입니다. `head_verified`, `dirty`, `warnings`도 확인하고 경고를 숨기지 마세요. 조회 성공이 법적 정확성이나 공식 정답을 보증하지는 않습니다.
 
 ### 실제 앱에서 확인
 
