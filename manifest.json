@@ -4,7 +4,7 @@
   "display_name": "KAPA MCP (local)",
   "version": "0.3.2",
   "description": "Local KAPA source lookup and isolated typesetting over stdio.",
-  "author": { "name": "KAPA maintainers" },
+  "author": { "name": "KAPANET-DEV" },
   "license": "AGPL-3.0-only",
   "server": {
     "type": "uv",
