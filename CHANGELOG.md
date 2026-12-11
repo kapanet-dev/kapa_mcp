@@ -3,7 +3,13 @@
 
 ## [Unreleased]
 
-## [0.3.1]
+## [0.3.2]
+
+- U4 실호스트 시험이 GitHub 커밋 고정 마켓플레이스로 A→B→고정 A를 실제로 수행하도록 고쳤다. `v0.3.1`의 첫 U4 실행(run 48716130080)은 두 행 모두 B 재등록(`claude plugin marketplace add kapanet-dev/kapa_skills#<B>`)에서 실패했다. Claude Code 2.1.341은 첫 등록 때 사용자 설정 `extraKnownMarketplaces`에 GitHub 출처와 커밋을 선언하고, 다른 커밋의 재등록을 `declared`로 거부한다. 이제 `marketplace remove`(플러그인 옵션·데이터 삭제) 대신 선언된 커밋만 바꾼 뒤 다시 등록하고, 갱신·재설치 뒤에도 `python` 옵션과 플러그인 데이터 디렉터리가 남는지 확인한다.
+  깨끗한 HOME에는 `core.longpaths=true` 전역 git 설정을 두어 Windows에서 두 CLI의 마켓플레이스 clone이 긴 경로로 실패하지 않게 했다(Codex는 `GIT_CONFIG_*` 환경 변수를 넘기지 않는다).
+  이 때문에 `v0.3.1`은 게시하지 않았고, 0.3.0·0.3.1 변경은 0.3.2로 처음 배포된다.
+
+## [0.3.1] (태그만, 미게시)
 
 - U4 워크플로 두 개(`update-u4.yml`, `authorize-u4.yml`)의 YAML 문법 오류(따옴표 없는 `run:` 값 안의 `: `)를 고쳤다. 이 오류 때문에 `v0.3.0` 태그에서 U4를 실행할 수 없어 0.3.0은 게시하지 않았고, 아래 0.3.0 변경은 0.3.1로 처음 배포된다. 모든 워크플로의 이런 값을 잡는 시험을 추가했다.
 
@@ -34,6 +40,7 @@
 - 비공식 프로젝트와 기관 무관·무보증 고지를 추가했다.
 - 업데이트 계약 v2 승격 기록이 보호된 현재 운영 기록(공개된 불변 Release의 `promotion.v2.json`, 승인 digest로 확인)을 기준으로
   sequence 재사용·하강, 철회 목록 축소, 현재 운영 세트를 철회하지 않는 롤백을 거부합니다(허브 검증기 사본 갱신). v2 게시는 여전히 코드에서 꺼져 있습니다.
+- 병합된 허브·MCP·U4 SHA 조합을 다시 대조한 뒤 계약 v2 게시 스위치(`V2_PUBLICATION`)를 켜고, U4 행·발급 job에 `contents: read`를 더하고, RELEASING을 실제 승인·환경 설정과 운영 기록 digest에 맞게 고쳤습니다.
 
 ## [0.2.1]
 

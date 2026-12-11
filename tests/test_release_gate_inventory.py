@@ -77,6 +77,8 @@ def witnesses(tmp):
         'remote claim':dict(api=SimpleNamespace(ref_target=lambda r:'b'),run=1,attempt=1,claimed={'binding':{'candidate':{'commit':'a'}}}),
         'host command failed':dict(r=SimpleNamespace(returncode=1)),
         'claude marketplace':dict(host=SimpleNamespace(run=lambda *a,**k:'{"outcome":"failed"}'),source='x'),
+        'claude marketplace declaration':dict(entry=None),'claude plugin data kept':dict(data=tmp),
+        'claude plugin options kept':dict(claude_options=lambda h:None,host=None,python='x'),
         'claude installed version':dict(found=[],lock_entry={'version':'1'}),
         'claude installed copy':dict(found=[{'installPath':str(tmp)}],lock_entry={'files':{'x':'y'}}),
         'exactly one plugin:kapa:kapa':dict(kapa={}),

@@ -11,7 +11,11 @@ attempt and checks them with the hub `verify_reports` before uploading `u4-<run>
 
 Each row: clean HOME/CLAUDE_CONFIG_DIR/CODEX_HOME, marketplace registered from immutable
 kapa_skills commits, install A -> update B -> reinstall pinned A, installed copies hashed
-against `packaging/packages.lock.json`. Claude: exactly one `plugin:kapa:kapa` server, observed
+against `packaging/packages.lock.json`. Claude Code declares a GitHub marketplace in user
+settings and refuses another commit until that entry changes, so the trial re-points the
+declared commit (never `marketplace remove`, which deletes plugin options and data) and checks
+that the `python` option and the plugin data directory survive update and reinstall.
+Claude: exactly one `plugin:kapa:kapa` server, observed
 `${CLAUDE_PLUGIN_ROOT}` argv from the real bootstrap, nothing downloaded before consent.
 Codex: `kapa:kapa-reader` skill discovered and loaded, zero MCP servers. Runtime capability is
 probed from a slot prepared offline from the verified assets (production `serve` stays closed).
@@ -200,6 +204,10 @@ class Host:
                         CODEX_HOME=str(self.home/'.codex'), XDG_CONFIG_HOME=str(self.home/'.config'),
                         XDG_DATA_HOME=str(self.home/'.local/share'), XDG_CACHE_HOME=str(self.home/'.cache'),
                         DISABLE_TELEMETRY='1', DISABLE_AUTOUPDATER='1')
+        # Both CLIs clone GitHub marketplaces with the system git under this HOME. Windows git
+        # fails deep pack/checkout paths without long paths, and Codex drops GIT_CONFIG_* from
+        # its environment, so the clean HOME carries its own global git config.
+        (self.home/'.gitconfig').write_text('[core]\n\tlongpaths = true\n', 'utf8')
 
     def run(self, *args, cwd=None):
         r = subprocess.run([shutil.which(args[0]) or args[0], *args[1:]], cwd=cwd or self.base, env=self.env,
@@ -235,9 +243,40 @@ def claude_version(host):
     return host.run('claude', '--version').split()[0]
 
 
-def claude_step(host, source, python, mode, lock_entry):
-    """One marketplace (re)registration + install/update/reinstall; returns the bootstrap launch record."""
+def declare(host, ref):
+    """Re-point the user-scope `extraKnownMarketplaces` entry `marketplace add` wrote for the GitHub source.
+
+    Claude Code refuses to re-add a GitHub marketplace whose source differs from that declaration
+    (failureCode `declared`: "add it from the source that entry lists, or change the entry").
+    `marketplace remove` would also uninstall the plugin and delete its options and data, so the
+    trial changes only the declared commit; the following `marketplace add` must then succeed
+    from exactly that source. Directory sources re-point on `add` and need no change.
+    """
+    path = host.home/'.claude/settings.json'
+    settings = json.loads(path.read_text('utf8'))
+    entry = settings.get('extraKnownMarketplaces', {}).get(MARKET)
+    need(type(entry) is dict and set(entry) == {'source'} and entry['source'].get('source') == 'github' and
+         entry['source'].get('repo') == SKILLS_REPO and set(entry['source']) == {'source', 'repo', 'ref'} and
+         HEX40.fullmatch(str(entry['source']['ref'])), 'claude marketplace declaration')
+    entry['source']['ref'] = ref
+    path.write_text(json.dumps(settings, indent=2), 'utf8')
+
+
+def claude_options(host):
+    return json.loads((host.home/'.claude/settings.json').read_text('utf8')).get('pluginConfigs', {}).get(PLUGIN, {}).get('options')
+
+
+def claude_step(host, source, python, mode, lock_entry, ref=None):
+    """One marketplace (re)registration + install/update/reinstall; returns the bootstrap launch record.
+
+    `ref` (GitHub mode, after the first step) re-points the declared marketplace commit first.
+    Update and reinstall must keep the plugin data directory and the `python` option."""
     data = host.home/'.claude/plugins/data'/DATA
+    if mode != 'install':
+        need((data/'launch.json').is_file(), 'claude plugin data kept')
+        need(claude_options(host) == {'python': python}, 'claude plugin options kept')
+    if ref is not None:
+        declare(host, ref)
     need(last_json(host.run('claude', 'plugin', 'marketplace', 'add', source, '--json').splitlines()[-1])['outcome'] == 'ok',
          'claude marketplace')
     if mode == 'install':
@@ -246,7 +285,9 @@ def claude_step(host, source, python, mode, lock_entry):
         host.run('claude', 'plugin', 'update', PLUGIN, '--json')
     else:  # reinstall the pinned earlier package; keep its data and jobs
         host.run('claude', 'plugin', 'uninstall', PLUGIN, '--keep-data', '--json')
+        need((data/'launch.json').is_file(), 'claude plugin data kept')
         host.run('claude', 'plugin', 'install', PLUGIN, '--config', f'python={python}', '--json')
+    need(claude_options(host) == {'python': python}, 'claude plugin options kept')
     found = [p for p in last_json(host.run('claude', 'plugin', 'list', '--json')) if p.get('id') == PLUGIN]
     need(len(found) == 1 and found[0]['version'] == lock_entry['version'], 'claude installed version')
     need(tree(found[0]['installPath'], ignore={'.orphaned_at'}) == lock_entry['files'], 'claude installed copy')
@@ -290,9 +331,10 @@ def sources(skills, refs, mode, host_name):
 def claude_trial(host, skills, refs, python, mode):
     base, cand = (json.loads((skills[k]/LOCK).read_bytes())['packages'][CLAUDE_KEY] for k in ('base', 'candidate'))
     a, b = sources(skills, refs, mode, 'claude')
+    ref = (lambda k: refs[k]) if mode == 'github' else (lambda k: None)
     claude_step(host, a, python, 'install', base)
-    record = claude_step(host, b, python, 'update', cand)
-    claude_step(host, a, python, 'reinstall', base)
+    record = claude_step(host, b, python, 'update', cand, ref('candidate_ref'))
+    claude_step(host, a, python, 'reinstall', base, ref('base_ref'))
     need(base['version'] != cand['version'], 'update changes version')
     return record
 
