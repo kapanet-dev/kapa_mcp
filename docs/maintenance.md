@@ -92,7 +92,7 @@ claude mcp list
 codex mcp list
 ```
 
-Claude Code는 `kapa`에 `Connected`를 표시해야 합니다. Codex는 `kapa`에 `enabled`를 표시해야 합니다(등록 상태이며 연결 검사는 아닙니다). CLI 실행 인자에 `kapa-mcp`가 보여야 합니다. 다른 서버나 옛 설정을 가리키면 [제거](#uninstall) 후 다시 등록하세요. 앱을 새로 열고 Claude Code/Codex는 `/mcp`, Desktop은 **설정 → 확장 프로그램**(MCPB) 또는 **설정 → 개발자**(수동)에서 상태를 확인하세요. 연결이 확인되면 대화창에 아래 문장을 붙여 넣고 Enter를 누르세요. CLI 목록에 이름이 있는 것만으로는 실제 앱 연결이 확인되지 않습니다.
+Claude Code는 `kapa`에 `Connected`를 표시해야 합니다. Codex는 `kapa`에 `enabled`를 표시해야 합니다(등록 상태이며 연결 검사는 아닙니다). CLI 실행 인자에 `kapa-mcp==0.3.2`가 보여야 합니다. 다른 서버나 옛 설정을 가리키면 [제거](#uninstall) 후 다시 등록하세요. 앱을 새로 열고 Claude Code/Codex는 `/mcp`, Desktop은 **설정 → 확장 프로그램**(MCPB) 또는 **설정 → 개발자**(수동)에서 상태를 확인하세요. 연결이 확인되면 대화창에 아래 문장을 붙여 넣고 Enter를 누르세요. CLI 목록에 이름이 있는 것만으로는 실제 앱 연결이 확인되지 않습니다.
 
 ```text
 KAPA의 kapa_read_question 도구에 question_id="edu/1/civil_law/36/01"을 전달해 36회 감정평가사 1차 민법 1번 원문을 읽어줘. 파일 경로, 리비전, 경고도 알려줘. 조판은 하지 마.

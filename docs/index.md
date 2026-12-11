@@ -9,7 +9,7 @@
 
 1. **준비:** [Windows PowerShell](install.md#windows-powershell) 또는 [macOS / Linux bash·zsh](install.md#macos-linux) 블록을 붙여 넣으세요. uv, Git, Python을 확인하고 홈 아래 경로를 지정합니다.
 2. **설치:** 같은 터미널에서 [PyPI 설치 블록](install.md#pypi-install)을 붙여 넣으세요. 공개 원본 저장소 세 곳(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)을 복제합니다.
-3. **연결:** [Claude Code](install.md#use-with-claude-code), [Codex](install.md#use-with-codex), [Claude Desktop JSON](install.md#claude-desktop-local-stdio)은 `uvx --python 3.12 kapa-mcp`를 사용합니다. Windows의 Desktop은 릴리스에 번들이 있으면 대신 [MCPB](install.md#mcpb-pilot-windows)를 선택할 수 있습니다.
+3. **연결:** [Claude Code](install.md#use-with-claude-code), [Codex](install.md#use-with-codex), [Claude Desktop JSON](install.md#claude-desktop-local-stdio)은 `uvx --python 3.12 kapa-mcp==0.3.2`를 사용합니다. Windows의 Desktop은 릴리스에 번들이 있으면 대신 [MCPB](install.md#mcpb-pilot-windows)를 선택할 수 있습니다.
 4. **확인:** [서버 버전, 도구 22개와 실제 기출문항 1개](maintenance.md#verify-installation)를 확인하세요.
 5. **제거:** 사용을 마치면 [등록만 제거](maintenance.md#uninstall)할 수 있습니다.
 
@@ -46,4 +46,4 @@ PDF 조판에만 XeLaTeX, 원본이 요구하는 TeX 패키지와 한글 글꼴�
 
 ## English summary
 
-KAPA MCP reads saved Korean appraisal exam questions and research sources over local stdio. Follow the [copy-and-paste installation guide](install.md) for the PyPI command `uvx --python 3.12 kapa-mcp`, which clones three public source repositories (`kapa_exam`, `kapa_skills`, `kapa_knowledge`). Both `KAPA_WORKSPACE` and `KAPA_JOBS_DIR` are required. Then [verify the server version, list 22 tools and read a real question](maintenance.md#verify-installation). To stop using it, [remove the client registration](maintenance.md#uninstall). The optional [Windows bundle](install.md#mcpb-pilot-windows) is unsigned; installation, update and removal in the Desktop app remain untested.
+KAPA MCP reads saved Korean appraisal exam questions and research sources over local stdio. Follow the [copy-and-paste installation guide](install.md) for the PyPI command `uvx --python 3.12 kapa-mcp==0.3.2`, which clones three public source repositories (`kapa_exam`, `kapa_skills`, `kapa_knowledge`). Both `KAPA_WORKSPACE` and `KAPA_JOBS_DIR` are required. Then [verify the server version, list 22 tools and read a real question](maintenance.md#verify-installation). To stop using it, [remove the client registration](maintenance.md#uninstall). The optional [Windows bundle](install.md#mcpb-pilot-windows) is unsigned; installation, update and removal in the Desktop app remain untested.
