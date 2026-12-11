@@ -10,7 +10,7 @@ Claude Code 또는 Codex를 사용할 프로젝트 폴더에서 일반 권한의
 ### Windows PowerShell { #windows-powershell }
 
 ```powershell
-$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-exam'
 $env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
 $env:KAPA_TRANSPORT = 'stdio'
 $package = 'kapa-mcp'
@@ -42,7 +42,7 @@ Windows에 `winget`이 없다면 Microsoft Store에서 **앱 설치 관리자(Ap
 Git이 없다면 macOS에서는 아래 블록에서 열린 창의 **설치 → 동의**를 누르고 설치 완료 후 블록을 다시 실행하세요. Linux에서 `sudo`가 묻는 암호는 내 Linux 계정 암호입니다(입력 중 표시되지 않습니다).
 
 ```bash
-export KAPA_WORKSPACE="$HOME/kapa-workspace-pypi"
+export KAPA_WORKSPACE="$HOME/kapa-workspace-exam"
 export KAPA_JOBS_DIR="$HOME/kapa-jobs"
 export KAPA_TRANSPORT=stdio
 package='kapa-mcp'
@@ -90,12 +90,12 @@ esac
 
 아래 명령은 PyPI 최신 릴리스에서 설치 도구를 실행합니다. Windows 번들을 쓸 때도 먼저 이 단계를 실행하세요. 서버는 3단계에서 클라이언트가 시작하므로 여기서 따로 실행할 필요가 없습니다.
 
-설치 도구가 `KAPA_WORKSPACE` 아래에 `kapa_exam`, `kapa_skills`, `kapa_knowledge` 세 곳을 공개 GitHub에서 복제하고 검토된 전체 커밋 SHA로 고정합니다. 같은 핀으로 재실행해도 원본을 덮어쓰지 않습니다. 이전 0.2.x 설치로 만든 작업공간(`kapa_edu_1`·`kapa_edu_2` 폴더 포함)은 재사용하지 말고 새 폴더를 `KAPA_WORKSPACE`로 지정하세요. 이전 버전의 `uvx` 캐시가 남아 있으면 `uv cache clean kapa-mcp`를 먼저 실행하세요. `kapa_edu_1`·`kapa_edu_2` 저장소는 더 이상 복제하지 않습니다. 개인 작업 폴더나 변경된 복제본은 재사용하지 않습니다.
+설치 도구가 `KAPA_WORKSPACE` 아래에 `kapa_exam`, `kapa_skills`, `kapa_knowledge` 세 곳을 공개 GitHub에서 복제하고 검토된 전체 커밋 SHA로 고정합니다. 같은 핀으로 재실행해도 원본을 덮어쓰지 않습니다. 이 안내의 모든 블록은 새 작업공간 `kapa-workspace-exam`을 사용합니다. 이전 0.2.x 안내의 `kapa-workspace-pypi`(`kapa_edu_1`·`kapa_edu_2` 폴더 포함)는 재사용하지 않으며, 다른 경로를 쓰려면 설치·등록 블록 전부에서 같은 값으로 바꾸세요. 이전 버전의 `uvx` 캐시가 남아 있으면 `uv cache clean kapa-mcp`를 먼저 실행하세요. `kapa_edu_1`·`kapa_edu_2` 저장소는 더 이상 복제하지 않습니다. 개인 작업 폴더나 변경된 복제본은 재사용하지 않습니다.
 
 **PowerShell**
 
 ```powershell
-$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-exam'
 $env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
 $env:KAPA_TRANSPORT = 'stdio'
 $uvBin = Join-Path $env:USERPROFILE '.local/bin'
@@ -111,7 +111,7 @@ New-Item -ItemType Directory -Force -Path $env:KAPA_JOBS_DIR -ErrorAction Stop |
 **bash·zsh**
 
 ```bash
-export KAPA_WORKSPACE="$HOME/kapa-workspace-pypi"
+export KAPA_WORKSPACE="$HOME/kapa-workspace-exam"
 export KAPA_JOBS_DIR="$HOME/kapa-jobs"
 export KAPA_TRANSPORT=stdio
 export PATH="$HOME/.local/bin:$PATH"
@@ -155,7 +155,7 @@ Write-Output "SHA-256 OK: $($bundle.FullName)"
 해시가 일치한 뒤 다음 블록으로 다운로드 폴더를 열고 설정에 넣을 두 절대 경로를 출력하세요.
 
 ```powershell
-$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-exam'
 $env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
 Write-Output "KAPA workspace: $env:KAPA_WORKSPACE"
 Write-Output "KAPA jobs directory: $env:KAPA_JOBS_DIR"
@@ -175,7 +175,7 @@ MCPB 0.4의 `uv` 런타임을 지원하는 앱이 필요합니다. 첫 실행에
 **PowerShell**
 
 ```powershell
-$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-exam'
 $env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
 $env:KAPA_TRANSPORT = 'stdio'
 $uvBin = Join-Path $env:USERPROFILE '.local/bin'
@@ -194,7 +194,7 @@ if ($LASTEXITCODE -ne 0) {
 **bash·zsh**
 
 ```bash
-export KAPA_WORKSPACE="$HOME/kapa-workspace-pypi"
+export KAPA_WORKSPACE="$HOME/kapa-workspace-exam"
 export KAPA_JOBS_DIR="$HOME/kapa-jobs"
 export KAPA_TRANSPORT=stdio
 export PATH="$HOME/.local/bin:$PATH"
@@ -214,7 +214,7 @@ claude mcp get kapa >/dev/null 2>&1 ||
 **PowerShell**
 
 ```powershell
-$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-exam'
 $env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
 $env:KAPA_TRANSPORT = 'stdio'
 $uvBin = Join-Path $env:USERPROFILE '.local/bin'
@@ -233,7 +233,7 @@ if ($LASTEXITCODE -ne 0) {
 **bash·zsh**
 
 ```bash
-export KAPA_WORKSPACE="$HOME/kapa-workspace-pypi"
+export KAPA_WORKSPACE="$HOME/kapa-workspace-exam"
 export KAPA_JOBS_DIR="$HOME/kapa-jobs"
 export KAPA_TRANSPORT=stdio
 export PATH="$HOME/.local/bin:$PATH"
@@ -257,7 +257,7 @@ MCPB 확장을 설치하지 않은 경우에만 실행하세요. **Claude Deskto
 **PowerShell**
 
 ```powershell
-$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-pypi'
+$env:KAPA_WORKSPACE = Join-Path $env:USERPROFILE 'kapa-workspace-exam'
 $env:KAPA_JOBS_DIR = Join-Path $env:USERPROFILE 'kapa-jobs'
 $env:KAPA_TRANSPORT = 'stdio'
 $uvBin = Join-Path $env:USERPROFILE '.local/bin'
@@ -293,7 +293,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Desktop configuration failed' }
 **macOS bash·zsh**
 
 ```bash
-export KAPA_WORKSPACE="$HOME/kapa-workspace-pypi"
+export KAPA_WORKSPACE="$HOME/kapa-workspace-exam"
 export KAPA_JOBS_DIR="$HOME/kapa-jobs"
 export KAPA_TRANSPORT=stdio
 export PATH="$HOME/.local/bin:$PATH"

@@ -28,7 +28,7 @@
 
 uv, Git, Python 3.12와 사용할 MCP 클라이언트가 필요합니다. [운영체제별 준비 블록](install.md#choose-a-reviewed-revision)이 필요한 도구를 설치하거나 확인합니다. GitHub 및 Python 패키지 인덱스에 접속할 수 있어야 하지만 API 키나 Git 토큰은 필요하지 않습니다.
 
-복제한 원본 세 곳은 `KAPA_WORKSPACE`(홈 아래 `kapa-workspace-pypi`), 조판 결과는 `KAPA_JOBS_DIR`(홈 아래 `kapa-jobs`)에 둡니다. 두 환경 변수 모두 필요합니다. 원본 디렉터리는 출력에 사용하지 않습니다. 심볼릭 링크나 Windows 정션을 포함하지 않는 로컬 홈을 사용하세요.
+복제한 원본 세 곳은 `KAPA_WORKSPACE`(홈 아래 `kapa-workspace-exam`), 조판 결과는 `KAPA_JOBS_DIR`(홈 아래 `kapa-jobs`)에 둡니다. 두 환경 변수 모두 필요합니다. 원본 디렉터리는 출력에 사용하지 않습니다. 심볼릭 링크나 Windows 정션을 포함하지 않는 로컬 홈을 사용하세요.
 
 PDF 조판에만 XeLaTeX, 원본이 요구하는 TeX 패키지와 한글 글꼴이 필요합니다. 검색과 조회에는 TeX가 필요하지 않습니다.
 
