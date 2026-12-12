@@ -215,14 +215,44 @@ def test_mcp_list_parser_on_recorded_output():
 
 # ---- modelled hosts (sequencing and every host check) ----
 class FakeHosts:
-    """Claude Code / Codex CLI behaviour recorded on real clean homes, path-source marketplaces."""
+    """Claude Code / Codex CLI behaviour recorded on real clean homes (2.1.341 / 0.175.0).
 
-    def __init__(self, base, servers=None, extra_data=None):
+    Claude `marketplace add` declares the source in user settings `extraKnownMarketplaces`; a
+    directory source re-points on the next add, a GitHub source with another ref fails
+    (`declared`) until the entry is changed. `install --config` stores options in `pluginConfigs`;
+    update and `uninstall --keep-data` keep them and the data directory. `checkouts` maps a
+    GitHub ref to the checkout the clone would produce."""
+
+    def __init__(self, base, servers=None, extra_data=None, checkouts=None):
         self.home, self.project = Path(base)/'home', Path(base)/'project'
         self.project.mkdir(parents=True)
-        self.servers, self.extra_data = servers, extra_data
+        (self.home/'.claude').mkdir(parents=True)
+        self.servers, self.extra_data, self.checkouts = servers, extra_data, checkouts or {}
         self.src = self.claude = self.codex = None
         self.calls = []
+
+    @property
+    def settings_path(self):
+        return self.home/'.claude/settings.json'
+
+    def settings(self, update=None):
+        s = json.loads(self.settings_path.read_text('utf8')) if self.settings_path.exists() else {}
+        if update:
+            update(s)
+            self.settings_path.write_text(json.dumps(s), 'utf8')
+        return s
+
+    def claude_add(self, source):
+        if '#' in source:
+            repo, ref = source.split('#')
+            declared, self.src = dict(source='github', repo=repo, ref=ref), self.checkouts[ref]
+        else:
+            declared, self.src = dict(source='directory', path=source), Path(source)
+        entry = self.settings().get('extraKnownMarketplaces', {}).get(uh.MARKET)
+        if entry and entry['source']['source'] == 'github' and entry['source'] != declared:
+            raise ValueError('host command failed')  # failureCode "declared", exit 1
+        self.settings(lambda s: s.setdefault('extraKnownMarketplaces', {}).__setitem__(uh.MARKET, dict(source=declared)))
+        return '{"command":"marketplace-add","outcome":"ok","marketplace":"kapanet"}'
 
     def lock(self, key):
         return json.loads((self.src/uh.LOCK).read_bytes())['packages'][key]
@@ -241,10 +271,15 @@ class FakeHosts:
             if args[3] == 'remove':
                 self.src = self.codex = None
                 return ''
+            if args[0] == 'claude':
+                return self.claude_add(args[4])
             self.src = Path(args[4])
-            return '{"outcome":"ok"}' if args[0] == 'claude' else '{}'
+            return '{}'
         if args[:3] == ('claude', 'plugin', 'install') or args[:3] == ('claude', 'plugin', 'update'):
             self.claude = self.install(uh.CLAUDE_KEY, self.home/'.claude/plugins/cache/kapanet/kapa')
+            if '--config' in args:
+                key, value = args[args.index('--config') + 1].split('=', 1)
+                self.settings(lambda s: s.setdefault('pluginConfigs', {}).__setitem__(uh.PLUGIN, dict(options={key: value})))
             return '{}'
         if args[:3] == ('claude', 'plugin', 'uninstall'):
             self.claude = None
@@ -292,6 +327,64 @@ def test_host_sequence_install_update_reinstall(tmp_path):
     assert codex == dict(host='codex', plugin=uh.PLUGIN, versions=['0.1.0', '0.1.1', '0.1.0'], skill=uh.SKILL, mcp_servers=0)
     assert uh.sources(skills, refs, 'github', 'claude') == ['kapanet-dev/kapa_skills#' + '1'*40, 'kapanet-dev/kapa_skills#' + '2'*40]
     assert uh.sources(skills, refs, 'github', 'codex')[1] == ['kapanet-dev/kapa_skills', '--ref', '2'*40]
+
+
+def github_host(tmp_path, skills, refs, name='h'):
+    return FakeHosts(tmp_path/name, checkouts={refs['base_ref']: skills['base'], refs['candidate_ref']: skills['candidate']})
+
+
+def test_github_sources_repoint_the_declared_marketplace(tmp_path, monkeypatch):
+    """v0.3.1 U4 run 48716130080: re-adding `kapanet-dev/kapa_skills#<B>` failed with `declared`."""
+    skills, refs = two_checkouts(tmp_path), dict(base_ref='1'*40, candidate_ref='2'*40)
+    host = github_host(tmp_path, skills, refs)
+    record = uh.claude_trial(host, skills, refs, '/abs/python3.12', 'github')
+    assert record['plugin_version'] == '0.1.1' and host.claude['version'] == '0.1.0'
+    settings = host.settings()
+    assert settings['extraKnownMarketplaces'] == {uh.MARKET: dict(source=dict(source='github', repo=uh.SKILLS_REPO, ref='1'*40))}
+    assert settings['pluginConfigs'] == {uh.PLUGIN: dict(options=dict(python='/abs/python3.12'))}
+    monkeypatch.setattr(uh, 'declare', lambda host, ref: None)  # the v0.3.1 sequence
+    with pytest.raises(ValueError, match='host command failed'):
+        uh.claude_trial(github_host(tmp_path, skills, refs, 'h2'), skills, refs, '/py', 'github')
+
+
+@pytest.mark.parametrize('entry', [
+    None,
+    dict(source=dict(source='github', repo='other/repo', ref='1'*40)),
+    dict(source=dict(source='github', repo=uh.SKILLS_REPO, ref='1'*40, sparsePaths=['x'])),
+    dict(source=dict(source='git', url='https://github.com/kapanet-dev/kapa_skills.git', ref='1'*40)),
+])
+def test_declare_changes_only_the_expected_entry(tmp_path, entry):
+    host = FakeHosts(tmp_path/'h')
+    host.settings(lambda s: s.update(extraKnownMarketplaces={} if entry is None else {uh.MARKET: entry}))
+    with pytest.raises(ValueError, match='claude marketplace declaration'):
+        uh.declare(host, '2'*40)
+    good = dict(source=dict(source='github', repo=uh.SKILLS_REPO, ref='1'*40))
+    host.settings(lambda s: s.update(extraKnownMarketplaces={uh.MARKET: good}, other=1))
+    uh.declare(host, '2'*40)
+    assert host.settings() == dict(extraKnownMarketplaces={uh.MARKET: dict(source=dict(good['source'], ref='2'*40))}, other=1)
+
+
+@pytest.mark.parametrize('lose,reason', [('options', 'claude plugin options kept'), ('data', 'claude plugin data kept')])
+def test_update_must_keep_plugin_options_and_data(tmp_path, lose, reason):
+    skills, refs = two_checkouts(tmp_path), dict(base_ref='1'*40, candidate_ref='2'*40)
+    host = github_host(tmp_path, skills, refs)
+    run = host.run
+
+    def lossy(*args, **kw):
+        if args[:3] == ('claude', 'plugin', 'update') and lose == 'options':
+            host.settings(lambda s: s.pop('pluginConfigs'))
+        if args[:3] == ('claude', 'plugin', 'uninstall') and lose == 'data':
+            shutil.rmtree(host.home/'.claude/plugins/data'/uh.DATA)
+        return run(*args, **kw)
+    host.run = lossy
+    with pytest.raises(ValueError, match=reason):
+        uh.claude_trial(host, skills, refs, '/py', 'github')
+
+
+def test_clean_home_enables_git_long_paths(tmp_path):
+    host = uh.Host(tmp_path/'host')
+    assert (host.home/'.gitconfig').read_text('utf8') == '[core]\n\tlongpaths = true\n'
+    assert host.env['HOME'] == host.env['USERPROFILE'] == str(host.home)
 
 
 @pytest.mark.parametrize('kw,reason', [

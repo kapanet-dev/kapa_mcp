@@ -15,11 +15,18 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent/'vendor'))
 import marketplace_v2 as v2  # noqa: E402  (vendored hub verifier)
-# Slot A is the rollback baseline: a previously published release built on the
-# current layout, e.g. {'version': '0.3.0', 'commit': <40-hex tag commit>,
-# 'wheel': <PyPI wheel URL>, 'sha256': <64-hex wheel digest>}. None until such a
-# release exists; staging and rehearsal then cover the candidate (slot B) only.
-BASELINE = None
+# Slot A is the rollback baseline: the previously published release built on the
+# current layout ({'version', 'commit': <40-hex tag commit>, 'wheel': <PyPI wheel URL>,
+# 'sha256': <64-hex wheel digest>}). With it, staging prepares A and B and the rehearsal
+# runs A -> B -> A. Update it after every published release (None only before the first).
+# 0.3.2: tag v0.3.2 (published 2026-12-11 via contract v2); the digest equals the PyPI file
+# and the immutable Release asset B-kapa_mcp-0.3.2-py3-none-any.whl.
+BASELINE = {
+    'version': '0.3.2',
+    'commit': '19f2724cb9f788826067f2dc16a97d79c613b449',
+    'wheel': 'https://files.pythonhosted.org/packages/a1/01/0ffcf7c6e893715127161e8ccdc46add6eed3a25d5353337c39f61a0bd0f/kapa_mcp-0.3.2-py3-none-any.whl',
+    'sha256': 'e45c880e8bd451b6e257d5f92dcb0fc51aa0048e3abae5e802f8a3a1bb9dff47',
+}
 LAYOUT = 'kapa_exam-first-second-shared'
 LAYOUT_REPOSITORIES = {'kapa_exam', 'kapa_skills', 'kapa_knowledge'}
 WF = '.github/workflows/candidate-stage.yml'

@@ -1,0 +1,1 @@
+- MCPB `manifest.json`의 작성자 이름을 기관명 KAPANET-DEV로 표기했다.
