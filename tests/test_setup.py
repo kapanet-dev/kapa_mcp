@@ -187,7 +187,11 @@ def test_matching_pin_refuses_links(tmp_path, upstream, location):
     assert real.read_bytes() == (json.dumps(pins['kapa_exam']) + '\n').encode()
 
 
-def test_failed_marker_write_is_not_adopted_on_retry(tmp_path, upstream, monkeypatch):
+def _staging(workspace):
+    return sorted(p.name for p in workspace.iterdir() if p.name.startswith('.kapa-setup-'))
+
+
+def test_failed_marker_write_leaves_no_target_and_retry_completes(tmp_path, upstream, monkeypatch):
     from pathlib import Path
 
     _, _, pins = upstream
@@ -204,11 +208,115 @@ def test_failed_marker_write_is_not_adopted_on_retry(tmp_path, upstream, monkeyp
         with pytest.raises(OSError, match='simulated'):
             setup_workspace(workspace, pins)
     target = workspace / 'kapa_exam'
+    assert not target.exists() and len(_staging(workspace)) == 1
+    setup_workspace(workspace, pins)
     assert git(target, 'rev-parse', 'HEAD') == pins['kapa_exam']['commit']
-    assert git(target, 'branch', '--show-current') == ''
-    with pytest.raises(SetupError, match='missing or invalid installer marker'):
+    assert json.loads((target / '.git/kapa-setup.json').read_text('utf-8')) == pins['kapa_exam']
+    assert _staging(workspace) == []
+
+
+@pytest.mark.parametrize('stage', ['clone', 'checkout', 'rename'])
+def test_interrupted_clone_resumes(tmp_path, upstream, monkeypatch, stage):
+    """A stop at any point before the rename leaves only owned staging; the rerun completes."""
+    import os
+    from kapa_mcp import setup
+
+    _, _, pins = upstream
+    workspace = tmp_path / 'workspace'
+    if stage == 'rename':
+        patch_target, original = os, os.rename
+
+        def stop(*args, **kwargs):
+            raise KeyboardInterrupt('simulated kill before rename')
+        name = 'rename'
+    else:
+        patch_target, original = setup, setup._git
+
+        def stop(root, *args):
+            result = original(root, *args)
+            if args[0] == stage:
+                raise KeyboardInterrupt('simulated kill after ' + stage)
+            return result
+        name = '_git'
+    with monkeypatch.context() as patch:
+        patch.setattr(patch_target, name, stop)
+        with pytest.raises(KeyboardInterrupt):
+            setup_workspace(workspace, pins)
+    target = workspace / 'kapa_exam'
+    assert not target.exists() and len(_staging(workspace)) == 1
+    setup_workspace(workspace, pins)
+    assert git(target, 'rev-parse', 'HEAD') == pins['kapa_exam']['commit']
+    assert git(target, 'status', '--porcelain', '--untracked-files=all', '--ignored') == ''
+    assert _staging(workspace) == []
+    setup_workspace(workspace, pins)  # complete checkout: rerun is read-only and accepted
+
+
+def test_stopped_after_rename_cleans_staging(tmp_path, upstream, monkeypatch):
+    import shutil
+
+    _, _, pins = upstream
+    workspace = tmp_path / 'workspace'
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, 'rmtree', lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+        with pytest.raises(KeyboardInterrupt):
+            setup_workspace(workspace, pins)
+    assert (workspace / 'kapa_exam/.git/kapa-setup.json').is_file() and len(_staging(workspace)) == 1
+    setup_workspace(workspace, pins)
+    assert _staging(workspace) == []
+
+
+@pytest.mark.parametrize('kind', ['no-marker', 'foreign-marker', 'extra-file', 'file'])
+def test_foreign_staging_lookalikes_are_refused_and_kept(tmp_path, upstream, kind):
+    _, _, pins = upstream
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    lookalike = workspace / '.kapa-setup-kapa_exam-abc123.partial'
+    if kind == 'file':
+        lookalike.write_text('keep', encoding='utf-8')
+    else:
+        lookalike.mkdir()
+        (lookalike / 'keep.md').write_text('keep', encoding='utf-8')
+        if kind != 'no-marker':
+            identity = {'tool': 'kapa-mcp-setup', 'repository': 'kapa_exam' if kind == 'extra-file' else 'other'}
+            (lookalike / 'kapa-setup-staging.json').write_text(json.dumps(identity), encoding='utf-8')
+    with pytest.raises(SetupError, match='staging|inspect'):
         setup_workspace(workspace, pins)
-    assert not (target / '.git/kapa-setup.json').exists()
+    assert lookalike.exists() and not (workspace / 'kapa_exam').exists()
+    keep = lookalike if kind == 'file' else lookalike / 'keep.md'
+    assert keep.read_text('utf-8') == 'keep'
+
+
+def test_unrelated_and_other_repository_staging_untouched(tmp_path, upstream):
+    _, _, pins = upstream
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    other = workspace / '.kapa-setup-kapa_skills-abc.partial'  # not in the requested pins
+    unrelated = workspace / '.kapa-setup-notes'
+    for path in (other, unrelated):
+        path.mkdir()
+        (path / 'keep.md').write_text('keep', encoding='utf-8')
+    setup_workspace(workspace, pins)
+    assert (other / 'keep.md').read_text('utf-8') == 'keep' and (unrelated / 'keep.md').read_text('utf-8') == 'keep'
+
+
+def test_interrupted_staging_does_not_bypass_preflight(tmp_path, upstream, monkeypatch):
+    """Stale staging is removed only after every target passed its safety checks."""
+    from kapa_mcp import setup
+
+    _, _, pins = upstream
+    workspace = tmp_path / 'workspace'
+    original = setup._git
+    with monkeypatch.context() as patch:
+        patch.setattr(setup, '_git', lambda root, *args: (original(root, *args), args[0] == 'checkout' and (_ for _ in ()).throw(KeyboardInterrupt()))[0])
+        with pytest.raises(KeyboardInterrupt):
+            setup_workspace(workspace, pins)
+    staged = _staging(workspace)
+    target = workspace / 'kapa_exam'
+    target.mkdir()
+    (target / 'keep.md').write_text('keep', encoding='utf-8')
+    with pytest.raises(SetupError, match='non-empty'):
+        setup_workspace(workspace, pins)
+    assert _staging(workspace) == staged and (target / 'keep.md').read_text('utf-8') == 'keep'
 
 
 def test_preflight_rejects_before_cloning(tmp_path, upstream):
@@ -228,7 +336,9 @@ def test_invalid_pin_and_failed_clone_preserve_files(tmp_path, upstream):
     pins['kapa_exam']['commit'] = '0' * 40
     with pytest.raises(SetupError):
         setup_workspace(tmp_path / 'workspace', pins)
-    assert (tmp_path / 'workspace/kapa_exam/.git').is_dir()
+    # The failed clone stays in owned staging until the next run; no target is left half-made.
+    assert not (tmp_path / 'workspace/kapa_exam').exists()
+    assert len(_staging(tmp_path / 'workspace')) == 1
     pins['kapa_exam']['commit'] = '--bad'
     with pytest.raises(SetupError, match='Invalid'):
         setup_workspace(tmp_path / 'other', pins)

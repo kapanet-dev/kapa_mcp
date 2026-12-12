@@ -110,6 +110,43 @@ def test_negative(candidate,key,reason):
     assert not api.assets and not api.pypi
 
 
+def attach_into(api,a,folder):
+    folder=api.tmp/folder;folder.mkdir();pc.promote(api,api,a,folder,'v0.3.0','attach')
+
+
+def test_partial_attach_resumes_without_duplicates(candidate,monkeypatch):
+    """A run stopped after some uploads is rerun in a fresh work directory: only missing assets go up."""
+    api,a=candidate;calls=[];real=api.attach
+    def interrupted(tag,path):
+        if len(calls)==2: raise KeyboardInterrupt('simulated stop mid-attach')
+        calls.append(path.name);real(tag,path)
+    monkeypatch.setattr(api,'attach',interrupted)
+    with pytest.raises(KeyboardInterrupt):attach_into(api,a,'first')
+    first=list(calls);assert len(first)==2 and set(api.assets)==set(first)
+    monkeypatch.setattr(api,'attach',lambda tag,path:(calls.append(path.name),real(tag,path)))
+    attach_into(api,a,'second')
+    expected=sorted(p.name for p in (api.tmp/'second'/'release-files').iterdir())
+    assert sorted(calls)==expected and len(calls)==len(set(calls))  # every asset uploaded exactly once
+    calls.clear();attach_into(api,a,'third');assert not calls  # complete attach: rerun is a no-op
+    api.release.update(draft=False,immutable=True);invoke(api,a,'publish');assert len(api.pypi)==1
+
+
+@pytest.mark.parametrize('field,value',[('digest','sha256:'+'0'*64),('size',1),('state','starter')])
+def test_attach_refuses_differing_existing_asset(candidate,field,value):
+    api,a=candidate;attach_into(api,a,'first')
+    victim=api.release['assets'][1];victim[field]=value
+    # Simulate a partial earlier attach that left only this (now differing) asset.
+    keep=victim['name'];api.release['assets'][:]=[victim];api.assets={keep:api.assets[keep]}
+    with pytest.raises(ValueError,match='existing release asset differs'):attach_into(api,a,'second')
+    assert list(api.assets)==[keep] and not api.pypi  # stopped before any upload
+
+
+def test_attach_still_requires_draft(candidate):
+    api,a=candidate;api.release.update(draft=False,immutable=True)
+    with pytest.raises(ValueError,match='attach requires draft'):invoke(api,a,'attach')
+    assert not api.assets
+
+
 def test_real_offline_installs(candidate, monkeypatch):
     api,_=candidate;staged=api.tmp/'staged';staged.mkdir()
     with ZipFile(api.tmp/'candidate.zip') as z:z.extractall(staged)
