@@ -106,7 +106,15 @@ def promote(api, sink, approval, directory, tag, mode):
     need(release['id']==approval['release_id'] and release['tag_name']==tag,'release identity')
     if mode=='attach':
         need(release['draft'] is True,'attach requires draft')
-        for p in sorted(files.iterdir()): api.attach(tag,p)
+        # Resumable on the draft only: a rerun after a partial attach skips assets already
+        # uploaded with the same size and GitHub sha256 digest and never overwrites (no --clobber).
+        # Every existing asset is checked before the first upload, so a mismatch stops with no write.
+        present={a['name']:a for a in release['assets']}; missing=[]
+        for p in sorted(files.iterdir()):
+            old=present.get(p.name)
+            if old is None: missing.append(p); continue
+            need((old.get('state'),old.get('size'),old.get('digest'))==('uploaded',p.stat().st_size,'sha256:'+digest(p)),'existing release asset differs')
+        for p in missing: api.attach(tag,p)
     else:
         need(mode=='publish' and release['draft'] is False and release['immutable'] is True,'immutable release required')
     snapshots=api.get('releases/'+str(release['id']))['assets']
