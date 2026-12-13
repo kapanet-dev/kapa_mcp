@@ -8,9 +8,11 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 from .config import ConfigurationError, DEFAULT_LAYOUT, LAYOUT_REPOSITORIES, validate_layout
 
@@ -141,10 +143,81 @@ def _check_existing(target, pin, update):
     return action
 
 
+# A clone is staged in ``.kapa-setup-<name>-<random>.partial/checkout`` beside its
+# target and renamed into place only after the pinned checkout and marker exist, so an
+# interrupted run never leaves a half-made target. The staging directory carries the
+# tool's own marker; a rerun removes only directories that match both.
+_STAGING = re.compile(r'\.kapa-setup-(?P<name>[a-z_]+)-[A-Za-z0-9_]+\.partial')
+_STAGING_MARKER = 'kapa-setup-staging.json'
+
+
+def _staging_identity(name):
+    return {'tool': 'kapa-mcp-setup', 'repository': name}
+
+
+def _remove_stale_staging(workspace, names):
+    """Delete interrupted staging directories created by this tool, nothing else."""
+    for entry in sorted(workspace.iterdir()):
+        match = _STAGING.fullmatch(entry.name)
+        if not match or match['name'] not in names:
+            continue
+        _plain_path(entry)
+        if not entry.is_dir():
+            raise SetupError(f'{entry.name}: unexpected file with installer staging name; inspect before retrying')
+        children = list(entry.iterdir())
+        if not children:
+            entry.rmdir()  # interrupted before the staging marker was written
+            continue
+        marker = entry / _STAGING_MARKER
+        _plain_path(marker)
+        try:
+            owned = json.loads(marker.read_text('utf-8')) == _staging_identity(match['name'])
+        except (OSError, ValueError):
+            owned = False
+        if not owned or any(child.name not in {_STAGING_MARKER, 'checkout'} for child in children):
+            raise SetupError(f'{entry.name}: not an installer staging directory; inspect before retrying')
+
+        def walk_error(error):
+            raise SetupError('Cannot inspect staging directory for links') from error
+
+        for root, directories, filenames in os.walk(entry, followlinks=False, onerror=walk_error):
+            for child in directories + filenames:
+                _plain_path(Path(root) / child)
+
+        shutil.rmtree(entry, onexc=_writable)
+
+
+def _writable(function, path, _error):
+    os.chmod(path, stat.S_IWRITE)  # Git object files are read-only on Windows
+    function(path)
+
+
+def _clone(workspace, target, pin):
+    staging = Path(tempfile.mkdtemp(prefix=f'.kapa-setup-{target.name}-', suffix='.partial', dir=workspace))
+    (staging / _STAGING_MARKER).write_text(
+        json.dumps(_staging_identity(target.name)) + '\n', encoding='utf-8', newline='\n')
+    checkout = staging / 'checkout'
+    _git(workspace, 'clone', '--no-checkout', '--no-recurse-submodules', '--', pin['url'], str(checkout))
+    _git(checkout, 'checkout', '--detach', pin['commit'])
+    if _git(checkout, 'rev-parse', 'HEAD') != pin['commit']:
+        raise SetupError('Checkout did not match pin')
+    (checkout / '.git' / 'kapa-setup.json').write_text(
+        json.dumps(pin) + '\n', encoding='utf-8', newline='\n')
+    # Recheck the target just before the rename: only a missing or empty directory is replaced.
+    _plain_path(target)
+    if target.exists():
+        if not target.is_dir() or any(target.iterdir()):
+            raise SetupError(f'{target.name}: target appeared during setup; inspect before retrying')
+        target.rmdir()
+    os.rename(checkout, target)
+    shutil.rmtree(staging, onexc=_writable)
+
+
 def setup_workspace(workspace, pins, *, update=False, layout=DEFAULT_LAYOUT):
     """Pins injected by tests may refer to local bare remotes, never the network.
 
-    Only the checkouts named by ``pins`` are touched.
+    Only the checkouts named by ``pins`` are touched. Interrupted clones are staged
+    outside the target and are discarded and redone on the next run.
     """
     try:
         validate_layout(layout)
@@ -162,17 +235,18 @@ def setup_workspace(workspace, pins, *, update=False, layout=DEFAULT_LAYOUT):
         exists = target.exists() and (not target.is_dir() or any(target.iterdir()))
         action = _check_existing(target, pin, update) if exists else 'clone'
         pending.append((target, pin, action))
+    _remove_stale_staging(workspace, set(pins))
     for target, pin, action in pending:
         if action is None:
             continue
-        if action != 'clone':
-            # Recheck immediately before modification. Operators must stop servers
-            # and other writers; this is not a hostile concurrent-writer sandbox.
-            if _check_existing(target, pin, update) != action:
-                raise SetupError(f'{target.name}: checkout changed during setup; inspect before retrying')
-            _git(target, 'fetch', '--no-tags', '--no-recurse-submodules', 'origin', pin['commit'])
-        else:
-            _git(workspace, 'clone', '--no-checkout', '--no-recurse-submodules', '--', pin['url'], str(target))
+        if action == 'clone':
+            _clone(workspace, target, pin)
+            continue
+        # Recheck immediately before modification. Operators must stop servers
+        # and other writers; this is not a hostile concurrent-writer sandbox.
+        if _check_existing(target, pin, update) != action:
+            raise SetupError(f'{target.name}: checkout changed during setup; inspect before retrying')
+        _git(target, 'fetch', '--no-tags', '--no-recurse-submodules', 'origin', pin['commit'])
         _git(target, 'checkout', '--detach', pin['commit'])
         if _git(target, 'rev-parse', 'HEAD') != pin['commit']:
             raise SetupError('Checkout did not match pin')

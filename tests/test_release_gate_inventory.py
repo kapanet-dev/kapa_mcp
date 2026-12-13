@@ -56,6 +56,7 @@ def witnesses(tmp):
         'release wheel':dict(name='wrong.whl',tag='v0.3.0'),
         'release identity':dict(release={'id':1},approval={'release_id':2},tag='v0.3.0'),
         'attach requires draft':dict(release={'draft':False}),
+        'existing release asset differs':dict(old={'state':'uploaded','size':1,'digest':'sha256:'+invalid},p=f),
         'immutable release required':dict(mode='publish',release={'draft':False,'immutable':False}),
         'release asset digest':dict(remote={},p=f),
         'stable release id':dict(rid=1,approval={'release_id':1}),
