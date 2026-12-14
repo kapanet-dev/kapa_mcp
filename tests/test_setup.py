@@ -435,3 +435,179 @@ def test_main_rejects_manifest_without_layout(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr('sys.argv', ['kapa-mcp-setup', '--workspace', str(tmp_path / 'w'), '--pins', str(manifest)])
     assert setup.main() == 2
     assert 'layout' in capsys.readouterr().err
+
+
+def _advance(source, remote):
+    """A second upstream commit that modifies, adds and deletes files."""
+    (source / 'document.md').write_text('second\n', encoding='utf-8')
+    (source / 'added.md').write_text('added\n', encoding='utf-8')
+    git(source, 'rm', '-q', 'removed.md')
+    git(source, 'add', '.')
+    git(source, 'commit', '-m', 'fixture two')
+    git(source, 'push', '-q', str(remote), 'HEAD:refs/heads/main')
+    return git(source, 'rev-parse', 'HEAD')
+
+
+@pytest.fixture
+def installed(tmp_path, upstream):
+    """An installed snapshot whose upstream has a newer pin with mixed changes."""
+    source, remote, pins = upstream
+    (source / 'removed.md').write_text('removed\n', encoding='utf-8')
+    git(source, 'add', '.')
+    git(source, 'commit', '-m', 'fixture with removable file')
+    git(source, 'push', '-q', str(remote), 'HEAD:refs/heads/main')
+    pins['kapa_exam']['commit'] = git(source, 'rev-parse', 'HEAD')
+    workspace = tmp_path / 'workspace'
+    setup_workspace(workspace, pins)
+    old = pins['kapa_exam']['commit']
+    new = dict(pins['kapa_exam'], commit=_advance(source, remote))
+    return workspace, workspace / 'kapa_exam', old, {'kapa_exam': new}
+
+
+def _journal(target):
+    return target / '.git/kapa-setup-update.json'
+
+
+def _assert_updated(target, pins):
+    assert git(target, 'rev-parse', 'HEAD') == pins['kapa_exam']['commit']
+    assert git(target, 'status', '--porcelain', '--untracked-files=all', '--ignored') == ''
+    assert git(target, 'branch', '--show-current') == ''
+    assert json.loads((target / '.git/kapa-setup.json').read_text('utf-8')) == pins['kapa_exam']
+    assert not _journal(target).exists()
+    assert (target / 'document.md').read_text('utf-8') == 'second\n'
+    assert (target / 'added.md').read_text('utf-8') == 'added\n'
+    assert not (target / 'removed.md').exists()
+
+
+def _half_checkout(target, old, new, *, lock=True):
+    """Emulate a kill inside ``git checkout``: worktree partly new, index/HEAD old."""
+    git(target, 'fetch', '-q', 'origin', new)  # the update fetched before checking out
+    git(target, 'checkout', '-q', '--detach', new)
+    git(target, 'update-ref', '--no-deref', 'HEAD', old)
+    git(target, 'read-tree', old)
+    (target / 'removed.md').write_text('removed\n', encoding='utf-8')  # not yet deleted
+    (target / 'document.md').write_text('first\n', encoding='utf-8')  # not yet rewritten
+    if lock:
+        (target / '.git/index.lock').write_bytes(b'')
+
+
+@pytest.mark.parametrize('stage', ['during-fetch', 'after-fetch', 'before-checkout',
+                                   'during-checkout', 'after-checkout', 'after-marker'])
+def test_interrupted_update_resumes(installed, monkeypatch, stage):
+    """A stop at any update step leaves a state the next ``--update`` completes."""
+    from kapa_mcp import setup
+
+    workspace, target, old, pins = installed
+    original_git, original_write = setup._git, setup._write_json_atomic
+
+    def stopping_git(root, *args, **kwargs):
+        if stage == 'during-fetch' and args[0] == 'fetch':
+            raise KeyboardInterrupt('simulated kill during fetch')
+        if stage in {'before-checkout', 'during-checkout'} and args[0] == 'checkout':
+            if stage == 'during-checkout':
+                _half_checkout(target, old, pins['kapa_exam']['commit'])
+            raise KeyboardInterrupt('simulated kill in checkout')
+        result = original_git(root, *args, **kwargs)
+        if (stage, args[0]) in {('after-fetch', 'fetch'), ('after-checkout', 'checkout')}:
+            raise KeyboardInterrupt('simulated kill after ' + args[0])
+        return result
+
+    def stopping_write(path, data):
+        original_write(path, data)
+        if stage == 'after-marker' and path.name == 'kapa-setup.json':
+            raise KeyboardInterrupt('simulated kill before journal removal')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(setup, '_git', stopping_git)
+        patch.setattr(setup, '_write_json_atomic', stopping_write)
+        with pytest.raises(KeyboardInterrupt):
+            setup_workspace(workspace, pins, update=True)
+    journaled = stage not in {'during-fetch', 'after-fetch'}
+    assert _journal(target).exists() == journaled
+    if journaled:
+        with pytest.raises(SetupError, match='rerun with --update'):
+            setup_workspace(workspace, pins)
+    else:  # the old checkout and marker are intact
+        assert git(target, 'rev-parse', 'HEAD') == old
+        assert git(target, 'status', '--porcelain', '--untracked-files=all', '--ignored') == ''
+    setup_workspace(workspace, pins, update=True)
+    _assert_updated(target, pins)
+    setup_workspace(workspace, pins)  # finished: an ordinary rerun accepts it
+
+
+@pytest.mark.parametrize('kind', ['edited-changed-file', 'edited-unchanged-file', 'new-file', 'ignored-file'])
+def test_interrupted_update_still_refuses_user_changes(installed, kind):
+    workspace, target, old, pins = installed
+    new = pins['kapa_exam']['commit']
+    _half_checkout(target, old, new)
+    (target / '.git/kapa-setup-update.json').write_text(json.dumps(
+        {'tool': 'kapa-mcp-setup', 'url': pins['kapa_exam']['url'], 'from': old, 'to': new}), encoding='utf-8')
+    if kind == 'ignored-file':
+        (target / '.git/info/exclude').write_text('local.md\n', encoding='utf-8')
+    path = target / {'edited-changed-file': 'document.md', 'edited-unchanged-file': 'removed.md'}.get(kind, 'local.md')
+    path.write_text('user edit\n', encoding='utf-8')
+    journal = _journal(target).read_bytes()
+    with pytest.raises(SetupError, match='local changes'):
+        setup_workspace(workspace, pins, update=True)
+    assert path.read_text('utf-8') == 'user edit\n'
+    assert _journal(target).read_bytes() == journal and git(target, 'rev-parse', 'HEAD') == old
+    # Once the user reverts their change the interrupted update completes.
+    if kind == 'edited-changed-file':
+        path.write_text('first\n', encoding='utf-8')
+    elif kind == 'edited-unchanged-file':
+        path.write_text('removed\n', encoding='utf-8')
+    else:
+        path.unlink()
+    setup_workspace(workspace, pins, update=True)
+    _assert_updated(target, pins)
+
+
+@pytest.mark.parametrize('kind', ['corrupt', 'foreign-tool', 'other-url', 'unknown-commit', 'branch'])
+def test_invalid_update_journal_refused_and_kept(installed, kind):
+    workspace, target, old, pins = installed
+    new = pins['kapa_exam']['commit']
+    journal = {'tool': 'kapa-mcp-setup', 'url': pins['kapa_exam']['url'], 'from': old, 'to': new}
+    if kind == 'foreign-tool':
+        journal['tool'] = 'other'
+    elif kind == 'other-url':
+        journal['url'] = 'https://example.invalid/repo'
+    elif kind == 'unknown-commit':
+        journal['to'] = 'c' * 40
+    elif kind == 'branch':
+        git(target, 'switch', '-q', '-c', 'local-work')
+    text = '{broken' if kind == 'corrupt' else json.dumps(journal)
+    _journal(target).write_text(text, encoding='utf-8')
+    with pytest.raises(SetupError, match='journal|branch'):
+        setup_workspace(workspace, pins, update=True)
+    assert _journal(target).read_text('utf-8') == text
+    assert git(target, 'rev-parse', 'HEAD') == old
+
+
+def test_interrupted_update_completes_then_moves_to_newer_pin(installed, monkeypatch):
+    """A rerun with a newer pin finishes the journaled update, then updates again."""
+    from kapa_mcp import setup
+
+    workspace, target, old, pins = installed
+    original_git = setup._git
+
+    def stop(root, *args, **kwargs):
+        if args[0] == 'checkout':
+            _half_checkout(target, old, pins['kapa_exam']['commit'], lock=False)
+            raise KeyboardInterrupt('simulated kill in checkout')
+        return original_git(root, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(setup, '_git', stop)
+        with pytest.raises(KeyboardInterrupt):
+            setup_workspace(workspace, pins, update=True)
+    source = Path(pins['kapa_exam']['url']).parent / 'source'
+    (source / 'document.md').write_text('third\n', encoding='utf-8')
+    git(source, 'commit', '-qam', 'fixture three')
+    git(source, 'push', '-q', pins['kapa_exam']['url'], 'HEAD:refs/heads/main')
+    newer = {'kapa_exam': dict(pins['kapa_exam'], commit=git(source, 'rev-parse', 'HEAD'))}
+    setup_workspace(workspace, newer, update=True)
+    assert git(target, 'rev-parse', 'HEAD') == newer['kapa_exam']['commit']
+    assert (target / 'document.md').read_text('utf-8') == 'third\n'
+    assert json.loads((target / '.git/kapa-setup.json').read_text('utf-8')) == newer['kapa_exam']
+    assert not _journal(target).exists()
+    assert git(target, 'status', '--porcelain', '--untracked-files=all', '--ignored') == ''
