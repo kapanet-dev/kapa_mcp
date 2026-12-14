@@ -453,6 +453,7 @@ def installed(tmp_path, upstream):
     """An installed snapshot whose upstream has a newer pin with mixed changes."""
     source, remote, pins = upstream
     (source / 'removed.md').write_text('removed\n', encoding='utf-8')
+    (source / 'stable.md').write_text('stable\n', encoding='utf-8')
     git(source, 'add', '.')
     git(source, 'commit', '-m', 'fixture with removable file')
     git(source, 'push', '-q', str(remote), 'HEAD:refs/heads/main')
@@ -535,31 +536,87 @@ def test_interrupted_update_resumes(installed, monkeypatch, stage):
     setup_workspace(workspace, pins)  # finished: an ordinary rerun accepts it
 
 
-@pytest.mark.parametrize('kind', ['edited-changed-file', 'edited-unchanged-file', 'new-file', 'ignored-file'])
+def _write_journal(target, old, pins):
+    _journal(target).write_text(json.dumps(
+        {'tool': 'kapa-mcp-setup', 'url': pins['kapa_exam']['url'], 'from': old,
+         'to': pins['kapa_exam']['commit']}), encoding='utf-8')
+
+
+@pytest.mark.parametrize('kind', ['edited-changed-file', 'edited-removed-file', 'edited-stable-file',
+                                  'deleted-stable-file', 'new-file', 'ignored-file'])
 def test_interrupted_update_still_refuses_user_changes(installed, kind):
     workspace, target, old, pins = installed
-    new = pins['kapa_exam']['commit']
-    _half_checkout(target, old, new)
-    (target / '.git/kapa-setup-update.json').write_text(json.dumps(
-        {'tool': 'kapa-mcp-setup', 'url': pins['kapa_exam']['url'], 'from': old, 'to': new}), encoding='utf-8')
+    _half_checkout(target, old, pins['kapa_exam']['commit'])
+    _write_journal(target, old, pins)
     if kind == 'ignored-file':
         (target / '.git/info/exclude').write_text('local.md\n', encoding='utf-8')
-    path = target / {'edited-changed-file': 'document.md', 'edited-unchanged-file': 'removed.md'}.get(kind, 'local.md')
-    path.write_text('user edit\n', encoding='utf-8')
+    name = {'edited-changed-file': 'document.md', 'edited-removed-file': 'removed.md',
+            'edited-stable-file': 'stable.md', 'deleted-stable-file': 'stable.md'}.get(kind, 'local.md')
+    path = target / name
+    if kind == 'deleted-stable-file':
+        path.unlink()
+    else:
+        path.write_text('user edit\n', encoding='utf-8')
     journal = _journal(target).read_bytes()
     with pytest.raises(SetupError, match='local changes'):
         setup_workspace(workspace, pins, update=True)
-    assert path.read_text('utf-8') == 'user edit\n'
+    if kind == 'deleted-stable-file':
+        assert not path.exists()
+    else:
+        assert path.read_text('utf-8') == 'user edit\n'
     assert _journal(target).read_bytes() == journal and git(target, 'rev-parse', 'HEAD') == old
     # Once the user reverts their change the interrupted update completes.
-    if kind == 'edited-changed-file':
-        path.write_text('first\n', encoding='utf-8')
-    elif kind == 'edited-unchanged-file':
-        path.write_text('removed\n', encoding='utf-8')
+    original = {'document.md': 'first\n', 'removed.md': 'removed\n', 'stable.md': 'stable\n'}
+    if name in original:
+        path.write_text(original[name], encoding='utf-8')
     else:
         path.unlink()
     setup_workspace(workspace, pins, update=True)
     _assert_updated(target, pins)
+
+
+def test_interrupted_update_refuses_restored_staged_edit(installed):
+    """A staged edit hidden by restoring the working-tree file (``MM``) is kept."""
+    workspace, target, old, pins = installed
+    _half_checkout(target, old, pins['kapa_exam']['commit'], lock=False)
+    _write_journal(target, old, pins)
+    document = target / 'document.md'
+    document.write_text('user edit\n', encoding='utf-8')
+    git(target, 'add', 'document.md')
+    document.write_text('first\n', encoding='utf-8')
+    staged = git(target, 'ls-files', '-s', 'document.md')
+    with pytest.raises(SetupError, match='staged'):
+        setup_workspace(workspace, pins, update=True)
+    assert git(target, 'ls-files', '-s', 'document.md') == staged
+    assert git(target, 'show', ':document.md') == 'user edit'
+    assert _journal(target).exists() and git(target, 'rev-parse', 'HEAD') == old
+
+
+@pytest.mark.parametrize('state', ['absent', 'empty', 'truncated'])
+def test_interrupted_update_resumes_file_being_replaced(installed, state):
+    """A changed file left absent or partly written by a killed checkout is completed."""
+    workspace, target, old, pins = installed
+    _half_checkout(target, old, pins['kapa_exam']['commit'])
+    _write_journal(target, old, pins)
+    document = target / 'document.md'
+    if state == 'absent':
+        document.unlink()
+    else:
+        document.write_bytes(b'' if state == 'empty' else b'sec')
+    setup_workspace(workspace, pins, update=True)
+    _assert_updated(target, pins)
+
+
+def test_interrupted_update_refuses_non_prefix_partial_content(installed):
+    """Content that is not a prefix of the new file cannot come from the checkout."""
+    workspace, target, old, pins = installed
+    _half_checkout(target, old, pins['kapa_exam']['commit'])
+    _write_journal(target, old, pins)
+    document = target / 'document.md'
+    document.write_bytes(b'seX')
+    with pytest.raises(SetupError, match='local changes'):
+        setup_workspace(workspace, pins, update=True)
+    assert document.read_bytes() == b'seX' and _journal(target).exists()
 
 
 @pytest.mark.parametrize('kind', ['corrupt', 'foreign-tool', 'other-url', 'unknown-commit', 'branch'])

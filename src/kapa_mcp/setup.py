@@ -29,7 +29,7 @@ def _plain_path(path):
                 raise SetupError('Links and reparse points are not supported')
 
 
-def _git(root, *args, input=None):
+def _git(root, *args, input=None, binary=False):
     env = {k: v for k, v in os.environ.items() if k.upper() in
            {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'PATHEXT'}}
     env.update(GIT_TERMINAL_PROMPT='0', GIT_CONFIG_NOSYSTEM='1',
@@ -37,11 +37,12 @@ def _git(root, *args, input=None):
     result = subprocess.run(
         ['git', '--no-replace-objects', '-c', 'core.hooksPath=' + os.devnull,
          '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false',
-         '-C', str(root), *args], env=env, capture_output=True, text=True, input=input,
-        encoding='utf-8', errors='replace', timeout=300, check=False)
+         '-C', str(root), *args], env=env, capture_output=True, text=not binary, input=input,
+        encoding=None if binary else 'utf-8', errors=None if binary else 'replace',
+        timeout=300, check=False)
     if result.returncode:
         raise SetupError('Git operation failed; check permissions, git installation and remote availability')
-    return result.stdout.removesuffix('\n')
+    return result.stdout if binary else result.stdout.removesuffix('\n')
 
 
 _MANIFEST_KEYS = {'SPDX-License-Identifier', 'layout', 'repositories'}
@@ -247,6 +248,14 @@ def _resumable_leftovers(target, journal):
     if not paths:
         return []
     before, after = _tree(target, journal['from']), _tree(target, journal['to'])
+    # The index must hold only entries of either commit: a staged user edit is refused
+    # even when the working-tree file was restored afterwards.
+    for record in _git(target, 'ls-files', '-s', '-z').split('\0'):
+        if record:
+            meta, _, path = record.partition('\t')
+            _mode, object_id, stage = meta.split()
+            if stage != '0' or object_id not in {before.get(path), after.get(path)}:
+                raise SetupError(f'{target.name}: staged changes; refusing to overwrite')
     present = [path for path in paths if (target / path).is_file()]
     hashes = dict(zip(present, _git(target, 'hash-object', '--stdin-paths',
                                     input=''.join(path + '\n' for path in present)).splitlines()))
@@ -254,11 +263,29 @@ def _resumable_leftovers(target, journal):
     for path in paths:
         _plain_path(target / path)
         current = hashes.get(path)
-        if current not in {before.get(path), after.get(path)}:
+        if current in {before.get(path), after.get(path)}:
+            if current is not None and path not in after:
+                leftovers.append(path)
+        elif not _checkout_in_progress(target, path, current, before, after, journal['to']):
             raise SetupError(f'{target.name}: local changes or ignored files; refusing to overwrite')
-        if current is not None and path not in after:
-            leftovers.append(path)
     return leftovers
+
+
+def _checkout_in_progress(target, path, current, before, after, to):
+    """Whether a path differing from both commits is a file Git was replacing.
+
+    Git replaces a changed file by removing it and writing the new content from the
+    start, so a kill can leave it absent or holding a prefix of its ``to`` content.
+    Only paths that differ between the journaled commits qualify. A user edit that
+    deletes such a file or truncates it to a prefix of its new content cannot be told
+    apart, but loses nothing: the restored content is exactly that commit's file.
+    """
+    if path not in after or before.get(path) == after[path]:
+        return False
+    if current is None:
+        return True
+    expected = _git(target, 'cat-file', '--filters', f'{to}:{path}', binary=True)
+    return expected.startswith((target / path).read_bytes())
 
 
 def _finish_update(target, journal):
