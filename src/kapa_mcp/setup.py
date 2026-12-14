@@ -203,6 +203,13 @@ def _tree(target, commit):
     return entries
 
 
+def _git_config_true(target, key):
+    try:
+        return _git(target, 'config', '--bool', key) == 'true'
+    except SetupError:  # unset
+        return False
+
+
 def _matches(entry, current, filemode):
     """Whether a working-tree state (``None`` or ``(mode, blob)``) equals a tree entry.
 
@@ -250,26 +257,39 @@ def _resumable_leftovers(target, journal):
     if not isinstance(previous, dict) or set(previous) != {'url', 'commit'} or \
             previous['url'] != journal['url'] or previous['commit'] not in commits:
         raise SetupError(f'{target.name}: modified HEAD or branch; use a new workspace')
-    if any(not line.startswith('H ') for line in _git(target, 'ls-files', '-v').splitlines()):
-        raise SetupError(f'{target.name}: hidden index entries are unsupported')
     for commit in commits:
         try:
             _git(target, 'cat-file', '-e', commit + '^{commit}')
         except SetupError:
             raise SetupError(f'{target.name}: update journal names a missing commit; inspect before retrying') from None
-    paths = sorted(_changed_paths(target))
-    if not paths:
-        return []
+    # Index layouts that hide or defer entries are not inspected; refuse them.
+    if (_git_config_true(target, 'core.sparseCheckout') or _git_config_true(target, 'index.sparse')
+            or _git(target, 'rev-parse', '--shared-index-path')):
+        raise SetupError(f'{target.name}: sparse or split index is unsupported; inspect before retrying')
     before, after = _tree(target, journal['from']), _tree(target, journal['to'])
-    # The index must hold only entries of either commit, mode and object together: a
-    # staged user edit or mode change is refused even when the working-tree file was
-    # restored afterwards.
+    # Git writes the whole index at once, so after a killed checkout it equals exactly
+    # one journaled tree: every path's (mode, object) and no extra or missing entry.
+    # Anything else (staged edit, mode change, removal, rename, new or intent-to-add
+    # file, conflict stage) was staged by a user and is refused, even when the
+    # working-tree file was restored afterwards.
+    index = {}
     for record in _git(target, 'ls-files', '-s', '-z').split('\0'):
         if record:
             meta, _, path = record.partition('\t')
             mode, object_id, stage = meta.split()
-            if stage != '0' or (mode, object_id) not in {before.get(path), after.get(path)}:
+            if stage != '0' or path in index:
                 raise SetupError(f'{target.name}: staged changes; refusing to overwrite')
+            index[path] = (mode, object_id)
+    if index not in (before, after):
+        raise SetupError(f'{target.name}: staged changes; refusing to overwrite')
+    if any(not line.startswith('H ') for line in _git(target, 'ls-files', '-v').splitlines()):
+        raise SetupError(f'{target.name}: hidden index entries are unsupported')
+    # With the index equal to one tree and no hidden flags, status lists every
+    # working-tree path that differs from that tree (content, absence, extra files
+    # and, under core.fileMode, the executable bit); each must match either tree.
+    paths = sorted(_changed_paths(target))
+    if not paths:
+        return []
     try:
         filemode = _git(target, 'config', '--bool', 'core.fileMode') != 'false'
     except SetupError:

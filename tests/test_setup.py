@@ -607,6 +607,46 @@ def test_interrupted_update_refuses_staged_mode_change(installed, name):
     assert _journal(target).exists() and git(target, 'rev-parse', 'HEAD') == old
 
 
+_INDEX_CASES = {
+    'staged-removal': 'staged', 'staged-rename': 'staged', 'staged-new-file': 'staged',
+    'intent-to-add': 'staged', 'conflict-stages': 'staged', 'skip-worktree': 'hidden',
+    'assume-unchanged': 'hidden', 'sparse-checkout': 'sparse', 'split-index': 'split',
+}
+
+
+@pytest.mark.parametrize('kind', sorted(_INDEX_CASES))
+def test_interrupted_update_refuses_index_states(installed, kind):
+    """Every index state other than exactly one journaled tree is refused and kept."""
+    workspace, target, old, pins = installed
+    _half_checkout(target, old, pins['kapa_exam']['commit'], lock=False)
+    _write_journal(target, old, pins)
+    if kind == 'staged-removal':
+        git(target, 'rm', '-q', '--cached', 'stable.md')
+    elif kind == 'staged-rename':
+        git(target, 'mv', 'stable.md', 'moved.md')
+    elif kind in {'staged-new-file', 'intent-to-add'}:
+        (target / 'local.md').write_text('keep me\n', encoding='utf-8')
+        git(target, 'add', *(['-N'] if kind == 'intent-to-add' else []), 'local.md')
+    elif kind == 'conflict-stages':
+        blob = git(target, 'rev-parse', f'{old}:stable.md')
+        git(target, 'update-index', '--force-remove', 'stable.md')
+        subprocess.run(['git', '-C', str(target), 'update-index', '--index-info'], check=True, text=True,
+                       input=''.join(f'100644 {blob} {stage}\tstable.md\n' for stage in (1, 2, 3)))
+    elif kind in {'skip-worktree', 'assume-unchanged'}:
+        git(target, 'update-index', f'--{kind}', 'stable.md')
+    elif kind == 'sparse-checkout':
+        git(target, 'config', 'core.sparseCheckout', 'true')
+    else:
+        git(target, 'update-index', '--split-index')
+    index = git(target, 'ls-files', '-s'), git(target, 'ls-files', '-v')
+    files = {path.name: path.read_bytes() for path in target.iterdir() if path.is_file()}
+    with pytest.raises(SetupError, match=_INDEX_CASES[kind]):
+        setup_workspace(workspace, pins, update=True)
+    assert (git(target, 'ls-files', '-s'), git(target, 'ls-files', '-v')) == index
+    assert {path.name: path.read_bytes() for path in target.iterdir() if path.is_file()} == files
+    assert _journal(target).exists() and git(target, 'rev-parse', 'HEAD') == old
+
+
 def test_interrupted_update_refuses_working_tree_mode_change(installed):
     """Where Git tracks the executable bit, an unstaged mode change is refused and kept."""
     import os
