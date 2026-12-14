@@ -29,7 +29,7 @@ def _plain_path(path):
                 raise SetupError('Links and reparse points are not supported')
 
 
-def _git(root, *args):
+def _git(root, *args, input=None, binary=False):
     env = {k: v for k, v in os.environ.items() if k.upper() in
            {'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'PATHEXT'}}
     env.update(GIT_TERMINAL_PROMPT='0', GIT_CONFIG_NOSYSTEM='1',
@@ -37,11 +37,12 @@ def _git(root, *args):
     result = subprocess.run(
         ['git', '--no-replace-objects', '-c', 'core.hooksPath=' + os.devnull,
          '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false',
-         '-C', str(root), *args], env=env, capture_output=True, text=True,
-        encoding='utf-8', errors='replace', timeout=300, check=False)
+         '-C', str(root), *args], env=env, capture_output=True, text=not binary, input=input,
+        encoding=None if binary else 'utf-8', errors=None if binary else 'replace',
+        timeout=300, check=False)
     if result.returncode:
         raise SetupError('Git operation failed; check permissions, git installation and remote availability')
-    return result.stdout.removesuffix('\n')
+    return result.stdout if binary else result.stdout.removesuffix('\n')
 
 
 _MANIFEST_KEYS = {'SPDX-License-Identifier', 'layout', 'repositories'}
@@ -121,6 +122,12 @@ def _check_existing(target, pin, update):
     origin = _git(target, 'remote', 'get-url', 'origin')
     if origin != pin['url']:
         raise SetupError(f'{target.name}: origin does not match')
+    journal = _read_journal(target, pin)
+    if journal is not None:
+        if not update:
+            raise SetupError(f'{target.name}: interrupted update; rerun with --update to complete it')
+        _resumable_leftovers(target, journal)
+        return 'resume'
     # Include ignored files and reject index flags that could hide local changes.
     if _git(target, 'status', '--porcelain', '--untracked-files=all', '--ignored'):
         raise SetupError(f'{target.name}: local changes or ignored files; refusing to overwrite')
@@ -141,6 +148,228 @@ def _check_existing(target, pin, update):
     if action == 'checkout' and not update:
         raise SetupError(f'{target.name}: HEAD differs; use --update only for managed snapshots')
     return action
+
+
+# ``--update`` switches an existing checkout in place. The new commit is fetched first
+# (objects only; the checkout is untouched), then a tool-owned journal naming the
+# ``from`` and ``to`` commits is written atomically, then the checkout runs, then the
+# marker is replaced atomically and the journal removed. A run stopped at any point
+# leaves either the old checkout with a valid marker, or a journal. With a journal the
+# next ``--update`` accepts a dirty tree only when every changed path matches its
+# ``from`` or ``to`` content, i.e. was written by the interrupted checkout; any other
+# change (a user edit or new file) is still refused and kept.
+_JOURNAL = 'kapa-setup-update.json'
+_GIT_LOCKS = ('index.lock', 'HEAD.lock')
+
+
+def _write_json_atomic(path, data):
+    temporary = path.with_name(path.name + '.tmp')
+    _plain_path(temporary)
+    with open(temporary, 'w', encoding='utf-8', newline='\n') as stream:
+        stream.write(json.dumps(data) + '\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+
+
+def _read_journal(target, pin):
+    path = target / '.git' / _JOURNAL
+    _plain_path(path)
+    if not path.exists():
+        return None
+    try:
+        journal = json.loads(path.read_text('utf-8'))
+    except (OSError, ValueError):
+        journal = None
+    if (not isinstance(journal, dict) or set(journal) != {'tool', 'url', 'from', 'to'}
+            or journal['tool'] != 'kapa-mcp-setup' or journal['url'] != pin['url']
+            or not all(isinstance(journal[key], str) and re.fullmatch(r'[0-9a-f]{40}', journal[key])
+                       for key in ('from', 'to'))):
+        raise SetupError(f'{target.name}: invalid update journal; inspect before retrying')
+    return journal
+
+
+_FILE_MODES = {'100644', '100755'}
+
+
+def _tree(target, commit):
+    """Map each path of ``commit`` to its ``(mode, object id)`` entry."""
+    entries = {}
+    for record in _git(target, 'ls-tree', '-r', '-z', '--full-tree', commit).split('\0'):
+        if record:
+            meta, _, path = record.partition('\t')
+            mode, _kind, object_id = meta.split()
+            entries[path] = (mode, object_id)
+    return entries
+
+
+def _git_config_true(target, key):
+    try:
+        return _git(target, 'config', '--bool', key) == 'true'
+    except SetupError:  # unset
+        return False
+
+
+def _matches(entry, current, filemode):
+    """Whether a working-tree state (``None`` or ``(mode, blob)``) equals a tree entry.
+
+    Only regular files can match; the executable bit counts where Git tracks it.
+    """
+    if current is None or entry is None:
+        return current is entry
+    return entry[0] in _FILE_MODES and entry[1] == current[1] and (not filemode or entry[0] == current[0])
+
+
+def _changed_paths(target):
+    output = _git(target, 'status', '--porcelain=v1', '-z', '--no-renames',
+                  '--untracked-files=all', '--ignored')
+    paths = set()
+    for record in output.split('\0'):
+        if not record:
+            continue
+        path = record[3:]
+        location = target / path
+        if location.is_dir():  # an ignored directory reported as a whole
+            for root, _directories, filenames in os.walk(location, followlinks=False):
+                paths.update(Path(root, name).relative_to(target).as_posix() for name in filenames)
+        else:
+            paths.add(path.rstrip('/'))
+    return paths
+
+
+def _resumable_leftovers(target, journal):
+    """Check that a journaled checkout holds only tool-written state.
+
+    Returns the changed paths that exist only in ``from`` (removed by the target
+    commit); raises if anything else differs, so user edits are never overwritten.
+    """
+    if _git(target, 'branch', '--show-current'):
+        raise SetupError(f'{target.name}: modified HEAD or branch; use a new workspace')
+    commits = {journal['from'], journal['to']}
+    if _git(target, 'rev-parse', 'HEAD') not in commits:
+        raise SetupError(f'{target.name}: HEAD is neither side of the interrupted update; inspect before retrying')
+    marker = target / '.git' / 'kapa-setup.json'
+    _plain_path(marker)
+    try:
+        previous = json.loads(marker.read_text('utf-8'))
+    except (OSError, ValueError):
+        raise SetupError(f'{target.name}: missing or invalid installer marker; not a managed snapshot; use a new workspace') from None
+    if not isinstance(previous, dict) or set(previous) != {'url', 'commit'} or \
+            previous['url'] != journal['url'] or previous['commit'] not in commits:
+        raise SetupError(f'{target.name}: modified HEAD or branch; use a new workspace')
+    for commit in commits:
+        try:
+            _git(target, 'cat-file', '-e', commit + '^{commit}')
+        except SetupError:
+            raise SetupError(f'{target.name}: update journal names a missing commit; inspect before retrying') from None
+    # Index layouts that hide or defer entries are not inspected; refuse them.
+    if (_git_config_true(target, 'core.sparseCheckout') or _git_config_true(target, 'index.sparse')
+            or _git(target, 'rev-parse', '--shared-index-path')):
+        raise SetupError(f'{target.name}: sparse or split index is unsupported; inspect before retrying')
+    before, after = _tree(target, journal['from']), _tree(target, journal['to'])
+    # Git writes the whole index at once, so after a killed checkout it equals exactly
+    # one journaled tree: every path's (mode, object) and no extra or missing entry.
+    # Anything else (staged edit, mode change, removal, rename, new or intent-to-add
+    # file, conflict stage) was staged by a user and is refused, even when the
+    # working-tree file was restored afterwards.
+    index = {}
+    for record in _git(target, 'ls-files', '-s', '-z').split('\0'):
+        if record:
+            meta, _, path = record.partition('\t')
+            mode, object_id, stage = meta.split()
+            if stage != '0' or path in index:
+                raise SetupError(f'{target.name}: staged changes; refusing to overwrite')
+            index[path] = (mode, object_id)
+    if index not in (before, after):
+        raise SetupError(f'{target.name}: staged changes; refusing to overwrite')
+    if any(not line.startswith('H ') for line in _git(target, 'ls-files', '-v').splitlines()):
+        raise SetupError(f'{target.name}: hidden index entries are unsupported')
+    # With the index equal to one tree and no hidden flags, status lists every
+    # working-tree path that differs from that tree (content, absence, extra files
+    # and, under core.fileMode, the executable bit); each must match either tree.
+    paths = sorted(_changed_paths(target))
+    if not paths:
+        return []
+    try:
+        filemode = _git(target, 'config', '--bool', 'core.fileMode') != 'false'
+    except SetupError:
+        filemode = True  # Git's default when unset
+    present = [path for path in paths if (target / path).is_file()]
+    hashes = dict(zip(present, _git(target, 'hash-object', '--stdin-paths',
+                                    input=''.join(path + '\n' for path in present)).splitlines()))
+    leftovers = []
+    for path in paths:
+        location = target / path
+        _plain_path(location)
+        current = None
+        if path in hashes:
+            executable = os.stat(location).st_mode & stat.S_IXUSR
+            current = ('100755' if executable else '100644', hashes[path])
+        if _matches(before.get(path), current, filemode) or _matches(after.get(path), current, filemode):
+            if current is not None and path not in after:
+                leftovers.append(path)
+        elif not _checkout_in_progress(target, path, current, before, after, journal['to'], filemode):
+            raise SetupError(f'{target.name}: local changes or ignored files; refusing to overwrite')
+    return leftovers
+
+
+def _checkout_in_progress(target, path, current, before, after, to, filemode):
+    """Whether a path differing from both commits is a file Git was replacing.
+
+    Git replaces a changed file by removing it and writing the new content from the
+    start, so a kill can leave it absent or holding a prefix of its ``to`` content.
+    Only paths that differ between the journaled commits qualify. A user edit that
+    deletes such a file or truncates it to a prefix of its new content cannot be told
+    apart, but loses nothing: the restored content is exactly that commit's file.
+    """
+    if path not in after or before.get(path) == after[path] or after[path][0] not in _FILE_MODES:
+        return False
+    if current is None:
+        return True
+    if filemode and current[0] != after[path][0]:
+        return False  # Git creates the file with its final mode
+    expected = _git(target, 'cat-file', '--filters', f'{to}:{path}', binary=True)
+    return expected.startswith((target / path).read_bytes())
+
+
+def _finish_update(target, journal):
+    if _git(target, 'rev-parse', 'HEAD') != journal['to']:
+        raise SetupError('Checkout did not match pin')
+    if _git(target, 'status', '--porcelain', '--untracked-files=all', '--ignored'):
+        raise SetupError(f'{target.name}: checkout left changes; inspect before retrying')
+    _write_json_atomic(target / '.git' / 'kapa-setup.json', {'url': journal['url'], 'commit': journal['to']})
+    (target / '.git' / _JOURNAL).unlink()
+
+
+def _update(target, pin):
+    head = _git(target, 'rev-parse', 'HEAD')
+    # Fetching only adds objects; a stop here leaves the old checkout and marker valid.
+    _git(target, 'fetch', '--no-tags', '--no-recurse-submodules', 'origin', pin['commit'])
+    _git(target, 'cat-file', '-e', pin['commit'] + '^{commit}')
+    journal = {'tool': 'kapa-mcp-setup', 'url': pin['url'], 'from': head, 'to': pin['commit']}
+    _write_json_atomic(target / '.git' / _JOURNAL, journal)
+    _git(target, 'checkout', '--detach', pin['commit'])
+    _finish_update(target, journal)
+
+
+def _resume_update(target, pin):
+    """Complete an interrupted update to the journal's ``to`` commit."""
+    journal = _read_journal(target, pin)
+    leftovers = _resumable_leftovers(target, journal)
+    # Stale locks from a killed checkout; writers must be stopped (see setup_workspace).
+    for name in _GIT_LOCKS:
+        lock = target / '.git' / name
+        _plain_path(lock)
+        if lock.is_file():
+            lock.unlink()
+    # Every differing path was verified to hold ``from`` or ``to`` content, so forcing
+    # the checkout only rewrites files the interrupted checkout itself left behind.
+    _git(target, 'checkout', '--force', '--detach', journal['to'])
+    for path in leftovers:
+        location = target / path
+        if location.is_file() and _git(target, 'ls-files', '--', path) == '':
+            location.unlink()
+    _finish_update(target, journal)
 
 
 # A clone is staged in ``.kapa-setup-<name>-<random>.partial/checkout`` beside its
@@ -217,7 +446,8 @@ def setup_workspace(workspace, pins, *, update=False, layout=DEFAULT_LAYOUT):
     """Pins injected by tests may refer to local bare remotes, never the network.
 
     Only the checkouts named by ``pins`` are touched. Interrupted clones are staged
-    outside the target and are discarded and redone on the next run.
+    outside the target and are discarded and redone on the next run; an interrupted
+    ``--update`` leaves a tool-owned journal that the next ``--update`` completes.
     """
     try:
         validate_layout(layout)
@@ -246,12 +476,12 @@ def setup_workspace(workspace, pins, *, update=False, layout=DEFAULT_LAYOUT):
         # and other writers; this is not a hostile concurrent-writer sandbox.
         if _check_existing(target, pin, update) != action:
             raise SetupError(f'{target.name}: checkout changed during setup; inspect before retrying')
-        _git(target, 'fetch', '--no-tags', '--no-recurse-submodules', 'origin', pin['commit'])
-        _git(target, 'checkout', '--detach', pin['commit'])
-        if _git(target, 'rev-parse', 'HEAD') != pin['commit']:
-            raise SetupError('Checkout did not match pin')
-        (target / '.git' / 'kapa-setup.json').write_text(
-            json.dumps(pin) + '\n', encoding='utf-8', newline='\n')
+        if action == 'resume':
+            _resume_update(target, pin)
+            action = _check_existing(target, pin, update)
+            if action is None:
+                continue
+        _update(target, pin)
     return workspace
 
 
