@@ -189,15 +189,28 @@ def _read_journal(target, pin):
     return journal
 
 
+_FILE_MODES = {'100644', '100755'}
+
+
 def _tree(target, commit):
-    """Map each path of ``commit`` to its object id (type-qualified for non-blobs)."""
+    """Map each path of ``commit`` to its ``(mode, object id)`` entry."""
     entries = {}
     for record in _git(target, 'ls-tree', '-r', '-z', '--full-tree', commit).split('\0'):
         if record:
             meta, _, path = record.partition('\t')
-            _mode, kind, object_id = meta.split()
-            entries[path] = object_id if kind == 'blob' else f'{kind}:{object_id}'
+            mode, _kind, object_id = meta.split()
+            entries[path] = (mode, object_id)
     return entries
+
+
+def _matches(entry, current, filemode):
+    """Whether a working-tree state (``None`` or ``(mode, blob)``) equals a tree entry.
+
+    Only regular files can match; the executable bit counts where Git tracks it.
+    """
+    if current is None or entry is None:
+        return current is entry
+    return entry[0] in _FILE_MODES and entry[1] == current[1] and (not filemode or entry[0] == current[0])
 
 
 def _changed_paths(target):
@@ -248,30 +261,39 @@ def _resumable_leftovers(target, journal):
     if not paths:
         return []
     before, after = _tree(target, journal['from']), _tree(target, journal['to'])
-    # The index must hold only entries of either commit: a staged user edit is refused
-    # even when the working-tree file was restored afterwards.
+    # The index must hold only entries of either commit, mode and object together: a
+    # staged user edit or mode change is refused even when the working-tree file was
+    # restored afterwards.
     for record in _git(target, 'ls-files', '-s', '-z').split('\0'):
         if record:
             meta, _, path = record.partition('\t')
-            _mode, object_id, stage = meta.split()
-            if stage != '0' or object_id not in {before.get(path), after.get(path)}:
+            mode, object_id, stage = meta.split()
+            if stage != '0' or (mode, object_id) not in {before.get(path), after.get(path)}:
                 raise SetupError(f'{target.name}: staged changes; refusing to overwrite')
+    try:
+        filemode = _git(target, 'config', '--bool', 'core.fileMode') != 'false'
+    except SetupError:
+        filemode = True  # Git's default when unset
     present = [path for path in paths if (target / path).is_file()]
     hashes = dict(zip(present, _git(target, 'hash-object', '--stdin-paths',
                                     input=''.join(path + '\n' for path in present)).splitlines()))
     leftovers = []
     for path in paths:
-        _plain_path(target / path)
-        current = hashes.get(path)
-        if current in {before.get(path), after.get(path)}:
+        location = target / path
+        _plain_path(location)
+        current = None
+        if path in hashes:
+            executable = os.stat(location).st_mode & stat.S_IXUSR
+            current = ('100755' if executable else '100644', hashes[path])
+        if _matches(before.get(path), current, filemode) or _matches(after.get(path), current, filemode):
             if current is not None and path not in after:
                 leftovers.append(path)
-        elif not _checkout_in_progress(target, path, current, before, after, journal['to']):
+        elif not _checkout_in_progress(target, path, current, before, after, journal['to'], filemode):
             raise SetupError(f'{target.name}: local changes or ignored files; refusing to overwrite')
     return leftovers
 
 
-def _checkout_in_progress(target, path, current, before, after, to):
+def _checkout_in_progress(target, path, current, before, after, to, filemode):
     """Whether a path differing from both commits is a file Git was replacing.
 
     Git replaces a changed file by removing it and writing the new content from the
@@ -280,10 +302,12 @@ def _checkout_in_progress(target, path, current, before, after, to):
     deletes such a file or truncates it to a prefix of its new content cannot be told
     apart, but loses nothing: the restored content is exactly that commit's file.
     """
-    if path not in after or before.get(path) == after[path]:
+    if path not in after or before.get(path) == after[path] or after[path][0] not in _FILE_MODES:
         return False
     if current is None:
         return True
+    if filemode and current[0] != after[path][0]:
+        return False  # Git creates the file with its final mode
     expected = _git(target, 'cat-file', '--filters', f'{to}:{path}', binary=True)
     return expected.startswith((target / path).read_bytes())
 

@@ -592,6 +592,37 @@ def test_interrupted_update_refuses_restored_staged_edit(installed):
     assert _journal(target).exists() and git(target, 'rev-parse', 'HEAD') == old
 
 
+@pytest.mark.parametrize('name', ['document.md', 'stable.md'])
+def test_interrupted_update_refuses_staged_mode_change(installed, name):
+    """A staged executable-bit change (same content) is refused and kept."""
+    workspace, target, old, pins = installed
+    _half_checkout(target, old, pins['kapa_exam']['commit'], lock=False)
+    _write_journal(target, old, pins)
+    git(target, 'update-index', '--chmod=+x', name)
+    staged = git(target, 'ls-files', '-s', name)
+    assert staged.startswith('100755 ')
+    with pytest.raises(SetupError, match='staged'):
+        setup_workspace(workspace, pins, update=True)
+    assert git(target, 'ls-files', '-s', name) == staged
+    assert _journal(target).exists() and git(target, 'rev-parse', 'HEAD') == old
+
+
+def test_interrupted_update_refuses_working_tree_mode_change(installed):
+    """Where Git tracks the executable bit, an unstaged mode change is refused and kept."""
+    import os
+
+    workspace, target, old, pins = installed
+    if git(target, 'config', '--bool', 'core.fileMode') != 'true':
+        pytest.skip('core.fileMode is false on this platform')
+    _half_checkout(target, old, pins['kapa_exam']['commit'], lock=False)
+    _write_journal(target, old, pins)
+    stable = target / 'stable.md'
+    os.chmod(stable, 0o755)
+    with pytest.raises(SetupError, match='local changes'):
+        setup_workspace(workspace, pins, update=True)
+    assert os.stat(stable).st_mode & 0o100 and _journal(target).exists()
+
+
 @pytest.mark.parametrize('state', ['absent', 'empty', 'truncated'])
 def test_interrupted_update_resumes_file_being_replaced(installed, state):
     """A changed file left absent or partly written by a killed checkout is completed."""
