@@ -1,0 +1,1 @@
+- 릴리스 문서의 롤백 설명을 실제 동작에 맞게 정정했다. 이전 태그는 다시 승격할 수 없으므로(draft Release·태그별 Stage run·버전별 wheel 요구) 롤백은 이전 소스로 만든 새 상위 버전의 승격이다. 이때 허브의 `rollback withdrawal` 검사는 발동하지 않으므로, 되돌린 세트의 철회는 승인자가 `APPROVED_HANDOFF.withdrawn_sequences`에 직접 넣어야 한다. 문서만 변경.
