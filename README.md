@@ -56,6 +56,14 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 
 [도구 22개와 실제 문항 1개 확인](docs/maintenance.md#verify-installation) · [업데이트](docs/maintenance.md#update) · [등록 제거](docs/maintenance.md#uninstall)
 
+### 이전 설치에서 새 작업공간으로 이동하기
+
+각 원본 폴더에서 `git remote get-url origin`으로 주소를 확인하세요. 설치기는 패키지에 지정된 주소와 정확히 일치하는 복제본만 사용합니다. 이전 `kapanet` 주소가 남아 있으면 `origin does not match` 오류가 납니다.
+
+1. 기존 폴더와 조판 결과물을 보존하세요. 원격 주소나 설치 마커를 임의로 바꾸지 마세요.
+2. 위의 운영체제별 준비 단계에서 비어 있는 새 전용 경로를 `KAPA_WORKSPACE`로, 별도 출력 폴더를 `KAPA_JOBS_DIR`로 지정하세요. [PyPI 설치](docs/install.md#pypi-install) 절차로 `kapanet-dev`의 세 원본을 새로 준비하세요.
+3. 같은 두 경로로 클라이언트를 다시 등록하고 앱을 재시작하세요. [연결 확인](docs/maintenance.md#verify-installation) 절차로 서버 버전과 도구 목록을 확인하고 실제 기출문항을 읽어 보세요. 기존 근거 묶음과 조판 계획은 새 판본에서 다시 검증하세요.
+
 ### MCPB 설치 (Windows 선택 경로)
 
 새 `kapa_exam` 배치를 반영한 [최신 GitHub 릴리스](https://github.com/kapanet-dev/kapa_mcp/releases/latest)에 번들이 있을 때만 사용하세요. [확인 블록](docs/install.md#mcpb-pilot-windows)이 릴리스의 `.sha256` 파일과 SHA-256을 대조합니다. 번들은 서명되지 않았으며 Windows 외 플랫폼에는 설치하지 않습니다. 실제 Desktop 확장 설치·업데이트·제거는 미시험입니다.
