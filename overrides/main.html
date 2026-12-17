@@ -1,18 +1,17 @@
 {# SPDX-License-Identifier: AGPL-3.0-only #}
 {% extends "base.html" %}
-{% block tabs %}
-  <nav class="md-grid md-typeset" aria-label="KAPANET 공통 탐색">
-    <a href="https://kapanet-dev.github.io/">학습 허브</a> ·
-    <a href="https://kapanet-dev.github.io/kapa_mcp/">MCP 설치</a> ·
-    <a href="https://kapanet-dev.github.io/#resources">자료 안내</a>
-  </nav>
-  {{ super() }}
-{% endblock %}
-{% block content %}
+{% macro network() %}
   <nav class="kapa-network" aria-label="프로젝트 바로가기">
     <a href="https://kapanet-dev.github.io/">학습 허브</a>
     <a href="https://kapanet-dev.github.io/kapa_mcp/">MCP 설치</a>
     <a href="https://kapanet-dev.github.io/#resources">자료 안내</a>
   </nav>
+{% endmacro %}
+{% block tabs %}
+  {{ super() }}
+  {% if not page %}<div class="md-grid md-typeset">{{ network() }}</div>{% endif %}
+{% endblock %}
+{% block content %}
+  {% if page %}{{ network() }}{% endif %}
   {{ super() }}
 {% endblock %}
