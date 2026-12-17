@@ -99,6 +99,25 @@ class ChangelogFragmentsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.changelog.read_bytes(), before + b"- New\n\n" + after)
 
+    def test_collect_preserves_list_fences_and_recognizes_later_headings(self):
+        fragment = self.changes / "one.md"
+        for item in (
+            b"- Example ```markdown\n  ## Not a release\n  ````\n",
+            b"- ```markdown\n  ## Not a release\n  ```\n",
+            b"10. Example ~~~~markdown\n    ~~~\n    ## Not a release\n    ~~~~\n",
+            b"- Example ```markdown\n  ## Not a release\n",
+            b"- Inline ```code``` still belongs to the list\n",
+            b"- Example\n\n  ```markdown\n  ## [Unreleased]\n  ```\n",
+        ):
+            with self.subTest(item=item):
+                before = b"## [Unreleased]\n\n" + item + b"- Existing\n"
+                after = b"\n## [0.1.0]\n\n- Older release\n"
+                self.changelog.write_bytes(before + after)
+                fragment.write_bytes(b"- New\n")
+                result = self.run_tool("--collect")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.changelog.read_bytes(), before + b"- New\n" + after)
+
     def test_collect_keeps_indented_heading_with_existing_bullet(self):
         before = b"## [Unreleased]\n\n- Existing\n  ## Detail\n  Still part of the entry.\n"
         after = b"\n## [0.1.0]\n\n- Older release\n"

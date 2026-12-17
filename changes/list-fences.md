@@ -1,0 +1,1 @@
+- Keep new changelog entries in the correct section when a list item opens a code fence.
