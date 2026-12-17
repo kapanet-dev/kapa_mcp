@@ -14,7 +14,8 @@ from tempfile import mkstemp
 FRAGMENT_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}\.md")
 UNRELEASED = b"## [Unreleased]"
 SECTION_HEADING = re.compile(rb"## ")
-LIST_ITEM = re.compile(rb"(?:[-*+]|[0-9]{1,9}[.)])[ \t]+\S")
+LIST_ITEM = re.compile(rb"(?:[-*+]|[0-9]{1,9}[.)])[ \t]+(?=\S)")
+ITEM_FENCE = re.compile(rb"(?:^| )(`{3,}|~{3,})(.*)")
 FENCE = re.compile(rb" {0,3}(`{3,}|~{3,})(.*)")
 
 
@@ -67,18 +68,36 @@ def read_fragments(directory: Path) -> tuple[list[tuple[Path, str]], list[str]]:
 
 
 def markdown_lines(lines: list[bytes]) -> Iterator[tuple[int, bytes]]:
-    """Yield physical lines outside fenced code blocks, without line endings."""
+    """Yield top-level lines, preserving the physical indices for insertion."""
     fence = b""
+    fence_indent = item_indent = 0
     for index, raw in enumerate(lines):
-        line = raw.rstrip(b"\r\n")
-        match = FENCE.fullmatch(line)
-        if fence:
+        line = raw.rstrip(b"\r\n").expandtabs(4)
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(b" "))
+        if fence and indent >= fence_indent:
+            match = FENCE.fullmatch(line[fence_indent:])
             if match and match[1].startswith(fence) and not match[2].strip():
                 fence = b""
-        elif match:
-            fence = match[1]
-        else:
+            continue
+        # Dedenting out of a list also ends an unclosed fence in that item.
+        fence = b""
+        if item_indent and indent >= item_indent:
+            match = FENCE.fullmatch(line[item_indent:])
+        elif item := LIST_ITEM.match(line):
+            item_indent = item.end()
             yield index, line
+            match = ITEM_FENCE.search(line[item_indent:])
+        else:
+            item_indent = 0
+            match = FENCE.fullmatch(line)
+            if not match:
+                yield index, line
+        # Inline backtick spans cannot open a fenced block.
+        if match and (match[1].startswith(b"~") or b"`" not in match[2]):
+            fence = match[1]
+            fence_indent = item_indent
 
 
 def insert_bullets(changelog: bytes, bullets: bytes) -> bytes:

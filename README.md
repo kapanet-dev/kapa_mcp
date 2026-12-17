@@ -20,7 +20,9 @@
 
 이 저장소는 로컬 `kapa` MCP의 **설치와 문제 해결**을 담당합니다. 수험생·실무자·개발자별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/), 법령·실무 안내는 [kapa_skills](https://kapanet-dev.github.io/kapa_skills/), 범용 에이전트 도구 준비는 [agent-kit](https://github.com/kapanet-dev/agent-kit)을 보세요.
 
-**기본은 로컬 `kapa` 하나입니다.** 서울 아파트 거래 조회 서버 `kapa-data`는 [kapa_runtime](https://github.com/kapanet-dev/kapa_runtime#로컬-데이터-조회-mcp)의 **선택** 기능이며 이 설치 안내로 함께 설치·활성화되지 않습니다. 쓰려면 같은 클라이언트에 별도 로컬 stdio 서버로 따로 등록합니다. `kapa`는 `kapa-data` 없이 그대로 동작하고, 두 서버는 서로 호출하거나 자격증명을 공유하지 않으며 거래 조회 결과가 근거 묶음에 자동으로 들어가지 않습니다. 공개 HEAD·네트워크로 대체 조회하지 않으며 공개 endpoint·터널도 없습니다.
+**기본은 로컬 `kapa` 하나입니다.** 아파트 거래 조회 서버 `kapa-data`는 [kapa_runtime](https://github.com/kapanet-dev/kapa_runtime#로컬-데이터-조회-mcp)의 **선택** 기능이며 이 설치 안내로 함께 설치·활성화되지 않습니다. 쓰려면 같은 클라이언트에 별도 로컬 stdio 서버로 따로 등록합니다. `kapa`는 `kapa-data` 없이 그대로 동작하고, 두 서버는 서로 호출하거나 자격증명을 공유하지 않으며 거래 조회 결과가 근거 묶음에 자동으로 들어가지 않습니다. 공개 HEAD·네트워크로 대체 조회하지 않으며 공개 endpoint·터널도 없습니다.
+
+수집 대상은 전국이며 서울부터 수집을 시작했습니다. 예를 들어 부산 해운대구를 조회할 때는 먼저 `get_data_coverage`로 해당 시군구와 계약월이 현재 로컬 스냅샷에 있는지 확인하세요. 범위 밖의 지역은 거래가 없다고 판단할 수 없습니다.
 
 이 어댑터와 원본 저장소는 공개할 수 있지만 **로컬 전용 사용** 경계는 유지한다.
 저장소 공개 여부는 접근 권한의 근거가 아니다. 공개 endpoint·터널 배포와 어댑터의
@@ -53,6 +55,14 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 | Codex | [CLI로 등록](docs/install.md#use-with-codex) |
 
 [도구 22개와 실제 문항 1개 확인](docs/maintenance.md#verify-installation) · [업데이트](docs/maintenance.md#update) · [등록 제거](docs/maintenance.md#uninstall)
+
+### 이전 설치에서 새 작업공간으로 이동하기
+
+각 원본 폴더에서 `git remote get-url origin`으로 주소를 확인하세요. 설치기는 패키지에 지정된 주소와 정확히 일치하는 복제본만 사용합니다. 이전 `kapanet` 주소가 남아 있으면 `origin does not match` 오류가 납니다.
+
+1. 기존 폴더와 조판 결과물을 보존하세요. 원격 주소나 설치 마커를 임의로 바꾸지 마세요.
+2. 위의 운영체제별 준비 단계에서 비어 있는 새 전용 경로를 `KAPA_WORKSPACE`로, 별도 출력 폴더를 `KAPA_JOBS_DIR`로 지정하세요. [PyPI 설치](docs/install.md#pypi-install) 절차로 `kapanet-dev`의 세 원본을 새로 준비하세요.
+3. 같은 두 경로로 클라이언트를 다시 등록하고 앱을 재시작하세요. [연결 확인](docs/maintenance.md#verify-installation) 절차로 서버 버전과 도구 목록을 확인하고 실제 기출문항을 읽어 보세요. 기존 근거 묶음과 조판 계획은 새 판본에서 다시 검증하세요.
 
 ### MCPB 설치 (Windows 선택 경로)
 
