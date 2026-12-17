@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- mcp-name: io.github.kapanet-dev/kapa-mcp -->
-# Local KAPA MCP adapter
+# Local KAPA-DEV MCP adapter
 
 > **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.
 >
@@ -18,7 +18,7 @@
 
 [MCP 어댑터 유지보수 안내](MAINTENANCE.md) · [보안 취약점 비공개 신고](SECURITY.md)
 
-이 저장소는 로컬 `kapa` MCP의 **설치와 문제 해결**을 담당합니다. 수험생·실무자·개발자별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/), 법령·실무 안내는 [kapa_skills](https://kapanet-dev.github.io/kapa_skills/), 범용 에이전트 도구 준비는 [agent-kit](https://github.com/kapanet-dev/agent-kit)을 보세요.
+이 저장소는 로컬 `kapa` MCP의 **설치와 문제 해결**을 담당합니다. 수험생·실무자·개발자별 시작 경로와 공지는 [KAPA-DEV 허브](https://kapanet-dev.github.io/), 법령·실무 안내는 [kapa_skills](https://kapanet-dev.github.io/kapa_skills/), 범용 에이전트 도구 준비는 [agent-kit](https://github.com/kapanet-dev/agent-kit)을 보세요.
 
 **기본은 로컬 `kapa` 하나입니다.** 아파트 거래 조회 서버 `kapa-data`는 [kapa_runtime](https://github.com/kapanet-dev/kapa_runtime#로컬-데이터-조회-mcp)의 **선택** 기능이며 이 설치 안내로 함께 설치·활성화되지 않습니다. 쓰려면 같은 클라이언트에 별도 로컬 stdio 서버로 따로 등록합니다. `kapa`는 `kapa-data` 없이 그대로 동작하고, 두 서버는 서로 호출하거나 자격증명을 공유하지 않으며 거래 조회 결과가 근거 묶음에 자동으로 들어가지 않습니다. 공개 HEAD·네트워크로 대체 조회하지 않으며 공개 endpoint·터널도 없습니다.
 
