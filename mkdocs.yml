@@ -6,10 +6,35 @@ strict: true
 theme:
   name: material
   language: ko
+  custom_dir: overrides
+  font: false
+  logo: assets/kapanet-mark.svg
+  favicon: assets/kapanet-mark.svg
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: 라이트 모드로 전환
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: 다크 모드로 전환
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: 시스템 모드로 전환
+extra_css:
+  - stylesheets/site.css
 markdown_extensions:
+  - md_in_html
   - attr_list
 nav:
   - 처음 시작하기: index.md
   - 설치 및 연결: install.md
   - 확인·업데이트·제거: maintenance.md
   - 관리자 릴리스: RELEASING.md
+plugins:
+  - search:
+      lang: ko

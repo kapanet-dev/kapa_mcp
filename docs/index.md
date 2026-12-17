@@ -7,6 +7,19 @@
 
 감정평가사 기출문제와 저장된 감정평가 실무 자료를 내 AI 클라이언트에서 검색하고 원문을 읽는 로컬 도구입니다. 시험 준비나 실무 자료 조사에 쓸 수 있습니다. 이 사이트는 **설치와 문제 해결**만 다룹니다. 수험생·실무자·개발자별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/)에서 고르세요.
 
+## 설치 시작하기
+
+<nav class="kapa-start" aria-label="설치 단계 바로가기" markdown="1">
+
+- [Windows 준비](install.md#windows-powershell)
+- [macOS · Linux 준비](install.md#macos-linux)
+- [PyPI 설치](install.md#pypi-install)
+- [설치 확인](maintenance.md#verify-installation)
+- [업데이트](maintenance.md#update)
+- [문제 해결](maintenance.md#troubleshooting)
+
+</nav>
+
 1. **준비:** [Windows PowerShell](install.md#windows-powershell) 또는 [macOS / Linux bash·zsh](install.md#macos-linux) 블록을 붙여 넣으세요. uv, Git, Python을 확인하고 홈 아래 경로를 지정합니다.
 2. **설치:** 같은 터미널에서 [PyPI 설치 블록](install.md#pypi-install)을 붙여 넣으세요. 공개 원본 저장소 세 곳(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)을 복제합니다.
 3. **연결:** [Claude Code](install.md#use-with-claude-code), [Codex](install.md#use-with-codex), [Claude Desktop JSON](install.md#claude-desktop-local-stdio)은 `uvx --python 3.12 kapa-mcp==0.3.2`를 사용합니다. Windows의 Desktop은 릴리스에 번들이 있으면 대신 [MCPB](install.md#mcpb-pilot-windows)를 선택할 수 있습니다.
