@@ -3,6 +3,24 @@
 
 Claude Code 또는 Codex를 사용할 프로젝트 폴더에서 일반 권한의 터미널을 열고, 모든 단계에서 그 터미널을 유지하세요. **1. 준비 → 2. 설치 → 3. 연결 → 4. 확인** 순서로 진행하세요. 각 단계에서 내 운영체제의 블록만 통째로 복사해 **같은 터미널**에 붙여 넣으세요. 오류가 나오면 다음 단계로 넘어가지 마세요. 경로를 직접 입력하거나 API 키를 만들 필요가 없습니다. 사용을 마치면 **[5. 제거](maintenance.md#uninstall)**로 이동하세요.
 
+## 기존 작업공간 이전 { #migrate-workspace }
+
+기존 클라이언트 설정에서 `KAPA_WORKSPACE`와 `KAPA_JOBS_DIR`를 먼저 기록하세요. 기존 작업공간의 각 원본 폴더에서 `git remote get-url origin`을 실행해 [v0.3.2의 원본 주소](https://github.com/kapanet-dev/kapa_mcp/blob/v0.3.2/src/kapa_mcp/upstream_pins.json)와 대조하세요.
+
+| 원본 폴더 | 설치기가 요구하는 origin |
+| --- | --- |
+| `kapa_exam` | `https://github.com/kapanet-dev/kapa_exam` |
+| `kapa_skills` | `https://github.com/kapanet-dev/kapa_skills` |
+| `kapa_knowledge` | `https://github.com/kapanet-dev/kapa_knowledge` |
+
+예전 조직명 `kapanet`이 남아 있거나 주소 끝에 `.git`이 붙으면 설치기가 `origin does not match`로 중단합니다. 세 주소가 모두 같고 설치기가 관리하는 복제본의 버전만 바꾸려면 [업데이트](maintenance.md#update)를 따르세요.
+
+1. 주소가 다르거나 예전 `kapa_edu_1`·`kapa_edu_2` 배치라면 기존 폴더와 결과물을 보존하세요. `--update`로 이전하거나 원격 주소·설치 마커를 직접 고치지 마세요.
+2. 아래 1~3단계와 연결 확인 명령을 복사할 때마다 `kapa-workspace-exam`과 `kapa-jobs`를 각각 비어 있는 새 홈 하위 폴더 이름(예: `kapa-workspace-new`, `kapa-jobs-new`)으로 바꾸세요. 각 블록이 경로를 다시 설정합니다.
+3. 2단계에서 `# Snapshots installed.`가 나오면 새 원본 세 곳의 주소를 위 표와 다시 대조하세요. 하나라도 다르면 등록을 중단하세요.
+4. 기존 등록 정보를 백업하세요. 같은 버전의 Windows MCPB는 확장 설정에서 두 경로만 변경하세요. 그 외에는 [해당 클라이언트의 등록만 해제](maintenance.md#uninstall)한 뒤 3단계에서 새 경로 두 개로 로컬 stdio를 다시 등록하세요. 공개 서버나 터널을 열지 마세요. 공개 저장소라는 이유로 다른 사용자에게 로컬 파일 접근을 허용하지 마세요.
+5. 앱을 재시작하고 [연결 확인](maintenance.md#verify-installation)에서 서버 버전·도구 목록과 실제 기출문항 조회를 확인하세요. 실패하면 기존 폴더를 그대로 두고 등록 경로부터 다시 확인하세요.
+
 ## 1. 경로와 준비물 설정 { #choose-a-reviewed-revision }
 
 기본 설치는 [PyPI의 `kapa-mcp==0.3.2`](https://pypi.org/project/kapa-mcp/0.3.2/)입니다. 서버 실행 명령은 `uvx --python 3.12 kapa-mcp==0.3.2`이며, 다음 블록은 클라이언트에 전달할 두 환경 변수를 설정합니다. 어느 하나라도 빠지면 서버가 설정 오류로 종료됩니다. `KAPA_WORKSPACE`는 내 홈 아래 원본 복제 전용 폴더, `KAPA_JOBS_DIR`는 원본과 별개인 조판 출력 폴더입니다. 홈이 네트워크 드라이브로 리디렉션되거나 링크된 환경은 지원하지 않습니다. 로컬 홈을 가진 계정에서 진행하세요. 클라이언트는 사용할 것만 먼저 설치하세요: [Claude Desktop](https://claude.com/download), [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli).
