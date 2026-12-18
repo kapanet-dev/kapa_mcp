@@ -244,6 +244,51 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(tail["content"], "끝" * 237)
             self.assertIsNone(tail["next_offset"])
 
+    def test_standalone_pinned_catalog_only_reads_knowledge(self):
+        original = self.catalog._git_state
+
+        def knowledge_only(repo):
+            self.assertEqual(repo, "kapa_knowledge")
+            return original(repo)
+
+        with patch.object(self.catalog, "_git_state", side_effect=knowledge_only):
+            result = self.catalog.pinned_catalog("2026-11-09")
+        self.assertTrue(result["resolved"])
+        self.assertEqual(result["locked_revision"], self.pin)
+        self.assertFalse(result["legal_verified"])
+        self.assertEqual(
+            result["date_candidates"][0]["version_ids"], ["law/009295@123"]
+        )
+
+    def test_dirty_skills_do_not_invalidate_verified_vendor(self):
+        (self.skills / "README.md").write_text("changed", encoding="utf-8")
+        snapshot = self.catalog.capture_evidence(as_of="2026-11-09")
+        self.assertFalse(snapshot["dependency"]["resolved"])
+        self.assertTrue(snapshot["dependency"]["warnings"])
+        self.assertTrue(snapshot["pinned_catalog"]["resolved"])
+        self.assertTrue(self.catalog.pinned_catalog()["resolved"])
+
+    def test_late_lock_mismatch_revokes_vendor_and_live_resolution(self):
+        original = self.catalog.pinned_catalog
+
+        def change_lock(as_of):
+            result = original(as_of)
+            self.assertTrue(result["resolved"])
+            lock = self.knowledge / "deps.lock"
+            lock.write_bytes(lock.read_bytes() + b" ")
+            return result
+
+        with patch.object(self.catalog, "pinned_catalog", side_effect=change_lock):
+            snapshot = self.catalog.capture_evidence(as_of="2026-11-09")
+        self.assertFalse(snapshot["dependency"]["resolved"])
+        self.assertFalse(snapshot["pinned_catalog"]["resolved"])
+        self.assertFalse(snapshot["reproducible"])
+
+    def test_standalone_dirty_knowledge_lock_is_unresolved(self):
+        lock = self.knowledge / "deps.lock"
+        lock.write_bytes(lock.read_bytes() + b" ")
+        self.assertFalse(self.catalog.pinned_catalog()["resolved"])
+
     def test_pin_metadata_survives_different_clean_live_skills_revision(self):
         _git_fixture(self.skills, {"README.md": "new unrelated revision"})
         bundle = self.create(as_of="2026-11-09")
