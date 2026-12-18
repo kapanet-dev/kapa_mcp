@@ -1,0 +1,102 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #52272a;
+  --md-primary-bg-color: #fff;
+  --md-primary-bg-color--light: #f2deda;
+  --md-typeset-a-color: #8b3036;
+  --md-accent-fg-color: #754d12;
+  --kapa-card-bg: #fcf8f4;
+  --kapa-card-border: #d4c4b9;
+  --kapa-gold: #977037;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #35272b;
+  --md-primary-bg-color: #fff;
+  --md-primary-bg-color--light: #f2deda;
+  --md-typeset-a-color: #ffb4af;
+  --md-accent-fg-color: #efcd8c;
+  --kapa-card-bg: #29252b;
+  --kapa-card-border: #6a5860;
+  --kapa-gold: #c29858;
+}
+
+.md-header__button.md-logo img,
+.md-nav__button.md-logo img {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+@media screen and (max-width: 76.234375em) {
+  .md-header__button.md-logo {
+    display: block;
+    margin-inline: 0;
+    padding-inline: .45rem;
+  }
+}
+
+.md-header :focus-visible {
+  outline: 2px solid #ffe0a1;
+  outline-offset: -2px;
+}
+
+.md-typeset .kapa-start ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .55rem;
+  margin: 0 0 1.2rem;
+  padding: 0;
+  list-style: none;
+}
+
+.md-typeset .kapa-start li {
+  display: flex;
+  margin: 0;
+}
+
+.md-typeset .kapa-start a {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 2.2rem;
+  padding: .55rem .75rem;
+  border: 1px solid var(--kapa-card-border);
+  border-inline-start: .18rem solid var(--kapa-gold);
+  border-radius: .3rem;
+  background: var(--kapa-card-bg);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: .17em;
+}
+
+.md-typeset .kapa-start a:hover {
+  border-color: var(--md-accent-fg-color);
+}
+
+.md-typeset a:focus-visible {
+  outline: 2px solid var(--md-accent-fg-color);
+  outline-offset: 2px;
+}
+
+.md-typeset .kapa-network {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--kapa-card-border);
+  font-size: .72rem;
+  font-weight: 700;
+}
+
+.md-typeset .kapa-network a {
+  padding: .55rem 0;
+}
+
+.md-typeset .kapa-network a:hover {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+@media print {
+  .kapa-network { display: none !important; }
+}

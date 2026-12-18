@@ -1,0 +1,1 @@
+- README의 공식 표시명을 KAPANET-DEV로 정정했습니다.
