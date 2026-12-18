@@ -1,4 +1,4 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Documentation-only dependencies; not part of the server environment.
-mkdocs==1.6.1
-mkdocs-material==9.8.2
+zensical==0.1.7
+zensical-ui==0.0.46
