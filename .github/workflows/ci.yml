@@ -68,7 +68,7 @@ jobs:
       - if: env.SKIP_DOCS != 'true'
         run: python -m pip install -r requirements-docs.txt
       - if: env.SKIP_DOCS != 'true'
-        run: mkdocs build --strict
+        run: zensical build --clean --strict
   test:
     name: Python 3.12 / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
