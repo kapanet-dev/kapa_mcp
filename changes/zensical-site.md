@@ -1,0 +1,1 @@
+- MCP 설치 안내 사이트의 CI 및 GitHub Pages 빌드를 Zensical로 전환하고 404 페이지의 프로젝트 바로가기를 유지했습니다.
