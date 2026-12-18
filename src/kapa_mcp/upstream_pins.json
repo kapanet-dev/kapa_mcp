@@ -3,7 +3,7 @@
   "layout": "kapa_exam-first-second-shared",
   "repositories": {
     "kapa_exam": {"url": "https://github.com/kapanet-dev/kapa_exam", "commit": "25fa596493b6431a67bf60ced12e9f36f8763136"},
-    "kapa_skills": {"url": "https://github.com/kapanet-dev/kapa_skills", "commit": "ad46a7271e754162fcca0507d25bbcb77f4a16fd"},
-    "kapa_knowledge": {"url": "https://github.com/kapanet-dev/kapa_knowledge", "commit": "6de04779899ca83eb94165bb93e624c1bb9c8142"}
+    "kapa_skills": {"url": "https://github.com/kapanet-dev/kapa_skills", "commit": "e0ec78ef9916fef441ee034053eaafc9330809e1"},
+    "kapa_knowledge": {"url": "https://github.com/kapanet-dev/kapa_knowledge", "commit": "b4859499ab0e2da007e0966526510f26f1f1b4c2"}
   }
 }

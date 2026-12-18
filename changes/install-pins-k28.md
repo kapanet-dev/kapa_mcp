@@ -1,0 +1,1 @@
+- 설치용 Knowledge b485949와 Skills e0ec78e를 함께 고정하고 Knowledge b485949의 deps.lock으로 테스트 자료를 갱신했습니다. 새 비교 색인을 검토할 때까지 토지 비교 조회는 보류됩니다.
