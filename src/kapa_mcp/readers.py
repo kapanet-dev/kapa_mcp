@@ -117,9 +117,30 @@ def _charge(count, amount=1):
     return count
 
 
+LAW_VERSION_ID = re.compile(r"law/([0-9]{6})@([0-9]+)")
+NAVIGATION = {
+    "kapa_skills": (
+        "laws/README.md",
+        "laws/by-name.md",
+        "appraisal-practice-standards/README.md",
+    ),
+    "kapa_knowledge": ("docs/NAVIGATION.md",),
+}
+
+
+def _catalog_path(path):
+    return path == "docs/law-index.json" or bool(
+        re.fullmatch(r"sources/laws/[^/]+/versions/[^/]+\.json", path)
+    )
+
+
 def _allowed(repo, relative):
     p = _parts(relative)
-    if relative in {"README.md", "AGENTS.md", "NOTICE.md"}:
+    if relative in NAVIGATION.get(repo, ()) or relative in {
+        "README.md",
+        "AGENTS.md",
+        "NOTICE.md",
+    }:
         return True
     if repo.startswith("kapa_edu_"):
         return relative in {
@@ -128,9 +149,7 @@ def _allowed(repo, relative):
             "docs/SOURCES.md",
         } or bool(re.fullmatch(r"[a-z][a-z0-9_]*/[0-9]{1,3}/[0-9]{2}\.tex", relative))
     if repo == "kapa_skills":
-        if relative == "docs/law-index.json":
-            return True
-        if re.fullmatch(r"sources/laws/[^/]+/versions/[^/]+\.json", relative):
+        if _catalog_path(relative):
             return True
         if relative == "rules/skill-reading-rules/SKILL.md":
             return True
@@ -145,10 +164,7 @@ def _allowed(repo, relative):
         }:
             return True
         if relative.startswith("vendor/kapa_skills/"):
-            inner = relative[len("vendor/kapa_skills/") :]
-            return inner == "docs/law-index.json" or bool(
-                re.fullmatch(r"sources/laws/[^/]+/versions/[^/]+\.json", inner)
-            )
+            return _catalog_path(relative.removeprefix("vendor/kapa_skills/"))
         if relative in {
             "deps.lock",
             "docs/SCHEMA.md",
@@ -266,6 +282,35 @@ def _metadata(text):
 
 def _norm(text):
     return unicodedata.normalize("NFKC", str(text)).casefold()
+
+
+def _navigation_offset(query, text):
+    """Map a normalized phrase (or token) hit back to read_document characters."""
+    q = _norm(query).strip()
+    if not q:
+        return 0
+    normalized = _norm(text)
+    hit = normalized.find(q)
+    if hit < 0:
+        hit = min(
+            (
+                pos
+                for token in set(re.findall(r"[\w]+", q))
+                if (pos := normalized.find(token)) >= 0
+            ),
+            default=0,
+        )
+    if not hit:
+        return 0
+    # NFKC and case folding can change the length of the preceding text.
+    low, high = 0, len(text)
+    while low < high:
+        mid = (low + high) // 2
+        if len(_norm(text[:mid])) <= hit:
+            low = mid + 1
+        else:
+            high = mid
+    return max(0, low - 1 - 120)
 
 
 def _score(query, text):
@@ -1309,6 +1354,13 @@ class Catalog:
                     value.update(
                         score=score, excerpt=text[:600], material_id=meta.get("id")
                     )
+                    if path in NAVIGATION[alias]:
+                        start = _navigation_offset(query, text)
+                        value.update(
+                            navigation_only=True,
+                            excerpt_offset=start,
+                            excerpt=text[start : start + 600],
+                        )
                     results.append(value)
             if (
                 alias == "kapa_knowledge"
@@ -1350,6 +1402,8 @@ class Catalog:
         text, digest = self._read(repo, path)
         meta = _metadata(text) if path.endswith(".md") else {}
         result = self._envelope(repo, path, digest, self._git_state(repo), meta)
+        if path in NAVIGATION.get(repo, ()):
+            result["navigation_only"] = True
         end = min(offset + max_chars, len(text))
         nxt = end if end < len(text) else None
         result.update(
@@ -1707,6 +1761,13 @@ class Catalog:
                 candidates.append(
                     {
                         "law_id": law_id,
+                        "source_document_id": "kapa_knowledge:vendor/kapa_skills/"
+                        + path,
+                        **{
+                            key: law[key]
+                            for key in ("name", "collection", "level")
+                            if isinstance(law.get(key), str)
+                        },
                         "effective_date": latest,
                         "version_ids": sorted(
                             {
@@ -1805,7 +1866,7 @@ class Catalog:
         """Read an unpublished FAQ/identity record or an exact historical version ID."""
         if not isinstance(material_id, str) or len(material_id) > 1024:
             raise ValueError("Invalid material ID")
-        match = re.fullmatch(r"law/([0-9]{6})@([0-9]+)", material_id)
+        match = LAW_VERSION_ID.fullmatch(material_id)
         if match:
             pinned = self.pinned_catalog()
             law_id, sequence = match.groups()

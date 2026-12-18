@@ -38,7 +38,9 @@ class WorkflowTests(unittest.TestCase):
         self.version_path = "sources/laws/topic/versions/act.json"
         self.index = {
             "schema": 1,
-            "laws": {"009295": {"versions_file": self.version_path}},
+            "laws": {
+                "009295": {"versions_file": self.version_path, "collection": "topic"}
+            },
             "articles": {},
         }
         self.versions = {
@@ -213,10 +215,45 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertTrue(asyncio.run(read(saved["bundle_id"])).is_error)
 
+    def test_navigation_is_searchable(self):
+        for root, repo, path in (
+            (self.skills, "skills", "laws/by-name.md"),
+            (self.skills, "skills", "laws/README.md"),
+            (self.skills, "skills", "appraisal-practice-standards/README.md"),
+            (self.knowledge, "knowledge", "docs/NAVIGATION.md"),
+        ):
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(
+                "㍿한글" * 53000 + "NavigationFixture" + "끝" * 700, encoding="utf8"
+            )
+            doc = "kapa_" + repo + ":" + path
+            self.assertTrue(self.catalog.read_document(doc)["navigation_only"])
+            hits = self.catalog.search_knowledge("navigationfixture", repo=repo)[
+                "items"
+            ]
+            hit = next(x for x in hits if x["id"] == doc)
+            self.assertTrue(hit["navigation_only"])
+            self.assertIn("NavigationFixture", hit["excerpt"])
+            self.assertGreater(hit["excerpt_offset"], 150000)
+            page = self.catalog.read_document(
+                doc, offset=hit["excerpt_offset"], max_chars=600
+            )
+            self.assertEqual(page["content"], hit["excerpt"])
+            tail = self.catalog.read_document(doc, offset=page["next_offset"])
+            self.assertEqual(tail["content"], "끝" * 237)
+            self.assertIsNone(tail["next_offset"])
+
     def test_pin_metadata_survives_different_clean_live_skills_revision(self):
         _git_fixture(self.skills, {"README.md": "new unrelated revision"})
         bundle = self.create(as_of="2026-11-09")
         snapshot = bundle["snapshot"]
+        candidate = snapshot["pinned_catalog"]["date_candidates"][0]
+        self.assertEqual(candidate["collection"], "topic")
+        self.assertEqual(
+            candidate["source_document_id"],
+            "kapa_knowledge:vendor/kapa_skills/" + self.version_path,
+        )
         self.assertFalse(snapshot["dependency"]["resolved"])
         self.assertTrue(snapshot["pinned_catalog"]["resolved"])
         self.assertEqual(snapshot["pinned_catalog"]["locked_revision"], self.pin)
