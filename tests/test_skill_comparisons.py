@@ -1032,3 +1032,42 @@ def test_one_byte_changed_after_approval(pilot, path):
     f.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
     commit(skills)
     assert catalog.get_comparisons("토지 보상")["status"] == "withheld"
+
+
+def test_review_pair_checks_both_snapshots(pilot, monkeypatch):
+    catalog, skills, _, _, data = pilot
+    path = skills / ADDENDUM
+    path.write_bytes(b"new edition")
+    rev = commit(skills)
+    monkeypatch.setattr(consumer, "K28_REVISION", rev)
+    monkeypatch.setattr(consumer, "K28_INDEX", consumer.PRODUCER_HASHES[INDEX])
+    monkeypatch.setattr(consumer, "K28_FROZEN", data["source_commit"])
+    monkeypatch.setattr(
+        consumer, "K28_LIVE", {ADDENDUM: consumer.digest(path.read_bytes())}
+    )
+
+    def read():
+        return catalog.read_skill_evidence("addendum.selected", rev)
+
+    result = read()
+    assert result["content"] == QUOTE
+    assert result["warnings"] == [consumer.FROZEN_NOTICE]
+    assert "286797" in consumer.FROZEN_NOTICE and "289333" in consumer.FROZEN_NOTICE
+    assert result["edition"] == VERSION
+    assert result["source_revision"] == data["source_commit"]
+    for name, value in (
+        ("K28_INDEX", "0" * 64),
+        ("K28_FROZEN", "0" * 40),
+        ("K28_LIVE", {}),
+        ("K28_LIVE", {**consumer.K28_LIVE, "extra": "0" * 64}),
+        ("K28_LIVE", {ADDENDUM: "0" * 64}),
+        ("K28_REVISION", "0" * 40),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(consumer, name, value)
+            assert read()["status"] == "withheld"
+    path.write_bytes(b"unreviewed edition")
+    assert (
+        catalog.read_skill_evidence("addendum.selected", commit(skills))["status"]
+        == "withheld"
+    )

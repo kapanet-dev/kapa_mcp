@@ -36,6 +36,21 @@ PRODUCER_HASHES = {
     INDEX: "46795282421d7c6caeda9acb713d2a8b14abb3e6452383b0f81f5e93e7a0f28f",
     PAGE: "e50ef81be355539346ae0b95064442987ee5aee040821a399a68312bfa52f17c",
 }
+# Independently reviewed Skills #88 / Knowledge #28 pair. Exact commit only.
+# Current relations use 286797. Frozen land-act citations retain 289333.
+K28_REVISION = "e0ec78ef9916fef441ee034053eaafc9330809e1"
+K28_INDEX = "ec1a4dc59b5737c20441377123a0349f2b51cd2e8a878ebbcb55c54729311e30"
+K28_FROZEN = "4d1412d9d9d29d06a034277097264b2c65193de5"
+FROZEN_NOTICE = (
+    "frozen_evidence: land compensation act relations use 286797, "
+    "frozen source_revision cites 289333. Do not infer current applicability."
+)
+K28_LIVE = {
+    "laws/land-compensation-act/lca-compensation-principles/source.md": "8bdc9e52ca01016ad5eae5b637b21d86f55fcb68b1c4dfc38bc011514b6bd476",
+    "laws/land-compensation-act/lca-land-compensation/source.md": "fb475fb1fdf15504dfd74ce3cf401ca82b5220a691a4c312f03e3ddfccc99f9b",
+    "laws/land-compensation-act/lca-objects-compensation/source.md": "7c7ffff67df5a1a2ca15a2e33cf2ced58292c233783dcf0ad0a30345e8318826",
+    "sources/laws/land-compensation-act/act.addenda.txt": "233beb82bcda2a5e71eefc077693cace289f35c34449ea76365a51510f55d8f0",
+}
 WORKFLOW = "appraisal-practice-standards/workflows/workflow-appraisal/SKILL.md"
 COMPENSATION = "laws/workflow-compensation-chain/SKILL.md"
 BLOB_URL = "https://github.com/kapanet-dev/kapa_skills/blob"
@@ -889,7 +904,9 @@ class SkillComparisons:
         fixed = snapshot.manifest(revision, {INDEX, PAGE, RELATIONS})
         raw = snapshot.read(fixed[INDEX])
         index_hash = digest(raw)
-        require(index_hash == PRODUCER_HASHES[INDEX], "unapproved_comparison_index")
+        k28 = revision == K28_REVISION
+        expected = K28_INDEX if k28 else PRODUCER_HASHES[INDEX]
+        require(index_hash == expected, "unapproved_comparison_index")
         page = snapshot.read(fixed[PAGE])
         page_hash = digest(page)
         require(page_hash == PRODUCER_HASHES[PAGE], "page_hash_mismatch")
@@ -931,14 +948,28 @@ class SkillComparisons:
         evidence_paths = {e["path"] for e in evidence.values()}
         live = snapshot.manifest(revision, evidence_paths)
         baseline = snapshot.manifest(pin, evidence_paths)
-        # A historical navigation excerpt may predate the addition of backlinks;
-        # actual source excerpts must exist byte-for-byte in both commits.
+        # Match the frozen sources to the previous producer as well as checking
+        # all four changed live blobs independently. Never quote from live data.
+        reference = live
+        if k28:
+            require(pin == K28_FROZEN, "source_revision_mismatch")
+            reference = snapshot.manifest(PRODUCER_REVISION, evidence_paths)
+            changed = {
+                e["path"]
+                for e in evidence.values()
+                if e["kind"] == "source" and live[e["path"]] != baseline[e["path"]]
+            }
+            require(changed == K28_LIVE.keys(), "source_revision_mismatch")
+            for path, sha256 in K28_LIVE.items():
+                require(
+                    digest(snapshot.read(live[path])) == sha256, "source_hash_mismatch"
+                )
         sources = {}
         ranges = {}
         for eid, e in evidence.items():
             path = e["path"]
             require(
-                e["kind"] != "source" or live[path] == baseline[path],
+                e["kind"] != "source" or reference[path] == baseline[path],
                 "source_revision_mismatch",
             )
             if path not in sources:
@@ -972,6 +1003,8 @@ class SkillComparisons:
                     "knowledge_join_withheld: the knowledge lock does not verify this skills revision"
                 ]
             )
+            if revision == K28_REVISION:
+                warnings.append(FROZEN_NOTICE)
             return {
                 "comparisons": [],
                 "status": "not_indexed",
@@ -998,6 +1031,8 @@ class SkillComparisons:
             warnings.append(
                 "multiple_purpose_candidates: confirm purpose with the client; separate distinct assignments"
             )
+        if revision == K28_REVISION:
+            warnings.append(FROZEN_NOTICE)
         joined = locked == revision
         if not joined:
             warnings.append(
@@ -1090,7 +1125,7 @@ class SkillComparisons:
             "coverage": "land pilot only" if asset else "skill navigation",
             "metadata": {"review": dict(asset["review"])} if asset else {},
             "status": "ok",
-            "warnings": [],
+            "warnings": [FROZEN_NOTICE] if asset and revision == K28_REVISION else [],
             "offset": offset,
             "total_chars": len(page),
             "next_offset": nxt,
@@ -1168,7 +1203,7 @@ class SkillComparisons:
             )
             if end < len(items)
             else None,
-            "warnings": [],
+            "warnings": [FROZEN_NOTICE] if skills.revision == K28_REVISION else [],
             "status": "ok",
             "legal_verified": False,
         }
@@ -1198,7 +1233,7 @@ class SkillComparisons:
             "edition": selected[0]["edition"],
             "source_url": selected[0]["source_url"],
             "promulgation_id": selected[0]["promulgation_id"],
-            "warnings": [],
+            "warnings": [FROZEN_NOTICE] if skills.revision == K28_REVISION else [],
             "status": "ok",
             "legal_verified": False,
         }
