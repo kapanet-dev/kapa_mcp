@@ -70,7 +70,7 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 
 ## MCP 인터페이스
 
-아래는 소스 트리의 인터페이스이며 총 **22개** 도구입니다. 토지 비교 후보와 skills 관계·근거 도구는 표에 "미출시"로 표시했고, 이전 PyPI 릴리스(0.2.x)에는 없습니다.
+PyPI `kapa-mcp==0.3.2` 서버는 `tools/list`에 아래 **22개** 도구를 제공합니다. 토지 비교 후보, 비교 페이지, 관계, 근거를 조회하는 네 도구도 포함됩니다.
 
 | Tool | 계약 메서드 | 동작 |
 |---|---|---|
@@ -81,10 +81,10 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 | `kapa_search_knowledge` | `Catalog.search_knowledge` | 저장된 지식 검색 |
 | `kapa_read_document` | `Catalog.read_document` | 허용 문서 페이지 |
 | `kapa_get_relations` | `Catalog.get_relations` | knowledge 관계·검토 상태 |
-| `kapa_get_comparisons` | `Catalog.get_comparisons` | 토지 비교 후보와 두 Git 커밋 (미출시) |
-| `kapa_read_skill_page` | `Catalog.read_skill_page` | 고정 ID 비교 페이지·실무자 안내 (미출시) |
-| `kapa_get_skill_relations` | `Catalog.get_skill_relations` | skills·비교 관계 한 홉 (미출시) |
-| `kapa_read_skill_evidence` | `Catalog.read_skill_evidence` | 색인에 고정된 원문 범위만 조회 (미출시) |
+| `kapa_get_comparisons` | `Catalog.get_comparisons` | 토지 비교 후보와 두 Git 커밋 |
+| `kapa_read_skill_page` | `Catalog.read_skill_page` | 고정 ID 비교 페이지·실무자 안내 |
+| `kapa_get_skill_relations` | `Catalog.get_skill_relations` | skills·비교 관계 한 홉 |
+| `kapa_read_skill_evidence` | `Catalog.read_skill_evidence` | 색인에 고정된 원문 범위만 조회 |
 | `kapa_read_material` | `Catalog.read_material` | FAQ·identity hold·고정 법령판본 메타데이터 |
 | `kapa_start_render` | `RenderManager.start_render` | 격리 job 생성 |
 | `kapa_get_job` | `RenderManager.get_job` | job 조회 |
@@ -125,7 +125,9 @@ prompt `kapa_research_and_render(task)`는 선택 가능한 업무 양식이다.
 `kapa_start_render` → `kapa_get_job` → `kapa_get_artifact` 순서를 안내한다.
 클라이언트가 instructions를 따르는지, 모든 근거를 조사했는지 강제하거나 보증하지 않는다.
 
-### 토지 비교 파일럿 (미출시)
+### 토지 비교 파일럿
+
+파일럿은 비교 자료의 수록 범위를 뜻합니다. 조회 결과는 수록된 토지 사례에서 검토할 후보이며, 모든 자산과 목적을 포괄하지 않습니다.
 
 `kapa_route_task`는 기존과 같습니다. 별도 `kapa_get_comparisons({"task":"공익사업 보상 취득 토지"})`는
 `comparisons`로 페이지 ID, 목적 후보, 확인 질문, 수록 범위와 리비전을 반환할 수 있습니다.
