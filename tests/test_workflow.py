@@ -224,13 +224,25 @@ class WorkflowTests(unittest.TestCase):
         ):
             target = root / path
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("navigationfixture", encoding="utf8")
+            target.write_text(
+                "㍿한글" * 53000 + "NavigationFixture" + "끝" * 700, encoding="utf8"
+            )
             doc = "kapa_" + repo + ":" + path
             self.assertTrue(self.catalog.read_document(doc)["navigation_only"])
             hits = self.catalog.search_knowledge("navigationfixture", repo=repo)[
                 "items"
             ]
-            self.assertTrue(any(x["id"] == doc and x["navigation_only"] for x in hits))
+            hit = next(x for x in hits if x["id"] == doc)
+            self.assertTrue(hit["navigation_only"])
+            self.assertIn("NavigationFixture", hit["excerpt"])
+            self.assertGreater(hit["excerpt_offset"], 150000)
+            page = self.catalog.read_document(
+                doc, offset=hit["excerpt_offset"], max_chars=600
+            )
+            self.assertEqual(page["content"], hit["excerpt"])
+            tail = self.catalog.read_document(doc, offset=page["next_offset"])
+            self.assertEqual(tail["content"], "끝" * 237)
+            self.assertIsNone(tail["next_offset"])
 
     def test_pin_metadata_survives_different_clean_live_skills_revision(self):
         _git_fixture(self.skills, {"README.md": "new unrelated revision"})

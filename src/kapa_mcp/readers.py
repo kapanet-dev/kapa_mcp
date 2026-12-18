@@ -284,6 +284,35 @@ def _norm(text):
     return unicodedata.normalize("NFKC", str(text)).casefold()
 
 
+def _navigation_offset(query, text):
+    """Map a normalized phrase (or token) hit back to read_document characters."""
+    q = _norm(query).strip()
+    if not q:
+        return 0
+    normalized = _norm(text)
+    hit = normalized.find(q)
+    if hit < 0:
+        hit = min(
+            (
+                pos
+                for token in set(re.findall(r"[\w]+", q))
+                if (pos := normalized.find(token)) >= 0
+            ),
+            default=0,
+        )
+    if not hit:
+        return 0
+    # NFKC and case folding can change the length of the preceding text.
+    low, high = 0, len(text)
+    while low < high:
+        mid = (low + high) // 2
+        if len(_norm(text[:mid])) <= hit:
+            low = mid + 1
+        else:
+            high = mid
+    return max(0, low - 1 - 120)
+
+
 def _score(query, text):
     q, t = _norm(query).strip(), _norm(text)
     if not q:
@@ -1326,7 +1355,12 @@ class Catalog:
                         score=score, excerpt=text[:600], material_id=meta.get("id")
                     )
                     if path in NAVIGATION[alias]:
-                        value["navigation_only"] = True
+                        start = _navigation_offset(query, text)
+                        value.update(
+                            navigation_only=True,
+                            excerpt_offset=start,
+                            excerpt=text[start : start + 600],
+                        )
                     results.append(value)
             if (
                 alias == "kapa_knowledge"

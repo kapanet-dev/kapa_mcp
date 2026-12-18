@@ -235,7 +235,7 @@ PR 최종 HEAD에 대해 전체 Ubuntu/Windows CI와 리뷰를 확인하고 변�
 
 ## 법령·실무기준 탐색과 판본 확인
 
-kapa_search_knowledge에서 법령명·주제 또는 실무기준 번호로 찾고 반환된 id로 kapa_read_document를 호출한다. 긴 목차는 next_offset을 따른다. Skills의 laws/README.md, laws/by-name.md, appraisal-practice-standards/README.md와 Knowledge의 docs/NAVIGATION.md는 navigation_only인 탐색 자료다. 이전 체크아웃에 없는 파일은 건너뛴다. 복수 분류와 조문 없는 법령, 독립 ID 없는 장은 목차 그대로 확인하며 누락된 ID를 만들지 않는다.
+kapa_search_knowledge에서 법령명·주제 또는 실무기준 번호로 찾고 반환된 id로 kapa_read_document를 호출한다. 목차 검색 결과의 excerpt_offset을 offset으로 전달한다. 원문 문자 기준이며 max_chars=600이면 발췌와 같은 범위를 읽는다. 다음 페이지는 next_offset을 따른다. 본문 일치가 없으면 첫 부분을 표시한다. Skills의 laws/README.md, laws/by-name.md, appraisal-practice-standards/README.md와 Knowledge의 docs/NAVIGATION.md는 navigation_only인 탐색 자료다. 이전 체크아웃에 없는 파일은 건너뛴다. 복수 분류와 조문 없는 법령, 독립 ID 없는 장은 목차 그대로 확인하며 누락된 ID를 만들지 않는다.
 
 기준일 후보는 Knowledge deps.lock과 vendor 해시를 검증한 pinned_catalog.date_candidates에서 확인한다. name, collection, level은 고정 색인에 있는 경우만 제공하며 전체 주제 배정은 Skills 목차에서 별도로 확인한다. source_document_id는 고정 이력 파일이다. version_ids를 각각 kapa_read_material에 전달하고 관계는 원래 조문·기준 ID로 kapa_get_relations에서 검토한다. 목차와 시행일은 적용 근거가 아니다. dependency 미해결 시 서로 다른 판본을 연결하지 않는다. Skills #88 후보나 현행 본문으로 고정판을 대체하지 않는다.
 
