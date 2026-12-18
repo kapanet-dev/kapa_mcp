@@ -55,6 +55,7 @@ PDF 조판에만 XeLaTeX, 원본이 요구하는 TeX 패키지와 한글 글꼴�
 
 - `kapa`는 `kapa-data` 없이 그대로 동작합니다. 두 서버는 서로 호출하지 않고 자격증명을 공유하지 않으며, 거래 조회 결과는 근거 묶음에 자동으로 편입되지 않습니다.
 - 공개 저장소 HEAD나 네트워크로 대체 조회하지 않으며 공개 endpoint·터널도 없습니다.
+- 아파트 거래 자료는 전국 시군구별 수집을 목표로 서울부터 수집을 시작했습니다. 실제 조회 범위는 검증된 로컬 ACTIVE 스냅샷에 수록된 시군구와 계약월로 한정됩니다. 조회 전에 `get_data_coverage`로 대상 지역과 기간을 확인하세요.
 - 정상적인 조회 0건(`no_data`)과 ACTIVE 스냅샷 부재(`no_active_release`)·손상 또는 미검증(`active_snapshot_unverified` 오류)은 다릅니다. 진단은 [kapa_runtime RUNBOOK](https://github.com/kapanet-dev/kapa_runtime/blob/main/docs/RUNBOOK.md#로컬-조회-mcp-stdio)을 따르세요.
 
 ## English summary
