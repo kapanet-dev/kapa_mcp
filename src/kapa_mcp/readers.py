@@ -749,7 +749,16 @@ class Catalog:
                 for (repo, path, _), values in query["reads"].items()
                 if repo == "kapa_knowledge" and path == "deps.lock"
             )
-            if (
+            if result.get("mode") == "hash_verified_vendor_metadata":
+                # pinned_catalog verified every source against Knowledge HEAD.
+                # A later mismatch can revoke that result, never promote it.
+                if (
+                    lock.get("dirty") is not False
+                    or not lock.get("content_head_verified")
+                    or not lock_matches
+                ):
+                    result["resolved"] = False
+            elif (
                 skills.get("dirty") is not False
                 or not skills.get("content_head_verified")
                 or not lock_matches
