@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Bounded, read-only adapters. No upstream Python modules are imported."""
+
 from __future__ import annotations
 
 import csv
@@ -36,7 +37,9 @@ MAX_CHARS = 24000
 MAX_FILES = 30000
 MAX_RESPONSE_BYTES = 1024 * 1024
 # The comparison failure path must remain available before importing its service.
-COMPARISON_FALLBACK_BYTES = b'{"status": "withheld", "warnings": ["comparison_withheld"]}'
+COMPARISON_FALLBACK_BYTES = (
+    b'{"status": "withheld", "warnings": ["comparison_withheld"]}'
+)
 GIT_TIMEOUT = 15
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
 MAX_REQUEST_ENTRIES = 120000
@@ -70,12 +73,24 @@ def _request_budget(*, read_bytes=0, entries=0, require_bytes=0):
 
 
 def _parts(relative):
-    if not isinstance(relative, str) or not relative or "\\" in relative or ":" in relative or "%" in relative:
+    if (
+        not isinstance(relative, str)
+        or not relative
+        or "\\" in relative
+        or ":" in relative
+        or "%" in relative
+    ):
         raise ValueError("Invalid relative content path")
     parts = relative.split("/")
-    if any(p in ("", ".", "..") or p.startswith(".") or p.endswith((" ", ".")) for p in parts):
+    if any(
+        p in ("", ".", "..") or p.startswith(".") or p.endswith((" ", "."))
+        for p in parts
+    ):
         raise ValueError("Invalid relative content path")
-    if any(re.search(r"credential|secret|token|law_oc|edu_gh|password|^tools$", p, re.I) for p in parts):
+    if any(
+        re.search(r"credential|secret|token|law_oc|edu_gh|password|^tools$", p, re.I)
+        for p in parts
+    ):
         raise ValueError("Forbidden content path")
     return parts
 
@@ -107,8 +122,11 @@ def _allowed(repo, relative):
     if relative in {"README.md", "AGENTS.md", "NOTICE.md"}:
         return True
     if repo.startswith("kapa_edu_"):
-        return relative in {"subjects.json", "answers/answers.csv", "docs/SOURCES.md"} or bool(
-            re.fullmatch(r"[a-z][a-z0-9_]*/[0-9]{1,3}/[0-9]{2}\.tex", relative))
+        return relative in {
+            "subjects.json",
+            "answers/answers.csv",
+            "docs/SOURCES.md",
+        } or bool(re.fullmatch(r"[a-z][a-z0-9_]*/[0-9]{1,3}/[0-9]{2}\.tex", relative))
     if repo == "kapa_skills":
         if relative == "docs/law-index.json":
             return True
@@ -116,23 +134,37 @@ def _allowed(repo, relative):
             return True
         if relative == "rules/skill-reading-rules/SKILL.md":
             return True
-        return (p[0] in {"00-kapa-start", "laws", "appraisal-practice-standards"}
-                and p[-1] in {"SKILL.md", "source.md", "facets.md"})
+        return p[0] in {"00-kapa-start", "laws", "appraisal-practice-standards"} and p[
+            -1
+        ] in {"SKILL.md", "source.md", "facets.md"}
     if repo == "kapa_knowledge":
-        if relative in {"catalogs/materials.json", "runs/pilot/held-items-research.json",
-                        "runs/pilot/predecessor-versions-research.json"}:
+        if relative in {
+            "catalogs/materials.json",
+            "runs/pilot/held-items-research.json",
+            "runs/pilot/predecessor-versions-research.json",
+        }:
             return True
         if relative.startswith("vendor/kapa_skills/"):
-            inner = relative[len("vendor/kapa_skills/"):]
-            return inner == "docs/law-index.json" or bool(re.fullmatch(
-                r"sources/laws/[^/]+/versions/[^/]+\.json", inner))
-        if relative in {"deps.lock", "docs/SCHEMA.md", "00-knowledge-start/SKILL.md",
-                        "rules/knowledge-reading-rules/SKILL.md", "relations/relations.jsonl"}:
+            inner = relative[len("vendor/kapa_skills/") :]
+            return inner == "docs/law-index.json" or bool(
+                re.fullmatch(r"sources/laws/[^/]+/versions/[^/]+\.json", inner)
+            )
+        if relative in {
+            "deps.lock",
+            "docs/SCHEMA.md",
+            "00-knowledge-start/SKILL.md",
+            "rules/knowledge-reading-rules/SKILL.md",
+            "relations/relations.jsonl",
+        }:
             return True
-        return bool(re.fullmatch(
-            r"(?:issues/[^/]+/(?:README|coverage)\.md|(?:cases|interpretations)/[^/]+/[0-9]{4}/[^/]+\.md|"
-            r"reviews/[0-9]{4}/[^/]+\.jsonl|sources/(?:prec|expc|cgmexpc)/[0-9]+\.json|"
-            r"runs/[^/]+/[0-9]{4}-[0-9]{2}-[0-9]{2}-[1-9][0-9]*\.json)", relative))
+        return bool(
+            re.fullmatch(
+                r"(?:issues/[^/]+/(?:README|coverage)\.md|(?:cases|interpretations)/[^/]+/[0-9]{4}/[^/]+\.md|"
+                r"reviews/[0-9]{4}/[^/]+\.jsonl|sources/(?:prec|expc|cgmexpc)/[0-9]+\.json|"
+                r"runs/[^/]+/[0-9]{4}-[0-9]{2}-[0-9]{2}-[1-9][0-9]*\.json)",
+                relative,
+            )
+        )
     return False
 
 
@@ -153,15 +185,23 @@ def _json(text):
                 raise ValueError("Duplicate data key")
             result[k] = v
         return result
+
     def constant(_):
         raise ValueError("Non-finite data value")
+
     def finite_float(value):
         number = float(value)
         if not math.isfinite(number):
             raise ValueError("Non-finite data value")
         return number
+
     try:
-        return json.loads(text, object_pairs_hook=pairs, parse_constant=constant, parse_float=finite_float)
+        return json.loads(
+            text,
+            object_pairs_hook=pairs,
+            parse_constant=constant,
+            parse_float=finite_float,
+        )
     except (ValueError, TypeError):
         raise ValueError("Invalid structured content") from None
 
@@ -186,7 +226,9 @@ def _relation_identity_matches(relation):
     if not all(isinstance(value, str) for value in fields):
         return False
     try:
-        canonical = json.dumps(fields, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        canonical = json.dumps(
+            fields, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
     except (ValueError, UnicodeError):
         return False
     return relation.get("id") == "rel-" + hashlib.sha256(canonical).hexdigest()[:20]
@@ -207,7 +249,11 @@ def _metadata(text):
             if not sep or not re.fullmatch(r"[A-Za-z_][\w-]*", key) or key in result:
                 raise ValueError("Invalid document metadata")
             value = value.strip()
-            if value.startswith(('"', '[', '{')) or value in {"null", "true", "false"} or re.fullmatch(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", value):
+            if (
+                value.startswith(('"', "[", "{"))
+                or value in {"null", "true", "false"}
+                or re.fullmatch(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", value)
+            ):
                 result[key] = _json(value)
             elif value.startswith("'") and value.endswith("'"):
                 result[key] = value[1:-1].replace("''", "'")
@@ -228,48 +274,156 @@ def _score(query, text):
         return 1
     tokens = set(re.findall(r"[\w]+", q))
     hits = sum(token in t for token in tokens)
-    return (100 if q in t else 0) + 10 * hits + (20 if tokens and hits == len(tokens) else 0)
+    return (
+        (100 if q in t else 0)
+        + 10 * hits
+        + (20 if tokens and hits == len(tokens) else 0)
+    )
 
 
 def _page(items, limit, offset):
-    if type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or offset < 0:
+    if (
+        type(limit) is not int
+        or not 1 <= limit <= 100
+        or type(offset) is not int
+        or offset < 0
+    ):
         raise ValueError("limit must be 1..100; offset must be nonnegative")
     end = offset + limit
     nxt = end if end < len(items) else None
-    return {"items": items[offset:end], "total": len(items), "offset": offset,
-            "limit": limit, "next_offset": nxt, "next_cursor": nxt}
+    return {
+        "items": items[offset:end],
+        "total": len(items),
+        "offset": offset,
+        "limit": limit,
+        "next_offset": nxt,
+        "next_cursor": nxt,
+    }
 
 
 # Evidence storage uses a positive schema at every level. In particular a
 # recognized container never grants arbitrary nested keys permission to persist.
-_ASSERTION_FIELDS = {key: None for key in (
-    "source_id", "source_url", "asserted_replied", "citation", "reply_sha256",
-    "title", "upstream_url", "date")}
+_ASSERTION_FIELDS = {
+    key: None
+    for key in (
+        "source_id",
+        "source_url",
+        "asserted_replied",
+        "citation",
+        "reply_sha256",
+        "title",
+        "upstream_url",
+        "date",
+    )
+}
 _PROVENANCE_CATEGORY = frozenset({"source", "machine", "analysis", "review"})
-_ASSERTION_FIELDS["provenance"] = {key: _PROVENANCE_CATEGORY for key in _ASSERTION_FIELDS}
-_RECORD_FIELDS = {key: None for key in (
-    "id", "kind", "agency", "case_no", "material_type", "identity_status",
-    "publication_hold", "reference_status", "progress", "evidence_basis",
-    "evidence_file", "evidence_item", "evidence_sha256", "existing_document_id",
-    "asserted_replied", "reply_sha256", "source_envelope_status", "source_id",
-    "source_url", "upstream_url", "title")}
-_RECORD_FIELDS.update(source_identifiers={"lawgo": None, "epUnionSn": None},
-                      assertions=[_ASSERTION_FIELDS])
-_RECORD_FIELDS["provenance"] = {key: _PROVENANCE_CATEGORY for key in (*_RECORD_FIELDS, "limitations")}
-_METADATA_FIELDS = {key: None for key in (
-    "id", "name", "title", "source_url", "source_sha256", "precSeq", "expcSeq",
-    "cgmExpcDatSeq", "applied_version", "reference_status", "progress",
-    "material_type", "case_no", "replied", "decided", "agency")}
-_METADATA_FIELDS["kapa"] = {key: None for key in (
-    "exam", "subject", "subject_ko", "round", "year", "period", "seq", "number", "points")}
-_SELECTED_FIELDS = {key: None for key in (
-    "id", "repo", "path", "revision", "sha256", "head_verified", "dirty",
-    "reference_status", "progress", "version", "source_url", "publication_hold",
-    "kind", "title", "source_document_id", "metadata_sha256", "locked_revision",
-    "catalog_verified", "article_text_available", "applicability_verified", "review_verified")}
-_SELECTED_FIELDS.update(metadata=_METADATA_FIELDS, record=_RECORD_FIELDS,
-                        entries=[{key: None for key in (
-                            "lsiSeq", "efYd", "ancYd", "ancNo", "name", "kind", "status")}])
+_ASSERTION_FIELDS["provenance"] = {
+    key: _PROVENANCE_CATEGORY for key in _ASSERTION_FIELDS
+}
+_RECORD_FIELDS = {
+    key: None
+    for key in (
+        "id",
+        "kind",
+        "agency",
+        "case_no",
+        "material_type",
+        "identity_status",
+        "publication_hold",
+        "reference_status",
+        "progress",
+        "evidence_basis",
+        "evidence_file",
+        "evidence_item",
+        "evidence_sha256",
+        "existing_document_id",
+        "asserted_replied",
+        "reply_sha256",
+        "source_envelope_status",
+        "source_id",
+        "source_url",
+        "upstream_url",
+        "title",
+    )
+}
+_RECORD_FIELDS.update(
+    source_identifiers={"lawgo": None, "epUnionSn": None},
+    assertions=[_ASSERTION_FIELDS],
+)
+_RECORD_FIELDS["provenance"] = {
+    key: _PROVENANCE_CATEGORY for key in (*_RECORD_FIELDS, "limitations")
+}
+_METADATA_FIELDS = {
+    key: None
+    for key in (
+        "id",
+        "name",
+        "title",
+        "source_url",
+        "source_sha256",
+        "precSeq",
+        "expcSeq",
+        "cgmExpcDatSeq",
+        "applied_version",
+        "reference_status",
+        "progress",
+        "material_type",
+        "case_no",
+        "replied",
+        "decided",
+        "agency",
+    )
+}
+_METADATA_FIELDS["kapa"] = {
+    key: None
+    for key in (
+        "exam",
+        "subject",
+        "subject_ko",
+        "round",
+        "year",
+        "period",
+        "seq",
+        "number",
+        "points",
+    )
+}
+_SELECTED_FIELDS = {
+    key: None
+    for key in (
+        "id",
+        "repo",
+        "path",
+        "revision",
+        "sha256",
+        "head_verified",
+        "dirty",
+        "reference_status",
+        "progress",
+        "version",
+        "source_url",
+        "publication_hold",
+        "kind",
+        "title",
+        "source_document_id",
+        "metadata_sha256",
+        "locked_revision",
+        "catalog_verified",
+        "article_text_available",
+        "applicability_verified",
+        "review_verified",
+    )
+}
+_SELECTED_FIELDS.update(
+    metadata=_METADATA_FIELDS,
+    record=_RECORD_FIELDS,
+    entries=[
+        {
+            key: None
+            for key in ("lsiSeq", "efYd", "ancYd", "ancNo", "name", "kind", "status")
+        }
+    ],
+)
 
 
 def _metadata_projection(value, schema):
@@ -278,12 +432,22 @@ def _metadata_projection(value, schema):
     if isinstance(schema, frozenset):
         return value if isinstance(value, str) and value in schema else None
     if schema is None:
-        return value if value is None or type(value) in (str, bool, int, float) else None
+        return (
+            value if value is None or type(value) in (str, bool, int, float) else None
+        )
     if isinstance(schema, list):
-        return [_metadata_projection(item, schema[0]) for item in value] if isinstance(value, list) else []
+        return (
+            [_metadata_projection(item, schema[0]) for item in value]
+            if isinstance(value, list)
+            else []
+        )
     if not isinstance(value, dict):
         return {}
-    return {key: _metadata_projection(value[key], rule) for key, rule in schema.items() if key in value}
+    return {
+        key: _metadata_projection(value[key], rule)
+        for key, rule in schema.items()
+        if key in value
+    }
 
 
 def _bounded(method):
@@ -294,12 +458,23 @@ def _bounded(method):
         current = _QUERY.get()
         token = None
         if current is None or current["catalog"] is not self:
-            token = _QUERY.set({"catalog": self, "states": {}, "manifests": {}, "reads": {},
-                                "supplemental": None, "supplemental_by_id": {},
-                                "supplemental_reads": {},
-                                "bytes_read": 0, "entries_visited": 0, "budget_error": None,
-                                "byte_limit": MAX_REQUEST_BYTES, "entry_limit": MAX_REQUEST_ENTRIES,
-                                "deadline": time.monotonic() + REQUEST_TIMEOUT})
+            token = _QUERY.set(
+                {
+                    "catalog": self,
+                    "states": {},
+                    "manifests": {},
+                    "reads": {},
+                    "supplemental": None,
+                    "supplemental_by_id": {},
+                    "supplemental_reads": {},
+                    "bytes_read": 0,
+                    "entries_visited": 0,
+                    "budget_error": None,
+                    "byte_limit": MAX_REQUEST_BYTES,
+                    "entry_limit": MAX_REQUEST_ENTRIES,
+                    "deadline": time.monotonic() + REQUEST_TIMEOUT,
+                }
+            )
         try:
             _request_budget()
             result = method(self, *args, **kwargs)
@@ -307,9 +482,13 @@ def _bounded(method):
                 self._refresh_provenance(result)
             encoded = json.dumps(result, ensure_ascii=False, allow_nan=False)
             if len(encoded.encode("utf-8")) > MAX_RESPONSE_BYTES:
-                raise ValueError("Response exceeds size limit; narrow the query or range")
+                raise ValueError(
+                    "Response exceeds size limit; narrow the query or range"
+                )
             if not self._content_safe(result):
-                raise ValueError("Content contains an absolute local path; response withheld")
+                raise ValueError(
+                    "Content contains an absolute local path; response withheld"
+                )
             _request_budget()
             return result
         except (OSError, UnicodeError, KeyError, TypeError, AttributeError):
@@ -317,6 +496,7 @@ def _bounded(method):
         finally:
             if token is not None:
                 _QUERY.reset(token)
+
     return invoke
 
 
@@ -325,13 +505,26 @@ def _capture_git(command, env):
     data = bytearray()
     _request_budget(require_bytes=1)
     query = _QUERY.get()
-    limit = min(MAX_BYTES, query["byte_limit"] - query["bytes_read"]) if query is not None else MAX_BYTES
+    limit = (
+        min(MAX_BYTES, query["byte_limit"] - query["bytes_read"])
+        if query is not None
+        else MAX_BYTES
+    )
     separator = query.get("git_record_separator") if query is not None else None
-    record_limit = query["entry_limit"] - query["entries_visited"] if separator else None
+    record_limit = (
+        query["entry_limit"] - query["entries_visited"] if separator else None
+    )
     records = 0
     overflow, complete, failed = threading.Event(), threading.Event(), threading.Event()
-    proc = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    proc = subprocess.Popen(
+        command,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        bufsize=0,
+    )
+
     def drain():
         nonlocal records
         try:
@@ -342,13 +535,16 @@ def _capture_git(command, env):
                 data.extend(block)
                 if separator:
                     records += block.count(separator)
-                if len(data) > limit or (record_limit is not None and records > record_limit):
+                if len(data) > limit or (
+                    record_limit is not None and records > record_limit
+                ):
                     overflow.set()
                     break
         except BaseException:
             failed.set()
         finally:
             complete.set()
+
     try:
         reader = threading.Thread(target=drain, daemon=True)
         reader.start()
@@ -396,9 +592,12 @@ class Catalog:
     def _skill_comparisons(self):
         # Keep the cursor key for this Catalog, without involving legacy reads.
         from .skill_comparisons import SkillComparisons
+
         service = self.__dict__.get("_comparison_service")
         if service is None:
-            service = self.__dict__.setdefault("_comparison_service", SkillComparisons(self))
+            service = self.__dict__.setdefault(
+                "_comparison_service", SkillComparisons(self)
+            )
         return service
 
     def _comparison_read(self, operation, *args):
@@ -426,29 +625,43 @@ class Catalog:
         # Inspect decoded strings, not JSON escape spellings. A single leading
         # slash is also used by wiki/API paths, so only configured POSIX roots
         # and recognizable filesystem forms are withheld.
-        roots = {os.fspath(self.workspace), os.fspath(self.settings.workspace), os.fspath(self.settings.jobs_dir)}
+        roots = {
+            os.fspath(self.workspace),
+            os.fspath(self.settings.workspace),
+            os.fspath(self.settings.jobs_dir),
+        }
         configured = []
         for root in roots:
             root = root.replace("\\", "/").rstrip("/")
             if root:
-                configured.append(re.compile(r"(?<![\w/])" + re.escape(root) + r"(?=$|[/\s.,;:!?\)\]\}\>\'\"])",
-                                             re.I if re.match(r"^[a-z]:", root, re.I) else 0))
-        filesystem = re.compile(r"(?i)(?<![a-z])[a-z]:[\\/]|(?<![\w/])/(?:Users|home)/|\bfile://|"
-                                # A table row break can introduce a percentage or a Korean label
-                                # ending in a TeX command. Keep other Unicode hosts/shares blocked.
-                                r"(?<!\\)(?!(?<=\w)\\\\\d+\\%[가-힣]*\}(?=$|[\s&}]))"
-                                r"(?!\\\\[가-힣]+\\(?-i:end\{tabular\}|hfill\})(?=$|[\s&}]))"
-                                # Two row breaks around a Unicode label are not UNC separators.
-                                # Keep repeated separators for ASCII hosts/devices and escaped UNC.
-                                r"(?:\\{3,}(?:[\w.-]+|\?)\\+|\\\\(?:[a-z0-9_.-]+|\?)[\\/]+|\\\\[\w.-]+\\)"
-                                r"[^\s\\/{}]+|"
-                                r"(?<![\w:/])//[^\s/{}]+/[^\s/{}]+")
+                configured.append(
+                    re.compile(
+                        r"(?<![\w/])"
+                        + re.escape(root)
+                        + r"(?=$|[/\s.,;:!?\)\]\}\>\'\"])",
+                        re.I if re.match(r"^[a-z]:", root, re.I) else 0,
+                    )
+                )
+        filesystem = re.compile(
+            r"(?i)(?<![a-z])[a-z]:[\\/]|(?<![\w/])/(?:Users|home)/|\bfile://|"
+            # A table row break can introduce a percentage or a Korean label
+            # ending in a TeX command. Keep other Unicode hosts/shares blocked.
+            r"(?<!\\)(?!(?<=\w)\\\\\d+\\%[가-힣]*\}(?=$|[\s&}]))"
+            r"(?!\\\\[가-힣]+\\(?-i:end\{tabular\}|hfill\})(?=$|[\s&}]))"
+            # Two row breaks around a Unicode label are not UNC separators.
+            # Keep repeated separators for ASCII hosts/devices and escaped UNC.
+            r"(?:\\{3,}(?:[\w.-]+|\?)\\+|\\\\(?:[a-z0-9_.-]+|\?)[\\/]+|\\\\[\w.-]+\\)"
+            r"[^\s\\/{}]+|"
+            r"(?<![\w:/])//[^\s/{}]+/[^\s/{}]+"
+        )
         pending = [result]
         while pending:
             _request_budget()
             value = pending.pop()
             if isinstance(value, str):
-                if filesystem.search(value) or any(pattern.search(value.replace("\\", "/")) for pattern in configured):
+                if filesystem.search(value) or any(
+                    pattern.search(value.replace("\\", "/")) for pattern in configured
+                ):
                     return False
             elif isinstance(value, dict):
                 pending.extend(value.keys())
@@ -478,18 +691,28 @@ class Catalog:
         if state is not None and state["dirty"] is not False:
             result["dirty"] = state["dirty"]
             if isinstance(result.get("warnings"), list):
-                result["warnings"] = list(dict.fromkeys(result["warnings"] + state["warnings"]))
+                result["warnings"] = list(
+                    dict.fromkeys(result["warnings"] + state["warnings"])
+                )
         if result.get("resolved") is True and "locked_revision" in result:
             skills = query["states"].get("kapa_skills", {})
             lock = query["states"].get("kapa_knowledge", {})
             fmt = lock.get("object_format")
             lock_oid = query["manifests"].get("kapa_knowledge", {}).get("deps.lock")
             lock_matches = lock_oid is not None and all(
-                values.get(fmt) == lock_oid for (repo, path, _), values in query["reads"].items()
-                if repo == "kapa_knowledge" and path == "deps.lock")
-            if skills.get("dirty") is not False or not skills.get("content_head_verified") or not lock_matches:
+                values.get(fmt) == lock_oid
+                for (repo, path, _), values in query["reads"].items()
+                if repo == "kapa_knowledge" and path == "deps.lock"
+            )
+            if (
+                skills.get("dirty") is not False
+                or not skills.get("content_head_verified")
+                or not lock_matches
+            ):
                 result["resolved"] = False
-                result["warnings"].append("version_unresolved: bytes read during this request differ from HEAD")
+                result["warnings"].append(
+                    "version_unresolved: bytes read during this request differ from HEAD"
+                )
         for value in result.values():
             if isinstance(value, dict):
                 self._refresh_provenance(value)
@@ -528,9 +751,12 @@ class Catalog:
             _request_budget(require_bytes=info.st_size)
             with path.open("rb") as stream:
                 opened = os.fstat(stream.fileno())
-                if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
-                        or opened.st_size != info.st_size
-                        or (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino)):
+                if (
+                    not stat.S_ISREG(opened.st_mode)
+                    or opened.st_nlink != 1
+                    or opened.st_size != info.st_size
+                    or (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino)
+                ):
                     raise ValueError("Content file changed or is hardlinked")
                 data = bytearray()
                 while len(data) < info.st_size:
@@ -552,16 +778,28 @@ class Catalog:
         query = self._query()
         if query is not None:
             query["reads"][(repo, relative, digest)] = {
-                fmt: hashlib.new(fmt, f"blob {len(data)}\0".encode("ascii") + data).hexdigest()
-                for fmt in ("sha1", "sha256")}
+                fmt: hashlib.new(
+                    fmt, f"blob {len(data)}\0".encode("ascii") + data
+                ).hexdigest()
+                for fmt in ("sha1", "sha256")
+            }
             query["reads"][(repo, relative, digest)]["byte_length"] = len(data)
             state = query["states"].get(repo)
-            if state is not None and not self._head_matches(repo, relative, digest, state):
+            if state is not None and not self._head_matches(
+                repo, relative, digest, state
+            ):
                 self._mismatch(state)
         result = (text.replace("\r\n", "\n"), digest)
-        if query is not None and repo == "kapa_knowledge" and relative in {
-                "catalogs/materials.json", "runs/pilot/held-items-research.json",
-                "runs/pilot/predecessor-versions-research.json"}:
+        if (
+            query is not None
+            and repo == "kapa_knowledge"
+            and relative
+            in {
+                "catalogs/materials.json",
+                "runs/pilot/held-items-research.json",
+                "runs/pilot/predecessor-versions-research.json",
+            }
+        ):
             query["supplemental_reads"][relative] = result
         return result
 
@@ -569,17 +807,50 @@ class Catalog:
         root = self._root(repo)
         count = 0
         # Do not even enumerate excluded .git, tools, credential or build trees.
-        top = ({"00-kapa-start", "laws", "appraisal-practice-standards", "rules", "docs", "sources"}
-               if repo == "kapa_skills" else
-               {"00-knowledge-start", "issues", "cases", "interpretations", "reviews", "relations", "rules", "docs", "sources", "runs", "vendor", "catalogs"})
+        top = (
+            {
+                "00-kapa-start",
+                "laws",
+                "appraisal-practice-standards",
+                "rules",
+                "docs",
+                "sources",
+            }
+            if repo == "kapa_skills"
+            else {
+                "00-knowledge-start",
+                "issues",
+                "cases",
+                "interpretations",
+                "reviews",
+                "relations",
+                "rules",
+                "docs",
+                "sources",
+                "runs",
+                "vendor",
+                "catalogs",
+            }
+        )
         for base, dirs, files in os.walk(root, followlinks=False):
             parent = Path(base)
             # Charge every encountered entry before pruning or descending, even
             # empty directories and non-content files that never match a query.
             count = _charge(count, len(dirs) + len(files))
-            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and (parent != root or d in top
-                             or (repo.startswith("kapa_edu_") and d not in {"tools", "build", "latex", "sources"}
-                                 and re.fullmatch(r"[a-z][a-z0-9_]*", d))))
+            dirs[:] = sorted(
+                d
+                for d in dirs
+                if not d.startswith(".")
+                and (
+                    parent != root
+                    or d in top
+                    or (
+                        repo.startswith("kapa_edu_")
+                        and d not in {"tools", "build", "latex", "sources"}
+                        and re.fullmatch(r"[a-z][a-z0-9_]*", d)
+                    )
+                )
+            )
             safe_dirs = []
             for d in dirs:
                 try:
@@ -606,31 +877,62 @@ class Catalog:
         self._root(repo)
         checkout, prefix = self._location(repo)
         root = self.workspace / checkout
-        state = {"repo": repo, "revision": None, "dirty": None,
-                 "content_head_verified": False, "object_format": None, "warnings": []}
+        state = {
+            "repo": repo,
+            "revision": None,
+            "dirty": None,
+            "content_head_verified": False,
+            "object_format": None,
+            "warnings": [],
+        }
         if prefix:
             # Physical provenance of a logical exam alias.
-            state["checkout"] = {"repo": checkout, "path": prefix, "layout": self.layout}
+            state["checkout"] = {
+                "repo": checkout,
+                "path": prefix,
+                "layout": self.layout,
+            }
         scope = ["--", prefix + "/"] if prefix else []
         try:
             _no_links(root / ".git")
             if not (root / ".git").is_dir():
                 raise ValueError("External Git metadata is unsupported")
             # No inherited credentials, Git overrides, hooks, lazy network fetch or global trust edits.
-            env = {k: v for k, v in os.environ.items() if k.upper() in
-                   {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATHEXT"}}
-            env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
-            command = ["git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
-                       "-c", "protocol.allow=never", "-c", f"safe.directory={root.as_posix()}",
-                       "--no-replace-objects", "-C", str(root)]
+            env = {
+                k: v
+                for k, v in os.environ.items()
+                if k.upper()
+                in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATHEXT"}
+            }
+            env.update(
+                GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0"
+            )
+            command = [
+                "git",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.untrackedCache=false",
+                "-c",
+                "protocol.allow=never",
+                "-c",
+                f"safe.directory={root.as_posix()}",
+                "--no-replace-objects",
+                "-C",
+                str(root),
+            ]
+
             def run(args):
                 _request_budget()
                 output = _capture_git(command + args, env)
                 _request_budget()
                 return output
+
             fmt = run(["rev-parse", "--show-object-format"]).decode("ascii").strip()
             if fmt not in {"sha1", "sha256"}:
-                state["warnings"].append("dependency_warning: unsupported Git object format; SHA-1 or SHA-256 required")
+                state["warnings"].append(
+                    "dependency_warning: unsupported Git object format; SHA-1 or SHA-256 required"
+                )
                 raise ValueError("Unsupported Git object format")
             state["object_format"] = fmt
             width = hashlib.new(fmt).digest_size * 2
@@ -640,7 +942,9 @@ class Catalog:
             state["revision"] = revision
             manifest = {}
             count = 0
-            for entry in run(["ls-tree", "-r", "-z", "--full-tree", revision, *scope]).split(b"\0"):
+            for entry in run(
+                ["ls-tree", "-r", "-z", "--full-tree", revision, *scope]
+            ).split(b"\0"):
                 if not entry:
                     continue
                 count = _charge(count)
@@ -653,19 +957,25 @@ class Catalog:
                     # Manifest keys are exam-root relative.
                     if not path.startswith(prefix + "/"):
                         raise ValueError("Invalid Git manifest")
-                    path = path[len(prefix) + 1:]
+                    path = path[len(prefix) + 1 :]
                 try:
                     allowed = _allowed(repo, path)
                 except ValueError:
                     allowed = False
                 if allowed:
-                    if mode not in {"100644", "100755"} or kind != "blob" or path in manifest:
+                    if (
+                        mode not in {"100644", "100755"}
+                        or kind != "blob"
+                        or path in manifest
+                    ):
                         raise ValueError("Unsafe Git content entry")
                     manifest[path] = oid
             if query is not None:
                 query["manifests"][repo] = manifest
             # Status is informative; only exact blob values prove content identity.
-            state["dirty"] = bool(run(["status", "--porcelain=v1", "--untracked-files=normal", *scope]))
+            state["dirty"] = bool(
+                run(["status", "--porcelain=v1", "--untracked-files=normal", *scope])
+            )
             paths = set()
             matches = True
             for path in self._files(repo):
@@ -676,17 +986,24 @@ class Catalog:
             matches = matches and paths == set(manifest)
             # Include bytes consumed before this snapshot (e.g. a lock or the
             # requested document); a later reread must not erase that evidence.
-            matches = matches and all(values[fmt] == manifest.get(path)
-                                      for (alias, path, _), values in query["reads"].items() if alias == repo)
+            matches = matches and all(
+                values[fmt] == manifest.get(path)
+                for (alias, path, _), values in query["reads"].items()
+                if alias == repo
+            )
             state["content_head_verified"] = matches
             if not matches:
                 self._mismatch(state)
             if state["dirty"]:
-                state["warnings"].append("dirty_worktree: content is working-tree bytes, not a fixed HEAD snapshot")
+                state["warnings"].append(
+                    "dirty_worktree: content is working-tree bytes, not a fixed HEAD snapshot"
+                )
         except (ValueError, OSError, UnicodeError, subprocess.SubprocessError):
             state["dirty"] = None
             state["content_head_verified"] = False
-            state["warnings"].append("dependency_warning: Git HEAD or dirty state unavailable")
+            state["warnings"].append(
+                "dependency_warning: Git HEAD or dirty state unavailable"
+            )
         if query is not None:
             query["states"][repo] = state
         return state
@@ -695,7 +1012,9 @@ class Catalog:
         query = self._query()
         if query is None:
             return False
-        actual = query["reads"].get((repo, path, digest), {}).get(state.get("object_format"))
+        actual = (
+            query["reads"].get((repo, path, digest), {}).get(state.get("object_format"))
+        )
         expected = query["manifests"].get(repo, {}).get(path)
         return actual is not None and expected is not None and actual == expected
 
@@ -706,17 +1025,39 @@ class Catalog:
         try:
             text, digest = self._read("kapa_knowledge", "deps.lock")
             pin = _json(text)["kapa_skills"]["commit"]
-            lock_provenance = self._head_matches("kapa_knowledge", "deps.lock", digest, lock_state)
+            lock_provenance = self._head_matches(
+                "kapa_knowledge", "deps.lock", digest, lock_state
+            )
         except (ValueError, KeyError, TypeError):
             pin = None
             lock_provenance = False
-        resolved = isinstance(pin, str) and bool(re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", pin)) and pin == state["revision"] and state["dirty"] is False and state.get("content_head_verified") is True and lock_provenance
-        warnings = [] if resolved else ["version_unresolved: locked dependency lacks matching clean skills HEAD or verified lock provenance; latest content was not substituted"]
+        resolved = (
+            isinstance(pin, str)
+            and bool(re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", pin))
+            and pin == state["revision"]
+            and state["dirty"] is False
+            and state.get("content_head_verified") is True
+            and lock_provenance
+        )
+        warnings = (
+            []
+            if resolved
+            else [
+                "version_unresolved: locked dependency lacks matching clean skills HEAD or verified lock provenance; latest content was not substituted"
+            ]
+        )
         if pin == "WORKTREE":
-            warnings.append("dependency_warning: deps.lock uses WORKTREE, not an immutable revision")
-        return {"locked_revision": pin, "checkout_revision": state["revision"],
-                "checkout_dirty": state["dirty"], "lock_provenance_checked": lock_provenance,
-                "resolved": bool(resolved), "warnings": warnings}
+            warnings.append(
+                "dependency_warning: deps.lock uses WORKTREE, not an immutable revision"
+            )
+        return {
+            "locked_revision": pin,
+            "checkout_revision": state["revision"],
+            "checkout_dirty": state["dirty"],
+            "lock_provenance_checked": lock_provenance,
+            "resolved": bool(resolved),
+            "warnings": warnings,
+        }
 
     @_bounded
     def list_repositories(self):
@@ -725,8 +1066,14 @@ class Catalog:
             try:
                 items.append(self._git_state(repo))
             except ValueError:
-                items.append({"repo": repo, "revision": None, "dirty": None,
-                              "warnings": ["dependency_warning: repository unavailable"]})
+                items.append(
+                    {
+                        "repo": repo,
+                        "revision": None,
+                        "dirty": None,
+                        "warnings": ["dependency_warning: repository unavailable"],
+                    }
+                )
         return {"repositories": items}
 
     def _envelope(self, repo, path, digest, state, metadata=None):
@@ -734,15 +1081,31 @@ class Catalog:
         verified = self._head_matches(repo, path, digest, state)
         warnings = list(state["warnings"])
         if not verified:
-            warnings.append("head_content_unverified: returned bytes are not verified against HEAD")
-        return {"id": f"{repo}:{path}", "repo": repo, "path": path,
-                "revision": state["revision"], "dirty": state["dirty"] if verified else True if state["revision"] else None,
-                "head_verified": verified, "sha256": digest,
-                "content_kind": content_kind(repo, path),
-                "source_url": meta.get("source_url"), "version": meta.get("applied_version"),
-                "coverage": "stored working-tree content only", "metadata": meta,
-                "progress": meta.get("progress"), "reference_status": meta.get("reference_status"),
-                "warnings": warnings, "next_cursor": None}
+            warnings.append(
+                "head_content_unverified: returned bytes are not verified against HEAD"
+            )
+        return {
+            "id": f"{repo}:{path}",
+            "repo": repo,
+            "path": path,
+            "revision": state["revision"],
+            "dirty": state["dirty"]
+            if verified
+            else True
+            if state["revision"]
+            else None,
+            "head_verified": verified,
+            "sha256": digest,
+            "content_kind": content_kind(repo, path),
+            "source_url": meta.get("source_url"),
+            "version": meta.get("applied_version"),
+            "coverage": "stored working-tree content only",
+            "metadata": meta,
+            "progress": meta.get("progress"),
+            "reference_status": meta.get("reference_status"),
+            "warnings": warnings,
+            "next_cursor": None,
+        }
 
     def _subjects(self, repo):
         text, _ = self._read(repo, "subjects.json")
@@ -752,7 +1115,9 @@ class Catalog:
         return subjects
 
     @_bounded
-    def search_questions(self, query="", exam=None, subject=None, round=None, limit=20, offset=0):
+    def search_questions(
+        self, query="", exam=None, subject=None, round=None, limit=20, offset=0
+    ):
         _page([], limit, offset)
         if exam is not None and str(exam) not in {"1", "2"}:
             raise ValueError("exam must be 1 or 2")
@@ -772,7 +1137,9 @@ class Catalog:
                 if not re.fullmatch(r"[a-z][a-z0-9_]*", folder):
                     raise ValueError("Invalid subject folder")
                 names = [folder, entry.get("name_ko", ""), *entry.get("aliases", [])]
-                if subject is not None and _norm(subject).replace(" ", "") not in [_norm(s).replace(" ", "") for s in names]:
+                if subject is not None and _norm(subject).replace(" ", "") not in [
+                    _norm(s).replace(" ", "") for s in names
+                ]:
                     continue
                 root = self._root(repo) / folder
                 if not root.exists():
@@ -780,24 +1147,39 @@ class Catalog:
                 _no_links(root)
                 for directory in sorted(root.iterdir()):
                     count = _charge(count)
-                    if not re.fullmatch(r"[0-9]{1,3}", directory.name) or (round is not None and str(round) != directory.name):
+                    if not re.fullmatch(r"[0-9]{1,3}", directory.name) or (
+                        round is not None and str(round) != directory.name
+                    ):
                         continue
                     _no_links(directory)
                     for file in sorted(directory.iterdir()):
                         count = _charge(count)
-                        if not re.fullmatch(r"[0-9]{2}\.tex", file.name) or file.stem == "00":
+                        if (
+                            not re.fullmatch(r"[0-9]{2}\.tex", file.name)
+                            or file.stem == "00"
+                        ):
                             continue
                         path = file.relative_to(self._root(repo)).as_posix()
                         text, digest = self._read(repo, path)
                         score = _score(query, text + " " + " ".join(names))
                         if not score:
                             continue
-                        result = self._envelope(repo, path, digest, state, self._question_meta(text))
-                        result.update(id=f"edu/{number}/{folder}/{directory.name}/{file.stem}",
-                                      score=score, excerpt=text[:600], basis=original_basis(number))
+                        result = self._envelope(
+                            repo, path, digest, state, self._question_meta(text)
+                        )
+                        result.update(
+                            id=f"edu/{number}/{folder}/{directory.name}/{file.stem}",
+                            score=score,
+                            excerpt=text[:600],
+                            basis=original_basis(number),
+                        )
                         items.append(result)
         items.sort(key=lambda x: (-x["score"], x["id"]))
-        return {**_page(items, limit, offset), "warnings": warnings, "repositories": states}
+        return {
+            **_page(items, limit, offset),
+            "warnings": warnings,
+            "repositories": states,
+        }
 
     @staticmethod
     def _question_meta(text):
@@ -805,8 +1187,10 @@ class Catalog:
         for label in ("kapa", "source", "conversion"):
             match = re.search(r"^%% " + label + r": (.*)$", text, re.M)
             line = match.group(1) if match else ""
-            meta[label] = {m.group(1): m.group(2).strip() for m in re.finditer(
-                r"([A-Za-z_]+)=(.*?)(?=\s+[A-Za-z_]+=|$)", line)}
+            meta[label] = {
+                m.group(1): m.group(2).strip()
+                for m in re.finditer(r"([A-Za-z_]+)=(.*?)(?=\s+[A-Za-z_]+=|$)", line)
+            }
             meta[label + "_raw"] = line
         return meta
 
@@ -824,36 +1208,73 @@ class Catalog:
         path = f"{subject}/{round_}/{seq}.tex"
         text, digest = self._read(repo, path)
         if len(text) > MAX_CHARS:
-            raise ValueError("Question exceeds response limit; use read_document pagination")
+            raise ValueError(
+                "Question exceeds response limit; use read_document pagination"
+            )
         meta = self._question_meta(text)
         kapa = meta["kapa"]
-        if any(kapa.get(k) != v for k, v in (("exam", exam), ("subject", subject), ("round", round_))) or kapa.get("seq") != str(int(seq)):
+        if any(
+            kapa.get(k) != v
+            for k, v in (("exam", exam), ("subject", subject), ("round", round_))
+        ) or kapa.get("seq") != str(int(seq)):
             raise ValueError("Question metadata does not match its ID")
         result = self._envelope(repo, path, digest, self._git_state(repo), meta)
         # Only original fragments are read; revised ledgers are not applied here.
-        result.update(id=question_id, content=text, common_content=None, answer=None,
-                      basis=original_basis(exam))
+        result.update(
+            id=question_id,
+            content=text,
+            common_content=None,
+            answer=None,
+            basis=original_basis(exam),
+        )
         common = f"{subject}/{round_}/00.tex"
         if (self._root(repo) / common).exists():
             value, common_hash = self._read(repo, common)
             if len(value) > MAX_CHARS:
                 raise ValueError("Common instructions exceed response limit")
-            result.update(common_content=value, common_document_id=f"{repo}:{common}", common_sha256=common_hash)
+            result.update(
+                common_content=value,
+                common_document_id=f"{repo}:{common}",
+                common_sha256=common_hash,
+            )
         if exam == "1":
             # The CSV uses subject blocks of 40, independent of printed question numbers.
             data, answer_hash = self._read(repo, "answers/answers.csv")
             kapa = meta["kapa"]
-            rows = [r for r in csv.DictReader(io.StringIO(data)) if r.get("round") == round_
-                    and r.get("period") == kapa.get("period")]
-            aliases = {_norm(s).replace(" ", "") for s in entry.get("aliases", []) + [entry.get("name_ko", "")]}
-            block = next((i for i in range(0, len(rows), 40) if _norm(rows[i].get("subject", "")).replace(" ", "") in aliases), None)
+            rows = [
+                r
+                for r in csv.DictReader(io.StringIO(data))
+                if r.get("round") == round_ and r.get("period") == kapa.get("period")
+            ]
+            aliases = {
+                _norm(s).replace(" ", "")
+                for s in entry.get("aliases", []) + [entry.get("name_ko", "")]
+            }
+            block = next(
+                (
+                    i
+                    for i in range(0, len(rows), 40)
+                    if _norm(rows[i].get("subject", "")).replace(" ", "") in aliases
+                ),
+                None,
+            )
             index = block + int(seq) - 1 if block is not None else len(rows)
-            if (1 <= int(seq) <= 40 and block is not None and index < min(block + 40, len(rows))
-                    and _norm(rows[index].get("subject", "")).replace(" ", "") in aliases):
-                result["answer"] = {"row": rows[index], "path": "answers/answers.csv", "sha256": answer_hash,
-                                    "join": "round,period,subject-block,seq"}
+            if (
+                1 <= int(seq) <= 40
+                and block is not None
+                and index < min(block + 40, len(rows))
+                and _norm(rows[index].get("subject", "")).replace(" ", "") in aliases
+            ):
+                result["answer"] = {
+                    "row": rows[index],
+                    "path": "answers/answers.csv",
+                    "sha256": answer_hash,
+                    "join": "round,period,subject-block,seq",
+                }
             else:
-                result["warnings"].append("answer_unresolved: no matching official answer row")
+                result["warnings"].append(
+                    "answer_unresolved: no matching official answer row"
+                )
         else:
             result["warnings"].append("No official answers or explanations for exam 2")
         return result
@@ -885,25 +1306,43 @@ class Catalog:
                 score = _score(query, path + " " + text)
                 if score:
                     value = self._envelope(alias, path, digest, state, meta)
-                    value.update(score=score, excerpt=text[:600], material_id=meta.get("id"))
+                    value.update(
+                        score=score, excerpt=text[:600], material_id=meta.get("id")
+                    )
                     results.append(value)
-            if alias == "kapa_knowledge" and (self._root(alias) / "catalogs/materials.json").exists():
+            if (
+                alias == "kapa_knowledge"
+                and (self._root(alias) / "catalogs/materials.json").exists()
+            ):
                 data, _ = self._supplemental()
                 for record in data["records"]:
                     score = _score(query, json.dumps(record, ensure_ascii=False))
                     if score:
                         value = self.read_material(record["id"])
-                        value.update(score=score, material_id=record["id"],
-                                     excerpt=str(record.get("title", ""))[:600], kind=record["kind"])
+                        value.update(
+                            score=score,
+                            material_id=record["id"],
+                            excerpt=str(record.get("title", ""))[:600],
+                            kind=record["kind"],
+                        )
                         results.append(value)
         results.sort(key=lambda x: (-x["score"], x["id"]))
-        return {**_page(results, limit, offset), "dependency": dependency,
-                "repositories": states,
-                "warnings": warnings + dependency["warnings"], "status": "ok" if results else "not_indexed"}
+        return {
+            **_page(results, limit, offset),
+            "dependency": dependency,
+            "repositories": states,
+            "warnings": warnings + dependency["warnings"],
+            "status": "ok" if results else "not_indexed",
+        }
 
     @_bounded
     def read_document(self, document_id, offset=0, max_chars=12000):
-        if type(offset) is not int or offset < 0 or type(max_chars) is not int or not 1 <= max_chars <= MAX_CHARS:
+        if (
+            type(offset) is not int
+            or offset < 0
+            or type(max_chars) is not int
+            or not 1 <= max_chars <= MAX_CHARS
+        ):
             raise ValueError("Invalid document character range")
         repo, sep, path = document_id.partition(":")
         if not sep:
@@ -913,8 +1352,14 @@ class Catalog:
         result = self._envelope(repo, path, digest, self._git_state(repo), meta)
         end = min(offset + max_chars, len(text))
         nxt = end if end < len(text) else None
-        result.update(content=text[offset:end], offset=offset, total_chars=len(text),
-                      next_offset=nxt, next_cursor=nxt, truncated=nxt is not None)
+        result.update(
+            content=text[offset:end],
+            offset=offset,
+            total_chars=len(text),
+            next_offset=nxt,
+            next_cursor=nxt,
+            truncated=nxt is not None,
+        )
         if repo == "kapa_knowledge":
             result["dependency"] = self._dependency()
             result["warnings"].extend(result["dependency"]["warnings"])
@@ -929,7 +1374,9 @@ class Catalog:
         relations, identifiers = [], set()
         for relation in _jsonl(text):
             identifier = relation.get("id") if isinstance(relation, dict) else None
-            if not isinstance(identifier, str) or not re.fullmatch(r"rel-[a-f0-9]{20}", identifier):
+            if not isinstance(identifier, str) or not re.fullmatch(
+                r"rel-[a-f0-9]{20}", identifier
+            ):
                 raise ValueError("Invalid relation ID in ledger")
             if identifier in identifiers:
                 raise ValueError("Duplicate relation ID in ledger")
@@ -939,7 +1386,12 @@ class Catalog:
             _request_budget()
             if not _relation_identity_matches(relation):
                 raise ValueError("Relation ID does not match immutable fields")
-        selected = [r for r in relations if material_id in (r.get("src"), r.get("dst")) and (review is None or r.get("review") == review)]
+        selected = [
+            r
+            for r in relations
+            if material_id in (r.get("src"), r.get("dst"))
+            and (review is None or r.get("review") == review)
+        ]
         if len(selected) > 1000:
             raise ValueError("Relation response limit exceeded")
         records, documents = [], {}
@@ -949,15 +1401,23 @@ class Catalog:
                 for record in _jsonl(content):
                     record["review_path"] = path
                     records.append(record)
-            elif path.startswith(("cases/", "interpretations/")) and path.endswith(".md"):
+            elif path.startswith(("cases/", "interpretations/")) and path.endswith(
+                ".md"
+            ):
                 content, _ = self._read(repo, path)
                 meta = _metadata(content)
                 if "id" in meta:
                     identifier = meta["id"]
                     namespace = "case" if path.startswith("cases/") else "interp"
                     parts = identifier.split("/") if isinstance(identifier, str) else []
-                    if (len(parts) != 3 or parts[0] != namespace or any(not part or part != part.strip() for part in parts)
-                            or any(ord(char) < 32 or ord(char) == 127 for char in identifier)):
+                    if (
+                        len(parts) != 3
+                        or parts[0] != namespace
+                        or any(not part or part != part.strip() for part in parts)
+                        or any(
+                            ord(char) < 32 or ord(char) == 127 for char in identifier
+                        )
+                    ):
                         raise ValueError("Invalid material ID in knowledge documents")
                     # Complete the global case/interp identity check before any
                     # source or approval binding. Directory order cannot pick an owner.
@@ -971,45 +1431,90 @@ class Catalog:
             source = documents.get(relation.get("src"), {})
             raw_source = self._verified_source(source)
             source_verified = raw_source is not None
-            valid = [r for r in matches if source_verified and self._valid_review(r, relation, documents)
-                     and self._source_evidence_matches(raw_source, r.get("evidence"))]
-            value.update(reviews=matches, review_verified=bool(valid), source_verified=source_verified,
-                         warnings=[] if relation.get("review") != "confirmed" or valid else
-                         ["review_unverified: confirmed label lacks a valid review, source digest, exact source URL or payload quote"])
+            valid = [
+                r
+                for r in matches
+                if source_verified
+                and self._valid_review(r, relation, documents)
+                and self._source_evidence_matches(raw_source, r.get("evidence"))
+            ]
+            value.update(
+                reviews=matches,
+                review_verified=bool(valid),
+                source_verified=source_verified,
+                warnings=[]
+                if relation.get("review") != "confirmed" or valid
+                else [
+                    "review_unverified: confirmed label lacks a valid review, source digest, exact source URL or payload quote"
+                ],
+            )
             items.append(value)
         state = self._git_state(repo)
         dependency = self._dependency()
-        return {"repo": repo, "material_id": material_id, "items": items, "total": len(items),
-                "revision": state["revision"], "dirty": state["dirty"], "sha256": digest,
-                "dependency": dependency, "warnings": state["warnings"] + dependency["warnings"],
-                "coverage": "stored relations and review records; not a legal conclusion"}
+        return {
+            "repo": repo,
+            "material_id": material_id,
+            "items": items,
+            "total": len(items),
+            "revision": state["revision"],
+            "dirty": state["dirty"],
+            "sha256": digest,
+            "dependency": dependency,
+            "warnings": state["warnings"] + dependency["warnings"],
+            "coverage": "stored relations and review records; not a legal conclusion",
+        }
 
     def _source_verified(self, meta):
         return self._verified_source(meta) is not None
 
     def _verified_source(self, meta):
         try:
-            identifiers = [(target, meta.get(key)) for target, key in
-                           (("prec", "precSeq"), ("expc", "expcSeq"), ("cgmexpc", "cgmExpcDatSeq")) if meta.get(key) is not None]
+            identifiers = [
+                (target, meta.get(key))
+                for target, key in (
+                    ("prec", "precSeq"),
+                    ("expc", "expcSeq"),
+                    ("cgmexpc", "cgmExpcDatSeq"),
+                )
+                if meta.get(key) is not None
+            ]
             if len(identifiers) != 1:
                 return None
             target, identifier = identifiers[0]
-            if not isinstance(identifier, str) or not re.fullmatch(r"[0-9]+", identifier):
+            if not isinstance(identifier, str) or not re.fullmatch(
+                r"[0-9]+", identifier
+            ):
                 return None
-            text, _ = self._read("kapa_knowledge", f"sources/{target}/{identifier}.json")
+            text, _ = self._read(
+                "kapa_knowledge", f"sources/{target}/{identifier}.json"
+            )
             raw = _json(text)
-            canonical = json.dumps(raw["payload"], sort_keys=True, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+            canonical = (
+                json.dumps(
+                    raw["payload"],
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    indent=2,
+                    allow_nan=False,
+                )
+                + "\n"
+            )
             digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-            valid = (digest == meta.get("source_sha256") == raw.get("sha256")
-                    and raw.get("target") == target and raw.get("source_id") == identifier
-                    and raw.get("source_url") == meta.get("source_url"))
+            valid = (
+                digest == meta.get("source_sha256") == raw.get("sha256")
+                and raw.get("target") == target
+                and raw.get("source_id") == identifier
+                and raw.get("source_url") == meta.get("source_url")
+            )
             return raw if valid else None
         except (ValueError, KeyError, TypeError):
             return None
 
     @staticmethod
     def _source_evidence_matches(raw_source, evidence):
-        if not isinstance(evidence, dict) or evidence.get("source") != raw_source.get("source_url"):
+        if not isinstance(evidence, dict) or evidence.get("source") != raw_source.get(
+            "source_url"
+        ):
             return False
         quote = evidence.get("quote")
         if not isinstance(quote, str) or not quote.strip():
@@ -1029,27 +1534,52 @@ class Catalog:
     def _valid_review(record, relation, documents):
         if not _relation_identity_matches(relation):
             return False
+
         def evidence(e):
-            if not isinstance(e, dict) or not isinstance(e.get("source"), str) or not isinstance(e.get("quote"), str) or not e["quote"].strip():
+            if (
+                not isinstance(e, dict)
+                or not isinstance(e.get("source"), str)
+                or not isinstance(e.get("quote"), str)
+                or not e["quote"].strip()
+            ):
                 return False
             try:
                 url = urlsplit(e["source"])
-                return url.scheme == "https" and bool(url.hostname) and url.username is None and url.password is None
+                return (
+                    url.scheme == "https"
+                    and bool(url.hostname)
+                    and url.username is None
+                    and url.password is None
+                )
             except ValueError:
                 return False
+
         try:
             at = datetime.fromisoformat(record["reviewed_at"].replace("Z", "+00:00"))
-            valid = (at.utcoffset() is not None and str(at.year) == record["review_path"].split("/")[1]
-                     and record.get("target") == relation.get("id")
-                     and record.get("decision") == "accept" and record.get("relation_review") == "confirmed"
-                     and relation.get("review") == "confirmed" and evidence(record.get("evidence"))
-                     and evidence(relation.get("evidence")) and record["evidence"] == relation["evidence"]
-                     and bool(record.get("id")) and record.get("reviewer_model") == relation.get("reviewed_by")
-                     and bool(record.get("reviewer_model")) and record.get("reviewed_at") == relation.get("reviewed_at"))
+            valid = (
+                at.utcoffset() is not None
+                and str(at.year) == record["review_path"].split("/")[1]
+                and record.get("target") == relation.get("id")
+                and record.get("decision") == "accept"
+                and record.get("relation_review") == "confirmed"
+                and relation.get("review") == "confirmed"
+                and evidence(record.get("evidence"))
+                and evidence(relation.get("evidence"))
+                and record["evidence"] == relation["evidence"]
+                and bool(record.get("id"))
+                and record.get("reviewer_model") == relation.get("reviewed_by")
+                and bool(record.get("reviewer_model"))
+                and record.get("reviewed_at") == relation.get("reviewed_at")
+            )
             source = documents.get(relation.get("src"), {})
             digest = source.get("source_sha256")
-            valid = (valid and source.get("id") == relation.get("src") and isinstance(digest, str)
-                     and bool(re.fullmatch(r"[a-f0-9]{64}", digest)) and record.get("source_sha256") == digest)
+            valid = (
+                valid
+                and source.get("id") == relation.get("src")
+                and isinstance(digest, str)
+                and bool(re.fullmatch(r"[a-f0-9]{64}", digest))
+                and record.get("source_sha256") == digest
+            )
             return bool(valid)
         except (KeyError, ValueError, TypeError, AttributeError):
             return False
@@ -1057,15 +1587,27 @@ class Catalog:
     @_bounded
     def route_task(self, task):
         result = self.search_knowledge(task, limit=10)
-        entries = ["kapa_skills:00-kapa-start/SKILL.md",
-                   "kapa_skills:rules/skill-reading-rules/SKILL.md",
-                   "kapa_knowledge:00-knowledge-start/SKILL.md",
-                   "kapa_knowledge:rules/knowledge-reading-rules/SKILL.md"]
-        return {"task": task, "entry_documents": entries, "candidates": result["items"],
-                "repositories": result["repositories"],
-                "dependency": result["dependency"], "warnings": result["warnings"],
-                "status": result["status"], "next_steps": ["Read entry and topic SKILL documents", "Read complete source sections and applicable versions", "Inspect relations and review evidence"],
-                "coverage": "keyword candidates only; source and applicable-version verification remain required"}
+        entries = [
+            "kapa_skills:00-kapa-start/SKILL.md",
+            "kapa_skills:rules/skill-reading-rules/SKILL.md",
+            "kapa_knowledge:00-knowledge-start/SKILL.md",
+            "kapa_knowledge:rules/knowledge-reading-rules/SKILL.md",
+        ]
+        return {
+            "task": task,
+            "entry_documents": entries,
+            "candidates": result["items"],
+            "repositories": result["repositories"],
+            "dependency": result["dependency"],
+            "warnings": result["warnings"],
+            "status": result["status"],
+            "next_steps": [
+                "Read entry and topic SKILL documents",
+                "Read complete source sections and applicable versions",
+                "Inspect relations and review evidence",
+            ],
+            "coverage": "keyword candidates only; source and applicable-version verification remain required",
+        }
 
     @_bounded
     def pinned_catalog(self, as_of=None):
@@ -1075,8 +1617,11 @@ class Catalog:
         legal applicability. The lock and every metadata blob must match HEAD.
         """
         from datetime import date
+
         if as_of is not None:
-            if not isinstance(as_of, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", as_of):
+            if not isinstance(as_of, str) or not re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}", as_of
+            ):
                 raise ValueError("as_of must be an ISO calendar date")
             date.fromisoformat(as_of)
         repo = "kapa_knowledge"
@@ -1084,30 +1629,48 @@ class Catalog:
         lock = _json(text)["kapa_skills"]
         pin, vendor = lock.get("commit"), lock.get("vendor", {})
         files = vendor.get("files")
-        if (not isinstance(pin, str) or not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", pin)
-                or vendor.get("commit") != pin or not isinstance(files, dict)
-                or not 1 <= len(files) <= 512 or "docs/law-index.json" not in files):
+        if (
+            not isinstance(pin, str)
+            or not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", pin)
+            or vendor.get("commit") != pin
+            or not isinstance(files, dict)
+            or not 1 <= len(files) <= 512
+            or "docs/law-index.json" not in files
+        ):
             raise ValueError("Pinned metadata manifest unavailable")
         parsed, sources = {}, []
         state = self._git_state(repo)
         for name, expected in sorted(files.items()):
-            if (not isinstance(name, str) or not _allowed(repo, "vendor/kapa_skills/" + name)
-                    or not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected)):
+            if (
+                not isinstance(name, str)
+                or not _allowed(repo, "vendor/kapa_skills/" + name)
+                or not isinstance(expected, str)
+                or not re.fullmatch(r"[a-f0-9]{64}", expected)
+            ):
                 raise ValueError("Invalid pinned metadata manifest")
             path = "vendor/kapa_skills/" + name
             content, digest = self._read(repo, path)
             if digest != expected:
                 raise ValueError("Pinned metadata hash mismatch")
             parsed[name] = _json(content)
-            sources.append({"document_id": f"{repo}:{path}", "sha256": digest,
-                            "revision": state["revision"],
-                            "byte_length": self._query()["reads"][(repo, path, digest)]["byte_length"],
-                            "head_verified": self._head_matches(repo, path, digest, state)})
+            sources.append(
+                {
+                    "document_id": f"{repo}:{path}",
+                    "sha256": digest,
+                    "revision": state["revision"],
+                    "byte_length": self._query()["reads"][(repo, path, digest)][
+                        "byte_length"
+                    ],
+                    "head_verified": self._head_matches(repo, path, digest, state),
+                }
+            )
         index = parsed["docs/law-index.json"]
         laws = index.get("laws")
         if index.get("schema") != 1 or not isinstance(laws, dict):
             raise ValueError("Invalid pinned law catalog")
-        expected_files = {"docs/law-index.json"} | {law["versions_file"] for law in laws.values() if law.get("versions_file")}
+        expected_files = {"docs/law-index.json"} | {
+            law["versions_file"] for law in laws.values() if law.get("versions_file")
+        }
         if set(files) != expected_files:
             raise ValueError("Pinned metadata manifest does not match catalog")
         candidates = []
@@ -1116,28 +1679,61 @@ class Catalog:
             if not path:
                 continue
             versions = parsed[path]
-            if not isinstance(versions, dict) or versions.get("lsId") != law_id or not isinstance(versions.get("versions"), list):
+            if (
+                not isinstance(versions, dict)
+                or versions.get("lsId") != law_id
+                or not isinstance(versions.get("versions"), list)
+            ):
                 raise ValueError("Pinned version identity mismatch")
             eligible = []
             for row in versions["versions"]:
                 _request_budget(entries=1)
                 effective, sequence = row.get("efYd"), row.get("lsiSeq")
-                if not isinstance(effective, str) or not re.fullmatch(r"[0-9]{8}", effective) or not isinstance(sequence, str) or not sequence.isascii() or not sequence.isdigit():
+                if (
+                    not isinstance(effective, str)
+                    or not re.fullmatch(r"[0-9]{8}", effective)
+                    or not isinstance(sequence, str)
+                    or not sequence.isascii()
+                    or not sequence.isdigit()
+                ):
                     raise ValueError("Invalid pinned version row")
-                date.fromisoformat(effective[:4] + "-" + effective[4:6] + "-" + effective[6:])
+                date.fromisoformat(
+                    effective[:4] + "-" + effective[4:6] + "-" + effective[6:]
+                )
                 if as_of is not None and effective <= as_of.replace("-", ""):
                     eligible.append((effective, sequence))
             if eligible:
                 latest = max(value[0] for value in eligible)
-                candidates.append({"law_id": law_id, "effective_date": latest,
-                                   "version_ids": sorted({f"law/{law_id}@{seq}" for ef, seq in eligible if ef == latest})})
-        verified = (state["dirty"] is False and state["content_head_verified"]
-                    and self._head_matches(repo, "deps.lock", lock_hash, state)
-                    and all(source["head_verified"] for source in sources))
-        return {"locked_revision": pin, "lock_sha256": lock_hash, "resolved": bool(verified),
-                "mode": "hash_verified_vendor_metadata", "sources": sources,
-                "as_of": as_of, "date_candidates": candidates, "legal_verified": False,
-                "coverage": "pinned catalog/version metadata only; article text and legal applicability unverified"}
+                candidates.append(
+                    {
+                        "law_id": law_id,
+                        "effective_date": latest,
+                        "version_ids": sorted(
+                            {
+                                f"law/{law_id}@{seq}"
+                                for ef, seq in eligible
+                                if ef == latest
+                            }
+                        ),
+                    }
+                )
+        verified = (
+            state["dirty"] is False
+            and state["content_head_verified"]
+            and self._head_matches(repo, "deps.lock", lock_hash, state)
+            and all(source["head_verified"] for source in sources)
+        )
+        return {
+            "locked_revision": pin,
+            "lock_sha256": lock_hash,
+            "resolved": bool(verified),
+            "mode": "hash_verified_vendor_metadata",
+            "sources": sources,
+            "as_of": as_of,
+            "date_candidates": candidates,
+            "legal_verified": False,
+            "coverage": "pinned catalog/version metadata only; article text and legal applicability unverified",
+        }
 
     def _supplemental(self):
         query = self._query()
@@ -1145,7 +1741,10 @@ class Catalog:
             return query["supplemental"]
         text, digest = self._supplemental_read("catalogs/materials.json")
         data = _json(text)
-        if data.get("schema") != 1 or data.get("catalog_type") != "unpublished-evidence":
+        if (
+            data.get("schema") != 1
+            or data.get("catalog_type") != "unpublished-evidence"
+        ):
             raise ValueError("Invalid supplemental evidence catalog")
         records = data.get("records")
         if not isinstance(records, list) or len(records) > 1000:
@@ -1153,17 +1752,40 @@ class Catalog:
         seen = set()
         for record in records:
             identifier, kind = record.get("id"), record.get("kind")
-            pattern = r"faq/molit/lawgo/[0-9]+" if kind == "faq" else r"identity-hold/molit/[^/\s]+" if kind == "identity-hold" else r"(?!)"
-            if (not isinstance(identifier, str) or not re.fullmatch(pattern, identifier)
-                    or identifier in seen or record.get("publication_hold") is not True
-                    or (kind == "faq" and record.get("reference_status") != "unreviewed")
-                    or (kind == "faq" and (record.get("material_type") != "administrative-faq"
-                                          or record.get("case_no") != ""))
-                    or (kind == "identity-hold" and record.get("identity_status") != "unresolved")):
+            pattern = (
+                r"faq/molit/lawgo/[0-9]+"
+                if kind == "faq"
+                else r"identity-hold/molit/[^/\s]+"
+                if kind == "identity-hold"
+                else r"(?!)"
+            )
+            if (
+                not isinstance(identifier, str)
+                or not re.fullmatch(pattern, identifier)
+                or identifier in seen
+                or record.get("publication_hold") is not True
+                or (kind == "faq" and record.get("reference_status") != "unreviewed")
+                or (
+                    kind == "faq"
+                    and (
+                        record.get("material_type") != "administrative-faq"
+                        or record.get("case_no") != ""
+                    )
+                )
+                or (
+                    kind == "identity-hold"
+                    and record.get("identity_status") != "unresolved"
+                )
+            ):
                 raise ValueError("Invalid supplemental identity or publication state")
             seen.add(identifier)
-            if record.get("evidence_file") not in {"runs/pilot/held-items-research.json", "runs/pilot/predecessor-versions-research.json"}:
-                raise ValueError("Supplemental evidence path is outside fixed research allowlist")
+            if record.get("evidence_file") not in {
+                "runs/pilot/held-items-research.json",
+                "runs/pilot/predecessor-versions-research.json",
+            }:
+                raise ValueError(
+                    "Supplemental evidence path is outside fixed research allowlist"
+                )
         result = data, digest
         if query is not None:
             query["supplemental"] = result
@@ -1187,9 +1809,16 @@ class Catalog:
         if match:
             pinned = self.pinned_catalog()
             law_id, sequence = match.groups()
-            text, index_hash = self._read("kapa_knowledge", "vendor/kapa_skills/docs/law-index.json")
-            hashes = {source["document_id"]: source["sha256"] for source in pinned["sources"]}
-            if index_hash != hashes["kapa_knowledge:vendor/kapa_skills/docs/law-index.json"]:
+            text, index_hash = self._read(
+                "kapa_knowledge", "vendor/kapa_skills/docs/law-index.json"
+            )
+            hashes = {
+                source["document_id"]: source["sha256"] for source in pinned["sources"]
+            }
+            if (
+                index_hash
+                != hashes["kapa_knowledge:vendor/kapa_skills/docs/law-index.json"]
+            ):
                 raise ValueError("Pinned catalog changed during material read")
             law = _json(text).get("laws", {}).get(law_id, {})
             path = law.get("versions_file")
@@ -1201,18 +1830,31 @@ class Catalog:
             rows = [r for r in _json(text)["versions"] if r.get("lsiSeq") == sequence]
             if not rows:
                 raise ValueError("Historical version is absent from pinned catalog")
-            return {"id": material_id, "kind": "historical-version-metadata",
-                    "entries": _metadata_projection(rows, _SELECTED_FIELDS["entries"]),
-                    "title": material_id, "source_document_id": "kapa_knowledge:vendor/kapa_skills/" + path,
-                    "metadata_sha256": digest, "locked_revision": pinned["locked_revision"],
-                    "catalog_verified": pinned["resolved"], "article_text_available": False,
-                    "applicability_verified": False, "review_verified": False,
-                    "missing_items": ["historical_article_text_unavailable", "legal_applicability_unverified"],
-                    "coverage": "exact pinned version membership only; no article or applicability evidence"}
+            return {
+                "id": material_id,
+                "kind": "historical-version-metadata",
+                "entries": _metadata_projection(rows, _SELECTED_FIELDS["entries"]),
+                "title": material_id,
+                "source_document_id": "kapa_knowledge:vendor/kapa_skills/" + path,
+                "metadata_sha256": digest,
+                "locked_revision": pinned["locked_revision"],
+                "catalog_verified": pinned["resolved"],
+                "article_text_available": False,
+                "applicability_verified": False,
+                "review_verified": False,
+                "missing_items": [
+                    "historical_article_text_unavailable",
+                    "legal_applicability_unverified",
+                ],
+                "coverage": "exact pinned version membership only; no article or applicability evidence",
+            }
         data, digest = self._supplemental()
         query = self._query()
-        record = query["supplemental_by_id"].get(material_id) if query is not None else next(
-            (r for r in data["records"] if r["id"] == material_id), None)
+        record = (
+            query["supplemental_by_id"].get(material_id)
+            if query is not None
+            else next((r for r in data["records"] if r["id"] == material_id), None)
+        )
         if record is None:
             raise ValueError("Unknown supplemental material ID")
         path = record["evidence_file"]
@@ -1220,15 +1862,27 @@ class Catalog:
         if evidence_hash != record.get("evidence_sha256"):
             raise ValueError("Supplemental evidence hash mismatch")
         state = self._git_state("kapa_knowledge")
-        result = self._envelope("kapa_knowledge", "catalogs/materials.json", digest, state)
-        result.update(id=material_id, catalog_document_id="kapa_knowledge:catalogs/materials.json",
-                      title=record.get("title", material_id), source_url=record.get("source_url"),
-                      record=_metadata_projection(record, _RECORD_FIELDS),
-                      evidence_document_id="kapa_knowledge:" + path,
-                      evidence_sha256=evidence_hash, review_verified=False, source_verified=False,
-                      formal_interpretation=False, publication_hold=True,
-                      missing_items=["full_source_envelope_unavailable", "formal_identity_and_legal_review_unverified"],
-                      coverage="unpublished pilot evidence only; full source and legal verification unavailable")
+        result = self._envelope(
+            "kapa_knowledge", "catalogs/materials.json", digest, state
+        )
+        result.update(
+            id=material_id,
+            catalog_document_id="kapa_knowledge:catalogs/materials.json",
+            title=record.get("title", material_id),
+            source_url=record.get("source_url"),
+            record=_metadata_projection(record, _RECORD_FIELDS),
+            evidence_document_id="kapa_knowledge:" + path,
+            evidence_sha256=evidence_hash,
+            review_verified=False,
+            source_verified=False,
+            formal_interpretation=False,
+            publication_hold=True,
+            missing_items=[
+                "full_source_envelope_unavailable",
+                "formal_identity_and_legal_review_unverified",
+            ],
+            coverage="unpublished pilot evidence only; full source and legal verification unavailable",
+        )
         return result
 
     @_bounded
@@ -1239,35 +1893,63 @@ class Catalog:
         returned; the corpus stays in its owning repository.
         """
         from datetime import date
+
         if as_of is not None:
-            if not isinstance(as_of, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", as_of):
+            if not isinstance(as_of, str) or not re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}", as_of
+            ):
                 raise ValueError("as_of must be an ISO calendar date")
             date.fromisoformat(as_of)
         selections = []
         for values in (document_ids, question_ids):
             if values is None:
                 values = []
-            if (not isinstance(values, (list, tuple)) or len(values) > 100
-                    or any(not isinstance(value, str) or len(value) > 1024 for value in values)
-                    or len(set(values)) != len(values)):
-                raise ValueError("Evidence selections must contain at most 100 unique IDs")
+            if (
+                not isinstance(values, (list, tuple))
+                or len(values) > 100
+                or any(
+                    not isinstance(value, str) or len(value) > 1024 for value in values
+                )
+                or len(set(values)) != len(values)
+            ):
+                raise ValueError(
+                    "Evidence selections must contain at most 100 unique IDs"
+                )
             selections.append(list(values))
         documents, questions = selections
         selected, anchors, missing = [], set(), []
-        for kind, ids, reader in (("document", documents, self.read_document),
-                                  ("question", questions, self.read_question)):
+        for kind, ids, reader in (
+            ("document", documents, self.read_document),
+            ("question", questions, self.read_question),
+        ):
             for identifier in ids:
-                supplemental = kind == "document" and identifier.startswith(("faq/", "identity-hold/", "law/"))
-                item = self.read_material(identifier) if supplemental else reader(identifier)
+                supplemental = kind == "document" and identifier.startswith(
+                    ("faq/", "identity-hold/", "law/")
+                )
+                item = (
+                    self.read_material(identifier)
+                    if supplemental
+                    else reader(identifier)
+                )
                 if identifier.startswith("law/"):
                     selected.append(_metadata_projection(item, _SELECTED_FIELDS))
-                    missing.append({"id": identifier, "reason": "historical_article_text_and_applicability_unavailable"})
+                    missing.append(
+                        {
+                            "id": identifier,
+                            "reason": "historical_article_text_and_applicability_unavailable",
+                        }
+                    )
                     continue
                 repo, path = item["repo"], item["path"]
                 anchors.add((repo, path))
                 if supplemental:
                     anchors.add((repo, item["evidence_document_id"].split(":", 1)[1]))
-                    missing.append({"id": identifier, "reason": "unpublished_source_identity_or_full_source_unavailable"})
+                    missing.append(
+                        {
+                            "id": identifier,
+                            "reason": "unpublished_source_identity_or_full_source_unavailable",
+                        }
+                    )
                 if kind == "question":
                     anchors.add((repo, "subjects.json"))
                     if item.get("common_document_id"):
@@ -1275,10 +1957,19 @@ class Catalog:
                     if repo == "kapa_edu_1":
                         anchors.add((repo, "answers/answers.csv"))
                     if item.get("answer") is None:
-                        missing.append({"id": identifier, "reason": "official_answer_unavailable"})
+                        missing.append(
+                            {"id": identifier, "reason": "official_answer_unavailable"}
+                        )
                 selected.append(_metadata_projection(item, _SELECTED_FIELDS))
-                missing.append({"id": identifier, "reason": "applicable_date_and_version_not_verified"})
-                missing.append({"id": identifier, "reason": "legal_review_not_verified"})
+                missing.append(
+                    {
+                        "id": identifier,
+                        "reason": "applicable_date_and_version_not_verified",
+                    }
+                )
+                missing.append(
+                    {"id": identifier, "reason": "legal_review_not_verified"}
+                )
         dependency = self._dependency()
         try:
             pinned = self.pinned_catalog(as_of)
@@ -1289,32 +1980,67 @@ class Catalog:
             self._read("kapa_knowledge", "deps.lock")
             anchors.add(("kapa_knowledge", "deps.lock"))
         except ValueError:
-            missing.append({"id": "kapa_knowledge:deps.lock", "reason": "dependency_lock_unavailable"})
+            missing.append(
+                {
+                    "id": "kapa_knowledge:deps.lock",
+                    "reason": "dependency_lock_unavailable",
+                }
+            )
         query = self._query()
         sources = []
         for repo, path in sorted(anchors):
             state = self._git_state(repo)
             for (alias, relative, digest), blobs in sorted(query["reads"].items()):
                 if (alias, relative) == (repo, path):
-                    sources.append({"document_id": f"{repo}:{path}", "revision": state["revision"],
-                                    "sha256": digest, "git_blob": blobs.get(state.get("object_format")),
-                                    "byte_length": blobs["byte_length"],
-                                    "head_verified": self._head_matches(repo, path, digest, state)})
+                    sources.append(
+                        {
+                            "document_id": f"{repo}:{path}",
+                            "revision": state["revision"],
+                            "sha256": digest,
+                            "git_blob": blobs.get(state.get("object_format")),
+                            "byte_length": blobs["byte_length"],
+                            "head_verified": self._head_matches(
+                                repo, path, digest, state
+                            ),
+                        }
+                    )
         self._refresh_provenance(dependency)
         self._refresh_provenance({"selected": selected})
         states = [dict(query["states"][repo]) for repo in sorted(query["states"])]
-        reproducible = (bool(selected) and (dependency["resolved"] or pinned["resolved"])
-                        and all(s["head_verified"] for s in sources)
-                        and all(s["dirty"] is False and s["content_head_verified"] for s in states))
+        reproducible = (
+            bool(selected)
+            and (dependency["resolved"] or pinned["resolved"])
+            and all(s["head_verified"] for s in sources)
+            and all(s["dirty"] is False and s["content_head_verified"] for s in states)
+        )
         if not selected:
             missing.append({"id": None, "reason": "no_sources_selected"})
         if not reproducible:
-            missing.append({"id": None, "reason": "immutable_source_or_dependency_provenance_unresolved"})
-        return {"document_ids": documents, "question_ids": questions, "as_of": as_of,
-                "selected": selected, "sources": sources, "repositories": states,
-                "dependency": dependency, "pinned_catalog": pinned, "reproducible": bool(reproducible),
-                "coverage": {"scope": "selected stored sources only", "legal_verified": False,
-                             "complete_legal_research": False},
-                "checks": [{"check": "immutable_source_provenance", "passed": bool(reproducible)},
-                           {"check": "applicable_date_and_version", "passed": False},
-                           {"check": "legal_review", "passed": False}], "missing_items": missing}
+            missing.append(
+                {
+                    "id": None,
+                    "reason": "immutable_source_or_dependency_provenance_unresolved",
+                }
+            )
+        return {
+            "document_ids": documents,
+            "question_ids": questions,
+            "as_of": as_of,
+            "selected": selected,
+            "sources": sources,
+            "repositories": states,
+            "dependency": dependency,
+            "pinned_catalog": pinned,
+            "reproducible": bool(reproducible),
+            "coverage": {
+                "scope": "selected stored sources only",
+                "legal_verified": False,
+                "complete_legal_research": False,
+            },
+            "checks": [
+                {"check": "immutable_source_provenance", "passed": bool(reproducible)},
+                {"check": "applicable_date_and_version", "passed": False},
+                {"check": "legal_review", "passed": False},
+            ],
+            "missing_items": missing,
+        }

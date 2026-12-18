@@ -14,7 +14,11 @@ def main() -> int:
     except (ConfigurationError, OSError, ValueError):
         # ConfigurationError messages contain variable names, never supplied values.
         error = sys.exception()
-        message = str(error) if isinstance(error, ConfigurationError) else "invalid directory configuration"
+        message = (
+            str(error)
+            if isinstance(error, ConfigurationError)
+            else "invalid directory configuration"
+        )
         print(f"kapa-mcp: configuration error: {message}", file=sys.stderr)
         return 2
     try:
@@ -30,7 +34,10 @@ def main() -> int:
     except KeyboardInterrupt:
         return 0
     except Exception:
-        print("kapa-mcp: server failed; verify the pinned SDK and local adapter installation", file=sys.stderr)
+        print(
+            "kapa-mcp: server failed; verify the pinned SDK and local adapter installation",
+            file=sys.stderr,
+        )
         return 1
     return 0
 

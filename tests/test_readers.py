@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Synthetic fixtures only: no production checkout, credentials or upstream imports."""
+
 import hashlib
 import json
 import os
@@ -17,14 +18,31 @@ from unittest.mock import patch
 
 from git_tempdir import GitTemporaryDirectory
 from kapa_mcp.config import DEFAULT_LAYOUT, Settings, repository_location
-from kapa_mcp.readers import (Catalog, MAX_BYTES, MAX_CHARS, REPOS, _metadata,
-                              _no_links, _json, _jsonl, _relation_identity_matches,
-                              _bounded, _capture_git, RequestBudgetExceeded)
+from kapa_mcp.readers import (
+    Catalog,
+    MAX_BYTES,
+    MAX_CHARS,
+    REPOS,
+    _metadata,
+    _json,
+    _jsonl,
+    _relation_identity_matches,
+    _bounded,
+    _capture_git,
+    RequestBudgetExceeded,
+)
 
 
 def _fixture_relation_id(relation):
     fields = [relation[key] for key in ("type", "src", "dst", "scope")]
-    return "rel-" + hashlib.sha256(json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()[:20]
+    return (
+        "rel-"
+        + hashlib.sha256(
+            json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode(
+                "utf-8"
+            )
+        ).hexdigest()[:20]
+    )
 
 
 class ReaderTests(unittest.TestCase):
@@ -37,6 +55,7 @@ class ReaderTests(unittest.TestCase):
         for repo in REPOS:
             self.path(repo).mkdir(parents=True)
         self.catalog = Catalog(Settings(self.root, self.root / "jobs"))
+
         def fixture_state(catalog, repo):
             # Ordinary unit fixtures have no Git repository. Supply an explicit
             # synthetic HEAD manifest; real Git provenance is exercised below.
@@ -46,28 +65,67 @@ class ReaderTests(unittest.TestCase):
                 _, digest = catalog._read(repo, path)
                 manifest[path] = query["reads"][(repo, path, digest)]["sha1"]
             query["manifests"][repo] = manifest
-            state = {"repo": repo, "revision": "a" * 40, "dirty": False,
-                     "object_format": "sha1", "content_head_verified": True, "warnings": []}
+            state = {
+                "repo": repo,
+                "revision": "a" * 40,
+                "dirty": False,
+                "object_format": "sha1",
+                "content_head_verified": True,
+                "warnings": [],
+            }
             query["states"][repo] = state
             return state
+
         self.state = patch.object(Catalog, "_git_state", fixture_state)
         self.state.start()
         self.addCleanup(self.state.stop)
-        self.write("kapa_knowledge", "deps.lock", json.dumps({"kapa_skills": {"commit": "a" * 40}}))
-        subjects = {"subjects": [{"folder": "civil_law", "name_ko": "민법", "aliases": ["민법"]}]}
+        self.write(
+            "kapa_knowledge",
+            "deps.lock",
+            json.dumps({"kapa_skills": {"commit": "a" * 40}}),
+        )
+        subjects = {
+            "subjects": [
+                {"folder": "civil_law", "name_ko": "민법", "aliases": ["민법"]}
+            ]
+        }
         self.write("kapa_edu_1", "subjects.json", json.dumps(subjects))
-        subjects["subjects"][0].update(folder="compensation_law", name_ko="보상법규", aliases=["보상법규"])
+        subjects["subjects"][0].update(
+            folder="compensation_law", name_ko="보상법규", aliases=["보상법규"]
+        )
         self.write("kapa_edu_2", "subjects.json", json.dumps(subjects))
-        self.q1 = ("%% kapa: exam=1 round=37 year=2026 period=1 subject=civil_law "
-                   "subject_ko=민법 seq=1 number=41\n%% source: Q-Net artlSeq=123 file=raw/question.pdf\n"
-                   "%% conversion: fixture; review=pending; flags=none\n미불용지 보상 법원\n\\answer{2}\n")
+        self.q1 = (
+            "%% kapa: exam=1 round=37 year=2026 period=1 subject=civil_law "
+            "subject_ko=민법 seq=1 number=41\n%% source: Q-Net artlSeq=123 file=raw/question.pdf\n"
+            "%% conversion: fixture; review=pending; flags=none\n미불용지 보상 법원\n\\answer{2}\n"
+        )
         self.write("kapa_edu_1", "civil_law/37/01.tex", self.q1)
-        self.write("kapa_edu_1", "civil_law/37/02.tex", self.q1.replace("미불용지 보상", "미불용지").replace("seq=1", "seq=2"))
+        self.write(
+            "kapa_edu_1",
+            "civil_law/37/02.tex",
+            self.q1.replace("미불용지 보상", "미불용지").replace("seq=1", "seq=2"),
+        )
         self.write("kapa_edu_1", "civil_law/37/00.tex", "공통 지시문")
-        self.write("kapa_edu_1", "answers/answers.csv", "round,period,form,subject,number,answer\n37,1,A,민법,1,2\n37,1,A,민법,2,3\n")
-        self.write("kapa_edu_2", "compensation_law/37/01.tex", "%% kapa: exam=2 round=37 period=3 subject=compensation_law subject_ko=감정평가 및 보상법규 seq=1 points=40\n미불용지 보상 물음 1 (40점)")
-        self.write("kapa_knowledge", "issues/unpaid-land/README.md", '---\nid: "issue/unpaid-land"\ntitle: "미불용지 보상"\nprogress: "candidate"\nreference_status: "unreviewed"\n---\n본문 미불용지 보상')
-        self.write("kapa_skills", "laws/lca/lca-land/SKILL.md", '---\nname: lca-land\ndescription: 미불용지 보상 업무\n---\n# 미불용지')
+        self.write(
+            "kapa_edu_1",
+            "answers/answers.csv",
+            "round,period,form,subject,number,answer\n37,1,A,민법,1,2\n37,1,A,민법,2,3\n",
+        )
+        self.write(
+            "kapa_edu_2",
+            "compensation_law/37/01.tex",
+            "%% kapa: exam=2 round=37 period=3 subject=compensation_law subject_ko=감정평가 및 보상법규 seq=1 points=40\n미불용지 보상 물음 1 (40점)",
+        )
+        self.write(
+            "kapa_knowledge",
+            "issues/unpaid-land/README.md",
+            '---\nid: "issue/unpaid-land"\ntitle: "미불용지 보상"\nprogress: "candidate"\nreference_status: "unreviewed"\n---\n본문 미불용지 보상',
+        )
+        self.write(
+            "kapa_skills",
+            "laws/lca/lca-land/SKILL.md",
+            "---\nname: lca-land\ndescription: 미불용지 보상 업무\n---\n# 미불용지",
+        )
         self.write("kapa_skills", "laws/lca/lca-land/source.md", "원문 미불용지 보상")
         self.write("kapa_knowledge", "relations/relations.jsonl", "")
 
@@ -93,8 +151,12 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(self.catalog.search_questions("없는단어")["total"], 0)
 
     def test_filters_and_seq_not_printed_answer_number(self):
-        self.assertEqual(self.catalog.search_questions(subject="민법", round=37)["total"], 2)
-        self.assertEqual(self.catalog.search_questions(exam=2, subject="보상법규")["total"], 1)
+        self.assertEqual(
+            self.catalog.search_questions(subject="민법", round=37)["total"], 2
+        )
+        self.assertEqual(
+            self.catalog.search_questions(exam=2, subject="보상법규")["total"], 1
+        )
         result = self.catalog.read_question("edu/1/civil_law/37/01")
         self.assertEqual(result["content"], self.q1)
         self.assertEqual(result["metadata"]["kapa"]["number"], "41")
@@ -105,13 +167,19 @@ class ReaderTests(unittest.TestCase):
 
     def test_question_outputs_state_original_basis(self):
         from kapa_mcp.basis import CANONICAL, ORIGINAL_NOTICE
+
         first = self.catalog.read_question("edu/1/civil_law/37/01")["basis"]
-        self.assertEqual((first["kind"], first["standard"], first["as_of"]), ("original", "exam_time", None))
+        self.assertEqual(
+            (first["kind"], first["standard"], first["as_of"]),
+            ("original", "exam_time", None),
+        )
         self.assertEqual(first["note"], ORIGINAL_NOTICE[1])
         self.assertIn("공식 정답", first["note"])
         self.assertEqual(first["reference"], CANONICAL)
         second = self.catalog.read_question("edu/2/compensation_law/37/01")["basis"]
-        self.assertEqual((second["kind"], second["note"]), ("original", ORIGINAL_NOTICE[2]))
+        self.assertEqual(
+            (second["kind"], second["note"]), ("original", ORIGINAL_NOTICE[2])
+        )
         self.assertNotIn("정답", second["note"])
         items = self.catalog.search_questions()["items"]
         self.assertTrue(items)
@@ -121,8 +189,10 @@ class ReaderTests(unittest.TestCase):
             self.assertEqual(item["basis"]["note"], ORIGINAL_NOTICE[exam])
 
     def test_read_question_preserves_tabular_line_breaks(self):
-        table = (r"\begin{tabular}{cc}\begin{tabular}[c]{@{}c@{}}공시지가\\(원/m$^2$)\end{tabular} & "
-                 r"\begin{tabular}[c]{@{}c@{}}지리적\\위치\end{tabular} \\ \hline\end{tabular}")
+        table = (
+            r"\begin{tabular}{cc}\begin{tabular}[c]{@{}c@{}}공시지가\\(원/m$^2$)\end{tabular} & "
+            r"\begin{tabular}[c]{@{}c@{}}지리적\\위치\end{tabular} \\ \hline\end{tabular}"
+        )
         self.write("kapa_edu_1", "civil_law/37/01.tex", self.q1 + table)
         result = self.catalog.read_question("edu/1/civil_law/37/01")
         self.assertEqual(result["content"], self.q1 + table)
@@ -133,50 +203,71 @@ class ReaderTests(unittest.TestCase):
         header = "round,period,form,subject,number,answer\n"
         self.write("kapa_edu_1", "answers/answers.csv", header + "\n".join(rows) + "\n")
         for seq in (40, 41, 99):
-            self.write("kapa_edu_1", f"civil_law/37/{seq:02}.tex", self.q1.replace("seq=1", f"seq={seq}"))
+            self.write(
+                "kapa_edu_1",
+                f"civil_law/37/{seq:02}.tex",
+                self.q1.replace("seq=1", f"seq={seq}"),
+            )
             result = self.catalog.read_question(f"edu/1/civil_law/37/{seq:02}")
             if seq == 40:
                 self.assertEqual(result["answer"]["row"]["subject"], "민법")
             else:
                 self.assertIsNone(result["answer"])
-                self.assertTrue(any("answer_unresolved" in w for w in result["warnings"]))
+                self.assertTrue(
+                    any("answer_unresolved" in w for w in result["warnings"])
+                )
         rows[1] = "37,1,A,경제학,2,4"
         self.write("kapa_edu_1", "answers/answers.csv", header + "\n".join(rows) + "\n")
         self.assertIsNone(self.catalog.read_question("edu/1/civil_law/37/02")["answer"])
 
     def test_nonfinite_json_overflow_and_serialization_rejected(self):
-        for text in ('1e400', '-1e400', '[{"x":1e400}]', '{"x":-1e999}', 'NaN', 'Infinity'):
+        for text in (
+            "1e400",
+            "-1e400",
+            '[{"x":1e400}]',
+            '{"x":-1e999}',
+            "NaN",
+            "Infinity",
+        ):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 _json(text)
-        self.assertEqual(_json('1e308'), 1e308)
+        self.assertEqual(_json("1e308"), 1e308)
         with self.assertRaises(ValueError):
-            _metadata('---\nvalue: 1e400\n---\n')
+            _metadata("---\nvalue: 1e400\n---\n")
+
         class InvalidResult(Catalog):
             @_bounded
             def result(self):
                 return {"value": float("inf")}
+
         with self.assertRaises(ValueError):
             InvalidResult(self.catalog.settings).result()
 
     def test_request_read_budget_counts_repeated_io_and_resets_after_failure(self):
         size = (self.root / "kapa_skills/laws/lca/lca-land/source.md").stat().st_size
+
         class Probe(Catalog):
             @_bounded
             def probe(self, repeats):
                 for _ in range(repeats):
                     self._read("kapa_skills", "laws/lca/lca-land/source.md")
                 return {"bytes": self._query()["bytes_read"]}
+
         catalog = Probe(self.catalog.settings)
         with patch("kapa_mcp.readers.MAX_REQUEST_BYTES", 2 * size):
             self.assertEqual(catalog.probe(2)["bytes"], 2 * size)
             real_open, opened = Path.open, []
+
             def observe(path, *args, **kwargs):
                 opened.append(path)
                 return real_open(path, *args, **kwargs)
+
             with patch.object(Path, "open", observe):
                 with self.assertRaisesRegex(RequestBudgetExceeded, "read-byte"):
                     catalog.probe(3)
-            self.assertEqual(len(opened), 2, "The third read must fail before opening its file")
+            self.assertEqual(
+                len(opened), 2, "The third read must fail before opening its file"
+            )
             self.assertEqual(catalog.probe(1)["bytes"], size)
 
     def test_request_enumeration_budget_is_shared_across_scans(self):
@@ -186,6 +277,7 @@ class ReaderTests(unittest.TestCase):
                 for _ in range(repeats):
                     list(self._files("kapa_skills"))
                 return {"entries": self._query()["entries_visited"]}
+
         catalog = Probe(self.catalog.settings)
         entries = catalog.probe(1)["entries"]
         with patch("kapa_mcp.readers.MAX_REQUEST_ENTRIES", entries * 2):
@@ -195,6 +287,7 @@ class ReaderTests(unittest.TestCase):
 
     def test_request_deadline_stops_read_and_enumeration_before_more_io(self):
         clock = [0.0]
+
         class Probe(Catalog):
             @_bounded
             def probe(self, operation):
@@ -205,10 +298,15 @@ class ReaderTests(unittest.TestCase):
                 else:
                     list(self._files("kapa_skills"))
                 return {"unexpected": True}
+
         catalog = Probe(self.catalog.settings)
         for operation in ("read", "enumerate"):
             clock[0] = 0.0
-            with self.subTest(operation=operation), patch("kapa_mcp.readers.REQUEST_TIMEOUT", 1), patch("kapa_mcp.readers.time.monotonic", side_effect=lambda: clock[0]):
+            with (
+                self.subTest(operation=operation),
+                patch("kapa_mcp.readers.REQUEST_TIMEOUT", 1),
+                patch("kapa_mcp.readers.time.monotonic", side_effect=lambda: clock[0]),
+            ):
                 with self.assertRaisesRegex(RequestBudgetExceeded, "deadline"):
                     catalog.probe(operation)
 
@@ -219,13 +317,28 @@ class ReaderTests(unittest.TestCase):
 
     def test_git_stdout_and_normal_reads_share_request_byte_budget(self):
         size = (self.root / "kapa_skills/laws/lca/lca-land/source.md").stat().st_size
+
         class Probe(Catalog):
             @_bounded
             def probe(self):
                 self._read("kapa_skills", "laws/lca/lca-land/source.md")
-                env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP") if key in os.environ}
-                _capture_git([sys.executable, "-I", "-B", "-c", "import sys; sys.stdout.buffer.write(b'x'*16)"], env)
+                env = {
+                    key: os.environ[key]
+                    for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP")
+                    if key in os.environ
+                }
+                _capture_git(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        "-c",
+                        "import sys; sys.stdout.buffer.write(b'x'*16)",
+                    ],
+                    env,
+                )
                 return {"bytes": self._query()["bytes_read"]}
+
         catalog = Probe(self.catalog.settings)
         with patch("kapa_mcp.readers.MAX_REQUEST_BYTES", size + 16):
             self.assertEqual(catalog.probe()["bytes"], size + 16)
@@ -236,13 +349,17 @@ class ReaderTests(unittest.TestCase):
     def test_exam2_preserves_full_question(self):
         result = self.catalog.read_question("edu/2/compensation_law/37/01")
         self.assertIn("물음 1 (40점)", result["content"])
-        self.assertEqual(result["metadata"]["kapa"]["subject_ko"], "감정평가 및 보상법규")
+        self.assertEqual(
+            result["metadata"]["kapa"]["subject_ko"], "감정평가 및 보상법규"
+        )
         self.assertIsNone(result["answer"])
 
     def test_document_continuation_and_hash(self):
         doc = "kapa_skills:laws/lca/lca-land/source.md"
         first = self.catalog.read_document(doc, max_chars=3)
-        last = self.catalog.read_document(doc, offset=first["next_offset"], max_chars=MAX_CHARS)
+        last = self.catalog.read_document(
+            doc, offset=first["next_offset"], max_chars=MAX_CHARS
+        )
         self.assertEqual(first["content"] + last["content"], "원문 미불용지 보상")
         self.assertIsNone(last["next_offset"])
         self.assertEqual(first["sha256"], last["sha256"])
@@ -254,7 +371,9 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(len(result["items"]), 1)
         self.assertTrue(result["dependency"]["resolved"])
         result = self.catalog.search_knowledge("미불용지", repo="knowledge")
-        self.assertEqual(result["items"][0]["metadata"]["reference_status"], "unreviewed")
+        self.assertEqual(
+            result["items"][0]["metadata"]["reference_status"], "unreviewed"
+        )
         route = self.catalog.route_task("미불용지 보상 업무")
         self.assertTrue(route["candidates"])
         self.assertIn("kapa_skills:00-kapa-start/SKILL.md", route["entry_documents"])
@@ -262,20 +381,43 @@ class ReaderTests(unittest.TestCase):
 
     def test_lock_mismatch_missing_and_worktree(self):
         for value in ("b" * 40, "WORKTREE", None):
-            self.write("kapa_knowledge", "deps.lock", json.dumps({"kapa_skills": {"commit": value}}))
+            self.write(
+                "kapa_knowledge",
+                "deps.lock",
+                json.dumps({"kapa_skills": {"commit": value}}),
+            )
             result = self.catalog.search_knowledge("미불용지")
             self.assertFalse(result["dependency"]["resolved"])
             self.assertTrue(any("version_unresolved" in w for w in result["warnings"]))
-        with patch.object(self.catalog, "_git_state", return_value={"revision": "a" * 40, "dirty": True, "warnings": []}):
+        with patch.object(
+            self.catalog,
+            "_git_state",
+            return_value={"revision": "a" * 40, "dirty": True, "warnings": []},
+        ):
             self.assertFalse(self.catalog._dependency()["resolved"])
 
     def test_path_allowlist_rejects_before_open(self):
-        bad = ["../README.md", "/README.md", "tools/read.py", ".git/config", "docs/password.md",
-               "edu_gh_token.txt", "law_oc.txt", "laws/../../README.md", "laws\\x\\source.md",
-               "laws/%2e%2e/source.md", "laws/x/source.md:stream", "laws/x/other.md",
-               "rules/skill-update-maintenance/SKILL.md", "C:/Users/name/private.txt"]
+        bad = [
+            "../README.md",
+            "/README.md",
+            "tools/read.py",
+            ".git/config",
+            "docs/password.md",
+            "edu_gh_token.txt",
+            "law_oc.txt",
+            "laws/../../README.md",
+            "laws\\x\\source.md",
+            "laws/%2e%2e/source.md",
+            "laws/x/source.md:stream",
+            "laws/x/other.md",
+            "rules/skill-update-maintenance/SKILL.md",
+            "C:/Users/name/private.txt",
+        ]
         for path in bad:
-            with self.subTest(path=path), patch.object(Path, "open", side_effect=AssertionError("must not open")):
+            with (
+                self.subTest(path=path),
+                patch.object(Path, "open", side_effect=AssertionError("must not open")),
+            ):
                 with self.assertRaises(ValueError):
                     self.catalog.read_document("kapa_skills:" + path)
         with self.assertRaises(ValueError):
@@ -285,12 +427,24 @@ class ReaderTests(unittest.TestCase):
         for kwargs in ({"limit": 0}, {"limit": 101}, {"offset": -1}, {"limit": True}):
             with self.assertRaises(ValueError):
                 self.catalog.search_questions(**kwargs)
-        for question in ("edu/1/civil_law/37/00", "edu/1/../37/01", "edu/3/civil_law/37/01", "edu/1/civil_law/37/1"):
+        for question in (
+            "edu/1/civil_law/37/00",
+            "edu/1/../37/01",
+            "edu/3/civil_law/37/01",
+            "edu/1/civil_law/37/1",
+        ):
             with self.assertRaises(ValueError):
                 self.catalog.read_question(question)
-        for kwargs in ({"offset": -1}, {"max_chars": 0}, {"max_chars": MAX_CHARS + 1}, {"offset": True}):
+        for kwargs in (
+            {"offset": -1},
+            {"max_chars": 0},
+            {"max_chars": MAX_CHARS + 1},
+            {"offset": True},
+        ):
             with self.assertRaises(ValueError):
-                self.catalog.read_document("kapa_skills:laws/lca/lca-land/source.md", **kwargs)
+                self.catalog.read_document(
+                    "kapa_skills:laws/lca/lca-land/source.md", **kwargs
+                )
 
     def test_size_encoding_and_nul_bounds(self):
         path = "laws/lca/lca-land/source.md"
@@ -310,22 +464,35 @@ class ReaderTests(unittest.TestCase):
         original = Path.lstat
         target = catalog.workspace / "kapa_skills" / "laws"
         injected = []
+
         def fake(path, *args, **kwargs):
             info = original(path, *args, **kwargs)
             if path == target:
                 injected.append(path)
                 return SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x400)
             return info
-        with patch.object(Path, "lstat", fake), patch.object(Path, "open", side_effect=AssertionError("must reject before open")):
+
+        with (
+            patch.object(Path, "lstat", fake),
+            patch.object(
+                Path, "open", side_effect=AssertionError("must reject before open")
+            ),
+        ):
             with self.assertRaisesRegex(ValueError, "reparse"):
                 catalog.read_document("kapa_skills:laws/lca/lca-land/source.md")
-        self.assertTrue(injected, "Reparse attribute must actually be injected into the checked path")
+        self.assertTrue(
+            injected,
+            "Reparse attribute must actually be injected into the checked path",
+        )
 
     @unittest.skipUnless(os.name == "nt", "Windows DOS short-name path regression")
     def test_reparse_rejected_with_short_workspace(self):
         import ctypes
+
         buffer = ctypes.create_unicode_buffer(32768)
-        size = ctypes.windll.kernel32.GetShortPathNameW(str(self.root), buffer, len(buffer))
+        size = ctypes.windll.kernel32.GetShortPathNameW(
+            str(self.root), buffer, len(buffer)
+        )
         self.assertTrue(size, "Existing fixture must have a Windows path spelling")
         self.assertLess(size, len(buffer))
         short = Path(buffer.value)
@@ -340,19 +507,32 @@ class ReaderTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows real junction regression")
     def test_real_junction_rejected_before_content_open(self):
         import _winapi
-        target = self.write("kapa_skills", "laws/junction-target/source.md", "synthetic junction content")
+
+        target = self.write(
+            "kapa_skills",
+            "laws/junction-target/source.md",
+            "synthetic junction content",
+        )
         junction = self.root / "kapa_skills" / "laws" / "junction-link"
         _winapi.CreateJunction(str(target.parent), str(junction))
         try:
-            self.assertTrue(junction.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            self.assertTrue(
+                junction.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            )
             self.assertTrue(junction.samefile(target.parent))
-            with patch.object(Path, "open", side_effect=AssertionError("must reject before open")):
+            with patch.object(
+                Path, "open", side_effect=AssertionError("must reject before open")
+            ):
                 with self.assertRaisesRegex(ValueError, "reparse"):
-                    self.catalog.read_document("kapa_skills:laws/junction-link/source.md")
+                    self.catalog.read_document(
+                        "kapa_skills:laws/junction-link/source.md"
+                    )
         finally:
             # Remove the junction itself, never recursively traverse its target.
             junction.rmdir()
-        self.assertEqual(target.read_text(encoding="utf-8"), "synthetic junction content")
+        self.assertEqual(
+            target.read_text(encoding="utf-8"), "synthetic junction content"
+        )
 
     def test_symlink_rejected_if_supported(self):
         link = self.root / "kapa_skills" / "README.md"
@@ -370,16 +550,21 @@ class ReaderTests(unittest.TestCase):
         linked.parent.mkdir()
         os.link(outside, linked)
         self.assertEqual(linked.stat().st_nlink, 2)
-        with patch.object(Path, "open", side_effect=AssertionError("hardlink must not be opened")):
+        with patch.object(
+            Path, "open", side_effect=AssertionError("hardlink must not be opened")
+        ):
             with self.assertRaisesRegex(ValueError, "Hardlink"):
                 self.catalog.read_document("kapa_skills:laws/linked/source.md")
 
     def test_opened_file_hardlink_count_rechecked_before_read(self):
         real_fstat = os.fstat
+
         def changed(fd):
             info = real_fstat(fd)
-            return SimpleNamespace(st_mode=info.st_mode, st_nlink=2,
-                                   st_dev=info.st_dev, st_ino=info.st_ino)
+            return SimpleNamespace(
+                st_mode=info.st_mode, st_nlink=2, st_dev=info.st_dev, st_ino=info.st_ino
+            )
+
         with patch("kapa_mcp.readers.os.fstat", side_effect=changed):
             with self.assertRaisesRegex(ValueError, "hardlinked"):
                 self.catalog.read_document("kapa_skills:laws/lca/lca-land/source.md")
@@ -387,7 +572,14 @@ class ReaderTests(unittest.TestCase):
     def test_empty_directories_consume_enumeration_budget(self):
         for i in range(12):
             (self.root / "kapa_skills/laws" / ("empty-" + str(i))).mkdir()
-        with patch("kapa_mcp.readers.MAX_FILES", 8), patch.object(Path, "open", side_effect=AssertionError("enumeration must not read content")):
+        with (
+            patch("kapa_mcp.readers.MAX_FILES", 8),
+            patch.object(
+                Path,
+                "open",
+                side_effect=AssertionError("enumeration must not read content"),
+            ),
+        ):
             with self.assertRaisesRegex(ValueError, "enumeration limit"):
                 list(self.catalog._files("kapa_skills"))
 
@@ -399,25 +591,74 @@ class ReaderTests(unittest.TestCase):
                 self.catalog.search_questions("no-query-hit", exam=1)
 
     def test_frontmatter_rejects_duplicate_and_unsafe_yaml(self):
-        for text in ('---\nid: 1\nid: 2\n---\n', '---\nid: &alias\n---\n', '---\nid: {"a": 1, "a": 2}\n---\n'):
+        for text in (
+            "---\nid: 1\nid: 2\n---\n",
+            "---\nid: &alias\n---\n",
+            '---\nid: {"a": 1, "a": 2}\n---\n',
+        ):
             with self.assertRaises(ValueError):
                 _metadata(text)
 
     def relation_fixture(self):
         payload = {"PrecService": {"내용": "인용"}}
-        digest = hashlib.sha256((json.dumps(payload, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode()).hexdigest()
+        digest = hashlib.sha256(
+            (
+                json.dumps(payload, sort_keys=True, ensure_ascii=False, indent=2) + "\n"
+            ).encode()
+        ).hexdigest()
         evidence = {"source": "https://example.test/source", "quote": "인용"}
-        relation = {"src": "case/대법원/1두1", "dst": "issue/unpaid-land", "scope": "",
-                    "type": "addresses", "review": "confirmed", "reviewed_by": "fixture",
-                    "reviewed_at": "2026-11-09T00:00:00+00:00", "evidence": evidence}
+        relation = {
+            "src": "case/대법원/1두1",
+            "dst": "issue/unpaid-land",
+            "scope": "",
+            "type": "addresses",
+            "review": "confirmed",
+            "reviewed_by": "fixture",
+            "reviewed_at": "2026-11-09T00:00:00+00:00",
+            "evidence": evidence,
+        }
         relation["id"] = _fixture_relation_id(relation)
-        record = {"id": "review-1", "target": relation["id"], "decision": "accept", "relation_review": "confirmed",
-                  "reviewer_model": "fixture", "reviewed_at": relation["reviewed_at"], "evidence": evidence,
-                  "source_sha256": digest}
-        self.write("kapa_knowledge", "relations/relations.jsonl", json.dumps(relation, ensure_ascii=False) + "\n")
-        self.write("kapa_knowledge", "cases/대법원/2026/1두1.md", '---\nid: "case/대법원/1두1"\nprecSeq: "1"\nsource_url: "https://example.test/source"\nsource_sha256: "' + digest + '"\n---\n인용')
-        self.write("kapa_knowledge", "sources/prec/1.json", json.dumps({"payload": payload, "target": "prec", "source_id": "1", "source_url": evidence["source"], "sha256": digest}, ensure_ascii=False))
-        self.write("kapa_knowledge", "reviews/2026/check.jsonl", json.dumps(record, ensure_ascii=False) + "\n")
+        record = {
+            "id": "review-1",
+            "target": relation["id"],
+            "decision": "accept",
+            "relation_review": "confirmed",
+            "reviewer_model": "fixture",
+            "reviewed_at": relation["reviewed_at"],
+            "evidence": evidence,
+            "source_sha256": digest,
+        }
+        self.write(
+            "kapa_knowledge",
+            "relations/relations.jsonl",
+            json.dumps(relation, ensure_ascii=False) + "\n",
+        )
+        self.write(
+            "kapa_knowledge",
+            "cases/대법원/2026/1두1.md",
+            '---\nid: "case/대법원/1두1"\nprecSeq: "1"\nsource_url: "https://example.test/source"\nsource_sha256: "'
+            + digest
+            + '"\n---\n인용',
+        )
+        self.write(
+            "kapa_knowledge",
+            "sources/prec/1.json",
+            json.dumps(
+                {
+                    "payload": payload,
+                    "target": "prec",
+                    "source_id": "1",
+                    "source_url": evidence["source"],
+                    "sha256": digest,
+                },
+                ensure_ascii=False,
+            ),
+        )
+        self.write(
+            "kapa_knowledge",
+            "reviews/2026/check.jsonl",
+            json.dumps(record, ensure_ascii=False) + "\n",
+        )
         return relation, record
 
     def test_relations_filters_evidence_and_digest(self):
@@ -425,7 +666,12 @@ class ReaderTests(unittest.TestCase):
         result = self.catalog.get_relations("issue/unpaid-land", review="confirmed")
         self.assertEqual(result["items"][0]["evidence"], relation["evidence"])
         self.assertTrue(result["items"][0]["review_verified"])
-        self.assertEqual(self.catalog.get_relations("issue/unpaid-land", review="unreviewed")["total"], 0)
+        self.assertEqual(
+            self.catalog.get_relations("issue/unpaid-land", review="unreviewed")[
+                "total"
+            ],
+            0,
+        )
         record["source_sha256"] = "d" * 64
         self.write("kapa_knowledge", "reviews/2026/check.jsonl", json.dumps(record))
         item = self.catalog.get_relations("issue/unpaid-land")["items"][0]
@@ -433,23 +679,48 @@ class ReaderTests(unittest.TestCase):
         self.assertTrue(item["warnings"])
 
     def test_single_relation_mutations_cannot_reuse_approval(self):
-        for field, value in (("dst", "issue/other"), ("type", "cites"),
-                             ("src", "case/대법원/2두2"), ("scope", "다른 적용 범위")):
+        for field, value in (
+            ("dst", "issue/other"),
+            ("type", "cites"),
+            ("src", "case/대법원/2두2"),
+            ("scope", "다른 적용 범위"),
+        ):
             relation, record = self.relation_fixture()
             original_id = relation["id"]
             relation[field] = value
             record["review_path"] = "reviews/2026/check.jsonl"
-            documents = {relation["src"]: {"id": relation["src"], "source_sha256": record["source_sha256"]}}
+            documents = {
+                relation["src"]: {
+                    "id": relation["src"],
+                    "source_sha256": record["source_sha256"],
+                }
+            }
             self.assertEqual(relation["id"], original_id)
             self.assertFalse(Catalog._valid_review(record, relation, documents))
-            self.write("kapa_knowledge", "relations/relations.jsonl", json.dumps(relation))
-            with self.subTest(field=field), patch.object(self.catalog, "_verified_source", side_effect=AssertionError("Reject mutated identity before source verification")):
+            self.write(
+                "kapa_knowledge", "relations/relations.jsonl", json.dumps(relation)
+            )
+            with (
+                self.subTest(field=field),
+                patch.object(
+                    self.catalog,
+                    "_verified_source",
+                    side_effect=AssertionError(
+                        "Reject mutated identity before source verification"
+                    ),
+                ),
+            ):
                 with self.assertRaisesRegex(ValueError, "immutable fields"):
                     self.catalog.get_relations(relation["dst"], review="confirmed")
 
     def test_relation_identity_uses_upstream_compact_utf8_and_exact_scope(self):
-        known = {"id": "rel-41c816d01cbd55c544e3", "type": "cites", "src": "case/대법원/2008두22129",
-                 "dst": "law/009295@289333#a40", "scope": ""}
+        known = {
+            "id": "rel-41c816d01cbd55c544e3",
+            "type": "cites",
+            "src": "case/대법원/2008두22129",
+            "dst": "law/009295@289333#a40",
+            "scope": "",
+        }
         self.assertTrue(_relation_identity_matches(known))
         relation, record = self.relation_fixture()
         relation["scope"] = " 한글 범위와 공백 "
@@ -457,7 +728,9 @@ class ReaderTests(unittest.TestCase):
         record["target"] = relation["id"]
         self.write("kapa_knowledge", "relations/relations.jsonl", json.dumps(relation))
         self.write("kapa_knowledge", "reviews/2026/check.jsonl", json.dumps(record))
-        item = self.catalog.get_relations("issue/unpaid-land", review="confirmed")["items"][0]
+        item = self.catalog.get_relations("issue/unpaid-land", review="confirmed")[
+            "items"
+        ][0]
         self.assertTrue(item["review_verified"])
         relation["scope"] = relation["scope"].strip()
         self.assertFalse(_relation_identity_matches(relation))
@@ -467,73 +740,164 @@ class ReaderTests(unittest.TestCase):
     def test_relation_rows_are_charged_before_parsing_or_retaining(self):
         rows = []
         for number in range(30):
-            relation = {"type": "cites", "src": "case/대법원/1두1", "dst": f"issue/item-{number}", "scope": ""}
+            relation = {
+                "type": "cites",
+                "src": "case/대법원/1두1",
+                "dst": f"issue/item-{number}",
+                "scope": "",
+            }
             relation["id"] = _fixture_relation_id(relation)
             rows.append(json.dumps(relation))
         self.write("kapa_knowledge", "relations/relations.jsonl", "\n".join(rows))
-        with patch("kapa_mcp.readers.MAX_REQUEST_ENTRIES", 3), patch("kapa_mcp.readers._json", wraps=_json) as parse:
+        with (
+            patch("kapa_mcp.readers.MAX_REQUEST_ENTRIES", 3),
+            patch("kapa_mcp.readers._json", wraps=_json) as parse,
+        ):
             with self.assertRaises(RequestBudgetExceeded):
                 self.catalog.get_relations("issue/absent")
-        self.assertEqual(parse.call_count, 3, "The fourth row must fail before JSON parsing")
+        self.assertEqual(
+            parse.call_count, 3, "The fourth row must fail before JSON parsing"
+        )
 
     def test_short_review_rows_share_budget_across_files_before_parsing(self):
-        layouts = (("reviews/2026/check.jsonl",), ("reviews/2026/first.jsonl", "reviews/2026/second.jsonl"))
+        layouts = (
+            ("reviews/2026/check.jsonl",),
+            ("reviews/2026/first.jsonl", "reviews/2026/second.jsonl"),
+        )
         for paths in layouts:
             self.relation_fixture()
             for index, path in enumerate(paths):
-                self.write("kapa_knowledge", path, "{}\n" * (3 if len(paths) == 2 and index == 0 else 2000000))
-            with self.subTest(paths=paths), patch.object(self.catalog, "_files", return_value=iter(paths)), patch("kapa_mcp.readers.MAX_REQUEST_ENTRIES", 5), patch("kapa_mcp.readers._json", wraps=_json) as parse, patch.object(self.catalog, "_verified_source", side_effect=AssertionError("Do not verify a partial ledger")):
+                self.write(
+                    "kapa_knowledge",
+                    path,
+                    "{}\n" * (3 if len(paths) == 2 and index == 0 else 2000000),
+                )
+            with (
+                self.subTest(paths=paths),
+                patch.object(self.catalog, "_files", return_value=iter(paths)),
+                patch("kapa_mcp.readers.MAX_REQUEST_ENTRIES", 5),
+                patch("kapa_mcp.readers._json", wraps=_json) as parse,
+                patch.object(
+                    self.catalog,
+                    "_verified_source",
+                    side_effect=AssertionError("Do not verify a partial ledger"),
+                ),
+            ):
                 with self.assertRaises(RequestBudgetExceeded):
                     self.catalog.get_relations("issue/unpaid-land", review="confirmed")
-            self.assertEqual(parse.call_count, 5, "One relation plus four review records, never the next record")
+            self.assertEqual(
+                parse.call_count,
+                5,
+                "One relation plus four review records, never the next record",
+            )
 
     def test_jsonl_blank_rows_and_deadline_are_checked_before_parse(self):
         class Probe(Catalog):
             @_bounded
             def probe(self):
                 return {"records": list(_jsonl("\n\n{}\n\n{}\n"))}
-        with patch("kapa_mcp.readers.MAX_REQUEST_ENTRIES", 3), patch("kapa_mcp.readers._json", wraps=_json) as parse:
+
+        with (
+            patch("kapa_mcp.readers.MAX_REQUEST_ENTRIES", 3),
+            patch("kapa_mcp.readers._json", wraps=_json) as parse,
+        ):
             with self.assertRaises(RequestBudgetExceeded):
                 Probe(self.catalog.settings).probe()
         self.assertEqual(parse.call_count, 1)
         clock = [0.0]
+
         def slow_parse(text):
             clock[0] = 2.0
             return _json(text)
-        with patch("kapa_mcp.readers.REQUEST_TIMEOUT", 1), patch("kapa_mcp.readers.time.monotonic", side_effect=lambda: clock[0]), patch("kapa_mcp.readers._json", side_effect=slow_parse) as parse:
+
+        with (
+            patch("kapa_mcp.readers.REQUEST_TIMEOUT", 1),
+            patch("kapa_mcp.readers.time.monotonic", side_effect=lambda: clock[0]),
+            patch("kapa_mcp.readers._json", side_effect=slow_parse) as parse,
+        ):
             with self.assertRaisesRegex(RequestBudgetExceeded, "deadline"):
                 Probe(self.catalog.settings).probe()
-        self.assertEqual(parse.call_count, 1, "Deadline expiry must stop before parsing the next row")
+        self.assertEqual(
+            parse.call_count, 1, "Deadline expiry must stop before parsing the next row"
+        )
 
     def test_global_duplicate_relation_ids_rejected_before_selection_or_reviews(self):
-        for changes in ({"dst": "issue/other"}, {"type": "cites"}, {"dst": "issue/other", "type": "cites"}, {}):
+        for changes in (
+            {"dst": "issue/other"},
+            {"type": "cites"},
+            {"dst": "issue/other", "type": "cites"},
+            {},
+        ):
             relation, _ = self.relation_fixture()
             duplicate = {**relation, **changes}
-            self.write("kapa_knowledge", "relations/relations.jsonl", json.dumps(relation) + "\n" + json.dumps(duplicate) + "\n")
-            for material, review in (("issue/unpaid-land", "confirmed"), ("issue/other", "confirmed"), ("issue/absent", "rejected")):
-                with self.subTest(changes=changes, material=material), patch.object(self.catalog, "_files", side_effect=AssertionError("Must reject before scanning review files")), patch.object(Catalog, "_valid_review", side_effect=AssertionError("Must not attach any approval")):
+            self.write(
+                "kapa_knowledge",
+                "relations/relations.jsonl",
+                json.dumps(relation) + "\n" + json.dumps(duplicate) + "\n",
+            )
+            for material, review in (
+                ("issue/unpaid-land", "confirmed"),
+                ("issue/other", "confirmed"),
+                ("issue/absent", "rejected"),
+            ):
+                with (
+                    self.subTest(changes=changes, material=material),
+                    patch.object(
+                        self.catalog,
+                        "_files",
+                        side_effect=AssertionError(
+                            "Must reject before scanning review files"
+                        ),
+                    ),
+                    patch.object(
+                        Catalog,
+                        "_valid_review",
+                        side_effect=AssertionError("Must not attach any approval"),
+                    ),
+                ):
                     with self.assertRaisesRegex(ValueError, "Duplicate relation ID"):
                         self.catalog.get_relations(material, review=review)
 
     def test_duplicate_material_ids_rejected_globally_for_types_and_scan_orders(self):
         layouts = (
-            ("cases/대법원/2026/1두1.md", "cases/대법원/2026/0-shadow.md", "case/대법원/1두1"),
-            ("cases/대법원/2026/1두1.md", "cases/대법원/2026/z-shadow.md", "case/대법원/1두1"),
-            ("interpretations/moleg/2026/original.md", "interpretations/molit/2026/shadow.md", "interp/moleg/안건-1"),
-            ("cases/대법원/2026/1두1.md", "interpretations/moleg/2026/shadow.md", "case/대법원/1두1"),
+            (
+                "cases/대법원/2026/1두1.md",
+                "cases/대법원/2026/0-shadow.md",
+                "case/대법원/1두1",
+            ),
+            (
+                "cases/대법원/2026/1두1.md",
+                "cases/대법원/2026/z-shadow.md",
+                "case/대법원/1두1",
+            ),
+            (
+                "interpretations/moleg/2026/original.md",
+                "interpretations/molit/2026/shadow.md",
+                "interp/moleg/안건-1",
+            ),
+            (
+                "cases/대법원/2026/1두1.md",
+                "interpretations/moleg/2026/shadow.md",
+                "case/대법원/1두1",
+            ),
         )
         for original, shadow, material_id in layouts:
             relation, record = self.relation_fixture()
             fixture = self.root / "kapa_knowledge/cases/대법원/2026/1두1.md"
             content = fixture.read_text(encoding="utf-8")
             fixture.unlink()
-            content = content.replace('id: "case/대법원/1두1"', 'id: ' + json.dumps(material_id, ensure_ascii=False))
+            content = content.replace(
+                'id: "case/대법원/1두1"',
+                "id: " + json.dumps(material_id, ensure_ascii=False),
+            )
             if original.startswith("interpretations/"):
                 content = content.replace("precSeq:", "expcSeq:")
             self.write("kapa_knowledge", original, content)
             # The shadow has a different source identity and digest; it must
             # neither replace a valid source nor inherit that source's approval.
-            shadow_content = content.replace('"https://example.test/source"', '"https://example.test/other-source"')
+            shadow_content = content.replace(
+                '"https://example.test/source"', '"https://example.test/other-source"'
+            )
             shadow_content = shadow_content.replace('Seq: "1"', 'Seq: "2"')
             shadow_content = shadow_content.replace(record["source_sha256"], "d" * 64)
             if shadow.startswith("interpretations/"):
@@ -543,14 +907,47 @@ class ReaderTests(unittest.TestCase):
             relation["id"] = _fixture_relation_id(relation)
             record["target"] = relation["id"]
             self.write("kapa_knowledge", "reviews/2026/check.jsonl", json.dumps(record))
-            self.write("kapa_knowledge", "relations/relations.jsonl", json.dumps(relation))
+            self.write(
+                "kapa_knowledge", "relations/relations.jsonl", json.dumps(relation)
+            )
             paths = list(self.catalog._files("kapa_knowledge"))
             try:
                 for reverse in (False, True):
-                    for requested, review in (("issue/unpaid-land", "confirmed"), ("issue/absent", "rejected")):
+                    for requested, review in (
+                        ("issue/unpaid-land", "confirmed"),
+                        ("issue/absent", "rejected"),
+                    ):
                         ordered = sorted(paths, reverse=reverse)
-                        with self.subTest(original=original, shadow=shadow, reverse=reverse, requested=requested), patch.object(self.catalog, "_files", return_value=iter(ordered)), patch.object(self.catalog, "_verified_source", side_effect=AssertionError("Must reject before source verification")), patch.object(Catalog, "_valid_review", side_effect=AssertionError("Must reject before approval verification")):
-                            error = "Invalid material ID" if original.split("/")[0] != shadow.split("/")[0] else "Duplicate material ID"
+                        with (
+                            self.subTest(
+                                original=original,
+                                shadow=shadow,
+                                reverse=reverse,
+                                requested=requested,
+                            ),
+                            patch.object(
+                                self.catalog, "_files", return_value=iter(ordered)
+                            ),
+                            patch.object(
+                                self.catalog,
+                                "_verified_source",
+                                side_effect=AssertionError(
+                                    "Must reject before source verification"
+                                ),
+                            ),
+                            patch.object(
+                                Catalog,
+                                "_valid_review",
+                                side_effect=AssertionError(
+                                    "Must reject before approval verification"
+                                ),
+                            ),
+                        ):
+                            error = (
+                                "Invalid material ID"
+                                if original.split("/")[0] != shadow.split("/")[0]
+                                else "Duplicate material ID"
+                            )
                             with self.assertRaisesRegex(ValueError, error):
                                 self.catalog.get_relations(requested, review=review)
             finally:
@@ -559,114 +956,263 @@ class ReaderTests(unittest.TestCase):
 
     def test_material_namespace_must_match_document_path_before_verification(self):
         layouts = (
-            ("cases/대법원/2026/1두1.md", (" case/대법원/1두1", "\tcase/대법원/1두1", "interp/moleg/1", "skill/topic/1", "CASE/대법원/1두1", "case//1", "case/대법원/1두1 ")),
-            ("interpretations/moleg/2026/interp.md", ("case/대법원/1두1", " interp/moleg/1", "law/moleg/1", "interp//1", "interp/moleg/1/extra")),
+            (
+                "cases/대법원/2026/1두1.md",
+                (
+                    " case/대법원/1두1",
+                    "\tcase/대법원/1두1",
+                    "interp/moleg/1",
+                    "skill/topic/1",
+                    "CASE/대법원/1두1",
+                    "case//1",
+                    "case/대법원/1두1 ",
+                ),
+            ),
+            (
+                "interpretations/moleg/2026/interp.md",
+                (
+                    "case/대법원/1두1",
+                    " interp/moleg/1",
+                    "law/moleg/1",
+                    "interp//1",
+                    "interp/moleg/1/extra",
+                ),
+            ),
         )
         for path, identifiers in layouts:
             for identifier in identifiers:
                 relation, record = self.relation_fixture()
-                content = (self.root / "kapa_knowledge/cases/대법원/2026/1두1.md").read_text(encoding="utf-8")
-                content = content.replace('id: "case/대법원/1두1"', 'id: ' + json.dumps(identifier, ensure_ascii=False))
+                content = (
+                    self.root / "kapa_knowledge/cases/대법원/2026/1두1.md"
+                ).read_text(encoding="utf-8")
+                content = content.replace(
+                    'id: "case/대법원/1두1"',
+                    "id: " + json.dumps(identifier, ensure_ascii=False),
+                )
                 self.write("kapa_knowledge", path, content)
                 relation["src"] = identifier
                 relation["id"] = _fixture_relation_id(relation)
                 record["target"] = relation["id"]
                 record["source_sha256"] = "d" * 64
-                self.write("kapa_knowledge", "relations/relations.jsonl", json.dumps(relation))
-                self.write("kapa_knowledge", "reviews/2026/check.jsonl", json.dumps(record))
+                self.write(
+                    "kapa_knowledge", "relations/relations.jsonl", json.dumps(relation)
+                )
+                self.write(
+                    "kapa_knowledge", "reviews/2026/check.jsonl", json.dumps(record)
+                )
                 try:
-                    with self.subTest(path=path, identifier=identifier), patch.object(self.catalog, "_verified_source", side_effect=AssertionError("Must reject before source verification")), patch.object(Catalog, "_valid_review", side_effect=AssertionError("Must reject before approval verification")):
+                    with (
+                        self.subTest(path=path, identifier=identifier),
+                        patch.object(
+                            self.catalog,
+                            "_verified_source",
+                            side_effect=AssertionError(
+                                "Must reject before source verification"
+                            ),
+                        ),
+                        patch.object(
+                            Catalog,
+                            "_valid_review",
+                            side_effect=AssertionError(
+                                "Must reject before approval verification"
+                            ),
+                        ),
+                    ):
                         with self.assertRaisesRegex(ValueError, "Invalid material ID"):
-                            self.catalog.get_relations("issue/unpaid-land", review="confirmed")
+                            self.catalog.get_relations(
+                                "issue/unpaid-land", review="confirmed"
+                            )
                 finally:
                     if path.startswith("interpretations/"):
                         (self.root / "kapa_knowledge" / path).unlink()
 
-    def test_review_digest_always_binds_resolved_metadata_without_prefix_heuristic(self):
+    def test_review_digest_always_binds_resolved_metadata_without_prefix_heuristic(
+        self,
+    ):
         relation, record = self.relation_fixture()
         record["review_path"] = "reviews/2026/check.jsonl"
         digest = record["source_sha256"]
-        self.assertTrue(Catalog._valid_review(record, relation, {relation["src"]: {"id": relation["src"], "source_sha256": digest}}))
-        for identifier in (" case/대법원/1두1", "\tcase/대법원/1두1", "material/1", "skill/topic/1", "case/대법원/1두1"):
+        self.assertTrue(
+            Catalog._valid_review(
+                record,
+                relation,
+                {relation["src"]: {"id": relation["src"], "source_sha256": digest}},
+            )
+        )
+        for identifier in (
+            " case/대법원/1두1",
+            "\tcase/대법원/1두1",
+            "material/1",
+            "skill/topic/1",
+            "case/대법원/1두1",
+        ):
             relation["src"] = identifier
             relation["id"] = _fixture_relation_id(relation)
             record["target"] = relation["id"]
             record["source_sha256"] = "d" * 64
             with self.subTest(identifier=identifier):
-                self.assertFalse(Catalog._valid_review(record, relation, {identifier: {"id": identifier, "source_sha256": digest}}))
+                self.assertFalse(
+                    Catalog._valid_review(
+                        record,
+                        relation,
+                        {identifier: {"id": identifier, "source_sha256": digest}},
+                    )
+                )
 
     def test_review_rejects_bad_evidence_time_and_year(self):
         relation, record = self.relation_fixture()
-        for key, value in (("reviewed_at", "2026-11-09"), ("review_path", "reviews/2025/check.jsonl"),
-                           ("decision", "reject"), ("evidence", {"source": "https://user:pass@example.test/", "quote": "인용"})):
+        for key, value in (
+            ("reviewed_at", "2026-11-09"),
+            ("review_path", "reviews/2025/check.jsonl"),
+            ("decision", "reject"),
+            (
+                "evidence",
+                {"source": "https://user:pass@example.test/", "quote": "인용"},
+            ),
+        ):
             row = {**record, "review_path": "reviews/2026/check.jsonl", key: value}
-            self.assertFalse(Catalog._valid_review(row, relation, {relation["src"]: {"source_sha256": record["source_sha256"]}}))
+            self.assertFalse(
+                Catalog._valid_review(
+                    row,
+                    relation,
+                    {relation["src"]: {"source_sha256": record["source_sha256"]}},
+                )
+            )
 
     def test_source_tamper_invalidates_review(self):
         self.relation_fixture()
-        self.write("kapa_knowledge", "sources/prec/1.json", '{"payload": {"changed": true}}')
+        self.write(
+            "kapa_knowledge", "sources/prec/1.json", '{"payload": {"changed": true}}'
+        )
         item = self.catalog.get_relations("issue/unpaid-land")["items"][0]
         self.assertFalse(item["source_verified"])
         self.assertFalse(item["review_verified"])
 
     def test_matching_review_evidence_must_match_source_url_and_quote(self):
-        for evidence in ({"source": "https://other.test/source", "quote": "인용"},
-                         {"source": "https://example.test/source", "quote": "원문에 없는 인용"}):
+        for evidence in (
+            {"source": "https://other.test/source", "quote": "인용"},
+            {"source": "https://example.test/source", "quote": "원문에 없는 인용"},
+        ):
             with self.subTest(evidence=evidence):
                 relation, record = self.relation_fixture()
                 relation["evidence"] = record["evidence"] = evidence
-                self.write("kapa_knowledge", "relations/relations.jsonl", json.dumps(relation))
-                self.write("kapa_knowledge", "reviews/2026/check.jsonl", json.dumps(record))
-                item = self.catalog.get_relations("issue/unpaid-land", review="confirmed")["items"][0]
+                self.write(
+                    "kapa_knowledge", "relations/relations.jsonl", json.dumps(relation)
+                )
+                self.write(
+                    "kapa_knowledge", "reviews/2026/check.jsonl", json.dumps(record)
+                )
+                item = self.catalog.get_relations(
+                    "issue/unpaid-land", review="confirmed"
+                )["items"][0]
                 self.assertTrue(item["source_verified"])
                 self.assertFalse(item["review_verified"])
                 self.assertTrue(item["warnings"])
 
     def test_quote_must_be_inside_one_payload_text_value(self):
-        source = {"source_url": "https://example.test/source", "payload": {"인용": ["앞", "뒤"]}, "outside_payload": "앞뒤"}
+        source = {
+            "source_url": "https://example.test/source",
+            "payload": {"인용": ["앞", "뒤"]},
+            "outside_payload": "앞뒤",
+        }
         for quote in ("앞뒤", "인용", "outside_payload"):
-            self.assertFalse(Catalog._source_evidence_matches(source, {"source": source["source_url"], "quote": quote}))
+            self.assertFalse(
+                Catalog._source_evidence_matches(
+                    source, {"source": source["source_url"], "quote": quote}
+                )
+            )
         source["payload"]["nested"] = [{"text": "정확한 인용\n본문"}]
-        self.assertTrue(Catalog._source_evidence_matches(source, {"source": source["source_url"], "quote": "인용\n본문"}))
+        self.assertTrue(
+            Catalog._source_evidence_matches(
+                source, {"source": source["source_url"], "quote": "인용\n본문"}
+            )
+        )
 
     def test_absolute_paths_and_oversized_inputs_not_exposed(self):
-        self.write("kapa_skills", "laws/lca/lca-land/source.md", "private C:/Users/fixture/data")
+        self.write(
+            "kapa_skills",
+            "laws/lca/lca-land/source.md",
+            "private C:/Users/fixture/data",
+        )
         with self.assertRaisesRegex(ValueError, "withheld"):
             self.catalog.read_document("kapa_skills:laws/lca/lca-land/source.md")
         with self.assertRaisesRegex(ValueError, "input"):
             self.catalog.route_task("가" * 4097)
 
-    def test_content_blocks_configured_posix_roots_and_unc_without_blocking_api_paths(self):
+    def test_content_blocks_configured_posix_roots_and_unc_without_blocking_api_paths(
+        self,
+    ):
         class Echo(Catalog):
             @_bounded
             def echo(self, value, as_key=False):
                 return {"items": [{value: "fixture"} if as_key else {"content": value}]}
+
         catalog = object.__new__(Echo)
         catalog.workspace = PurePosixPath("/workspace/account/kapa")
-        catalog.settings = SimpleNamespace(workspace=catalog.workspace, jobs_dir=PurePosixPath("/root/project"))
-        forbidden = ("/workspace/account/kapa", "source /workspace/account/kapa/laws/source.md",
-                     "/root/project", "job (/root/project/output.pdf)", "saved /root/project.",
-                     r"\\server\share", r"\\server\share\dir", r"\\?\C:\x", r"\\.\pipe\name",
-                     r"\\192.168.0.1\c$", r"\\서버\공유", r"\\123\%share", r"\\server\share\file.md",
-                     r"\\서버\end{tabular}\dir", r"\\server\\share", r"\\\\서버\\공유",
-                     "//server/share/file.md", r"\\server/share/private.md", r"\\server\share/private.md",
-                     r"\\192.168.1.2/share/private.md", r"\\?\C:/private.md", r"\\.\pipe/name",
-                     r'json {"path":"\\\\server\\share\\file"}',
-                     "file:///workspace/account/kapa/source.md", "C:/Users/fixture/data")
+        catalog.settings = SimpleNamespace(
+            workspace=catalog.workspace, jobs_dir=PurePosixPath("/root/project")
+        )
+        forbidden = (
+            "/workspace/account/kapa",
+            "source /workspace/account/kapa/laws/source.md",
+            "/root/project",
+            "job (/root/project/output.pdf)",
+            "saved /root/project.",
+            r"\\server\share",
+            r"\\server\share\dir",
+            r"\\?\C:\x",
+            r"\\.\pipe\name",
+            r"\\192.168.0.1\c$",
+            r"\\서버\공유",
+            r"\\123\%share",
+            r"\\server\share\file.md",
+            r"\\서버\end{tabular}\dir",
+            r"\\server\\share",
+            r"\\\\서버\\공유",
+            "//server/share/file.md",
+            r"\\server/share/private.md",
+            r"\\server\share/private.md",
+            r"\\192.168.1.2/share/private.md",
+            r"\\?\C:/private.md",
+            r"\\.\pipe/name",
+            r'json {"path":"\\\\server\\share\\file"}',
+            "file:///workspace/account/kapa/source.md",
+            "C:/Users/fixture/data",
+        )
         for value in forbidden:
             for as_key in (False, True):
-                with self.subTest(value=value, as_key=as_key), self.assertRaisesRegex(ValueError, "withheld"):
+                with (
+                    self.subTest(value=value, as_key=as_key),
+                    self.assertRaisesRegex(ValueError, "withheld"),
+                ):
                     catalog.echo(value, as_key=as_key)
-        allowed = ("/api/v1/questions/01", "/wiki/평가/절", "/docs/README.md", "laws/lca/source.md",
-                   "/workspace/account/kapa-public/README.md", "/root/project-archive/README.md",
-                   "prefix/workspace/account/kapa/file.md", "/wiki/root/project",
-                   "https://example.test/workspace/account/kapa/source.md", "https://example.test/root/project",
-                   "https://example.test/home/manual", r"\begin{question}{1} text \\ \hline",
-                   r"\\(원/m$^2$)\end{tabular}", r"\\[x/y]", r"\\,", r"\\text{a/b}",
-                   r"\\frac{a}{b}", r"\\text{원/m$^2$}", r"일단지 \\ \hline", r"\\\hline",
-                   r"\\위치\end{tabular} &", r"\makecell{사용부문\\제공부문\hfill}",
-                   r"\makecell{도로\\15\%저촉}", r"\makecell{시\\B동\\115}",
-                   r"\begin{tabular}[c]{@{}c@{}}공시지가\\(원/m$^2$)\end{tabular}")
+        allowed = (
+            "/api/v1/questions/01",
+            "/wiki/평가/절",
+            "/docs/README.md",
+            "laws/lca/source.md",
+            "/workspace/account/kapa-public/README.md",
+            "/root/project-archive/README.md",
+            "prefix/workspace/account/kapa/file.md",
+            "/wiki/root/project",
+            "https://example.test/workspace/account/kapa/source.md",
+            "https://example.test/root/project",
+            "https://example.test/home/manual",
+            r"\begin{question}{1} text \\ \hline",
+            r"\\(원/m$^2$)\end{tabular}",
+            r"\\[x/y]",
+            r"\\,",
+            r"\\text{a/b}",
+            r"\\frac{a}{b}",
+            r"\\text{원/m$^2$}",
+            r"일단지 \\ \hline",
+            r"\\\hline",
+            r"\\위치\end{tabular} &",
+            r"\makecell{사용부문\\제공부문\hfill}",
+            r"\makecell{도로\\15\%저촉}",
+            r"\makecell{시\\B동\\115}",
+            r"\begin{tabular}[c]{@{}c@{}}공시지가\\(원/m$^2$)\end{tabular}",
+        )
         for value in allowed:
             with self.subTest(value=value):
                 self.assertEqual(catalog.echo(value)["items"][0]["content"], value)
@@ -677,10 +1223,15 @@ def _git_fixture(root, files, fmt="sha1", assume_unchanged=()):
     metadata = root / ".git"
     (metadata / "objects").mkdir(parents=True, exist_ok=True)
     (metadata / "refs/heads").mkdir(parents=True, exist_ok=True)
-    config = "[core]\nrepositoryformatversion = " + ("1" if fmt == "sha256" else "0") + "\nbare = false\nautocrlf = false\n"
+    config = (
+        "[core]\nrepositoryformatversion = "
+        + ("1" if fmt == "sha256" else "0")
+        + "\nbare = false\nautocrlf = false\n"
+    )
     if fmt == "sha256":
         config += "[extensions]\nobjectFormat = sha256\n"
     (metadata / "config").write_text(config, encoding="ascii")
+
     def object_(kind, data):
         body = kind.encode() + b" " + str(len(data)).encode() + b"\0" + data
         oid = hashlib.new(fmt, body).hexdigest()
@@ -688,6 +1239,7 @@ def _git_fixture(root, files, fmt="sha1", assume_unchanged=()):
         location.parent.mkdir(exist_ok=True)
         location.write_bytes(zlib.compress(body))
         return oid
+
     hierarchy, entries = {}, []
     for name, value in sorted(files.items()):
         data = value.encode("utf-8") if isinstance(value, str) else value
@@ -701,21 +1253,55 @@ def _git_fixture(root, files, fmt="sha1", assume_unchanged=()):
             node = node.setdefault(part, {})
         node[pieces[-1]] = oid
         info = path.stat()
-        numbers = (int(info.st_ctime), info.st_ctime_ns % 10**9, int(info.st_mtime), info.st_mtime_ns % 10**9,
-                   info.st_dev, info.st_ino, 0o100644, 0, 0, len(data))
+        numbers = (
+            int(info.st_ctime),
+            info.st_ctime_ns % 10**9,
+            int(info.st_mtime),
+            info.st_mtime_ns % 10**9,
+            info.st_dev,
+            info.st_ino,
+            0o100644,
+            0,
+            0,
+            len(data),
+        )
         encoded = name.encode("utf-8")
-        flags = min(len(encoded), 0xfff) | (0x8000 if name in assume_unchanged else 0)
-        entry = struct.pack("!10I", *(n & 0xffffffff for n in numbers)) + bytes.fromhex(oid) + struct.pack("!H", flags) + encoded + b"\0"
+        flags = min(len(encoded), 0xFFF) | (0x8000 if name in assume_unchanged else 0)
+        entry = (
+            struct.pack("!10I", *(n & 0xFFFFFFFF for n in numbers))
+            + bytes.fromhex(oid)
+            + struct.pack("!H", flags)
+            + encoded
+            + b"\0"
+        )
         entries.append(entry + b"\0" * ((-len(entry)) % 8))
+
     def tree(node):
         output = bytearray()
-        for name, value in sorted(node.items(), key=lambda pair: (pair[0] + ("/" if isinstance(pair[1], dict) else "")).encode()):
+        for name, value in sorted(
+            node.items(),
+            key=lambda pair: (
+                pair[0] + ("/" if isinstance(pair[1], dict) else "")
+            ).encode(),
+        ):
             directory = isinstance(value, dict)
             oid = tree(value) if directory else value
-            output.extend((b"40000" if directory else b"100644") + b" " + name.encode() + b"\0" + bytes.fromhex(oid))
+            output.extend(
+                (b"40000" if directory else b"100644")
+                + b" "
+                + name.encode()
+                + b"\0"
+                + bytes.fromhex(oid)
+            )
         return object_("tree", bytes(output))
+
     tree_id = tree(hierarchy)
-    commit = object_("commit", (f"tree {tree_id}\nauthor Fixture <fixture@example.invalid> 0 +0000\ncommitter Fixture <fixture@example.invalid> 0 +0000\n\nsynthetic fixture\n").encode())
+    commit = object_(
+        "commit",
+        (
+            f"tree {tree_id}\nauthor Fixture <fixture@example.invalid> 0 +0000\ncommitter Fixture <fixture@example.invalid> 0 +0000\n\nsynthetic fixture\n"
+        ).encode(),
+    )
     (metadata / "HEAD").write_text("ref: refs/heads/main\n", encoding="ascii")
     (metadata / "refs/heads/main").write_text(commit + "\n", encoding="ascii")
     index = b"DIRC" + struct.pack("!II", 2, len(entries)) + b"".join(entries)
@@ -727,17 +1313,33 @@ class SupplementalReaderTests(unittest.TestCase):
     setUp = ReaderTests.setUp
     path = ReaderTests.path
     write = ReaderTests.write
+
     def test_identity_hold_preserves_distinct_assertions_without_formal_identity(self):
         research = '{"items": [{"item": "reply-1730"}]}'
         self.write("kapa_knowledge", "runs/pilot/held-items-research.json", research)
-        record = {"id": "identity-hold/molit/reply-1730", "kind": "identity-hold",
-                  "identity_status": "unresolved", "publication_hold": True,
-                  "assertions": [{"source_id": "101", "date": "2020-01-01"},
-                                 {"source_id": "202", "date": "2020-02-01"}],
-                  "evidence_file": "runs/pilot/held-items-research.json",
-                  "evidence_sha256": hashlib.sha256(research.encode()).hexdigest()}
-        self.write("kapa_knowledge", "catalogs/materials.json", json.dumps({
-            "schema": 1, "catalog_type": "unpublished-evidence", "records": [record]}))
+        record = {
+            "id": "identity-hold/molit/reply-1730",
+            "kind": "identity-hold",
+            "identity_status": "unresolved",
+            "publication_hold": True,
+            "assertions": [
+                {"source_id": "101", "date": "2020-01-01"},
+                {"source_id": "202", "date": "2020-02-01"},
+            ],
+            "evidence_file": "runs/pilot/held-items-research.json",
+            "evidence_sha256": hashlib.sha256(research.encode()).hexdigest(),
+        }
+        self.write(
+            "kapa_knowledge",
+            "catalogs/materials.json",
+            json.dumps(
+                {
+                    "schema": 1,
+                    "catalog_type": "unpublished-evidence",
+                    "records": [record],
+                }
+            ),
+        )
         result = self.catalog.read_material(record["id"])
         self.assertEqual(result["record"]["assertions"], record["assertions"])
         self.assertFalse(result["formal_interpretation"])
@@ -746,9 +1348,12 @@ class SupplementalReaderTests(unittest.TestCase):
         self.assertTrue(result["missing_items"])
 
     def test_vendor_allowlist_excludes_statute_bodies_and_arbitrary_research(self):
-        for relative in ("vendor/kapa_skills/laws/topic/source.md",
-                         "vendor/kapa_skills/README.md", "runs/pilot/arbitrary.json",
-                         "catalogs/arbitrary.json"):
+        for relative in (
+            "vendor/kapa_skills/laws/topic/source.md",
+            "vendor/kapa_skills/README.md",
+            "runs/pilot/arbitrary.json",
+            "catalogs/arbitrary.json",
+        ):
             with self.subTest(relative=relative), self.assertRaises(ValueError):
                 self.catalog.read_document("kapa_knowledge:" + relative)
 
@@ -758,13 +1363,20 @@ class GitStateTests(unittest.TestCase):
         with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             skills = root / "kapa_skills"
-            _git_fixture(skills, {"README.md": "a" * 1024, "laws/topic/source.md": "b" * 1024})
+            _git_fixture(
+                skills, {"README.md": "a" * 1024, "laws/topic/source.md": "b" * 1024}
+            )
             catalog = Catalog(Settings(root, root / "jobs"))
             real_open, opened = Path.open, []
+
             def observe(path, *args, **kwargs):
                 opened.append(path.relative_to(skills).as_posix())
                 return real_open(path, *args, **kwargs)
-            with patch("kapa_mcp.readers.MAX_REQUEST_BYTES", 1536), patch.object(Path, "open", observe):
+
+            with (
+                patch("kapa_mcp.readers.MAX_REQUEST_BYTES", 1536),
+                patch.object(Path, "open", observe),
+            ):
                 with self.assertRaisesRegex(RequestBudgetExceeded, "read-byte"):
                     catalog._git_state("kapa_skills")
             self.assertEqual(opened, ["README.md"])
@@ -781,14 +1393,21 @@ class GitStateTests(unittest.TestCase):
             (root / "kapa_skills/README.md").write_text("fixture", encoding="utf-8")
             settings = Settings(root, root / "jobs")
             clock = [0.0]
+
             def slow_git(*args):
                 clock[0] = 2.0
                 return b"sha1\n"
-            with patch("kapa_mcp.readers.REQUEST_TIMEOUT", 1), patch("kapa_mcp.readers.time.monotonic", side_effect=lambda: clock[0]), patch("kapa_mcp.readers._capture_git", side_effect=slow_git) as capture:
+
+            with (
+                patch("kapa_mcp.readers.REQUEST_TIMEOUT", 1),
+                patch("kapa_mcp.readers.time.monotonic", side_effect=lambda: clock[0]),
+                patch("kapa_mcp.readers._capture_git", side_effect=slow_git) as capture,
+            ):
                 with self.assertRaisesRegex(RequestBudgetExceeded, "deadline"):
                     Catalog(settings)._git_state("kapa_skills")
             self.assertEqual(capture.call_count, 1)
             clock[0] = 0.0
+
             class Probe(Catalog):
                 @_bounded
                 def probe(self):
@@ -797,29 +1416,48 @@ class GitStateTests(unittest.TestCase):
                         raise AssertionError("Fixture must complete its first audit")
                     clock[0] = 2.0
                     return self._git_state("kapa_skills")
+
             oid = hashlib.sha1(b"blob 7\0fixture").hexdigest()
-            replies = [b"sha1\n", ("a" * 40).encode(), ("100644 blob " + oid + "\tREADME.md\0").encode(), b""]
-            with patch("kapa_mcp.readers.REQUEST_TIMEOUT", 1), patch("kapa_mcp.readers.time.monotonic", side_effect=lambda: clock[0]), patch("kapa_mcp.readers._capture_git", side_effect=replies) as capture:
+            replies = [
+                b"sha1\n",
+                ("a" * 40).encode(),
+                ("100644 blob " + oid + "\tREADME.md\0").encode(),
+                b"",
+            ]
+            with (
+                patch("kapa_mcp.readers.REQUEST_TIMEOUT", 1),
+                patch("kapa_mcp.readers.time.monotonic", side_effect=lambda: clock[0]),
+                patch("kapa_mcp.readers._capture_git", side_effect=replies) as capture,
+            ):
                 with self.assertRaisesRegex(RequestBudgetExceeded, "deadline"):
                     Probe(settings).probe()
-            self.assertEqual(capture.call_count, 4, "Cached-state lookup must stop without a fifth process")
+            self.assertEqual(
+                capture.call_count,
+                4,
+                "Cached-state lookup must stop without a fifth process",
+            )
 
     def test_head_blobs_detect_assume_unchanged_readme_and_dirty_lock(self):
         with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             skills, knowledge = root / "kapa_skills", root / "kapa_knowledge"
-            revision = _git_fixture(skills, {"README.md": "original", "docs/law-index.json": "{}"},
-                                    assume_unchanged=("README.md",))
+            revision = _git_fixture(
+                skills,
+                {"README.md": "original", "docs/law-index.json": "{}"},
+                assume_unchanged=("README.md",),
+            )
             pin = json.dumps({"kapa_skills": {"commit": revision}})
             _git_fixture(knowledge, {"deps.lock": pin}, assume_unchanged=("deps.lock",))
             catalog = Catalog(Settings(root, root / "jobs"))
             self.assertTrue(catalog._dependency()["resolved"])
             status_outputs = []
+
             def capture(argv, env):
                 output = _capture_git(argv, env)
                 if "status" in argv:
                     status_outputs.append(output)
                 return output
+
             (skills / "README.md").write_text("modified", encoding="utf-8")
             with patch("kapa_mcp.readers._capture_git", side_effect=capture):
                 document = catalog.read_document("kapa_skills:README.md")
@@ -857,17 +1495,26 @@ class GitStateTests(unittest.TestCase):
     def test_manifest_is_reused_for_thousand_file_query(self):
         with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            files = {f"laws/topic-{i:04}/source.md": "fixture source" for i in range(1000)}
+            files = {
+                f"laws/topic-{i:04}/source.md": "fixture source" for i in range(1000)
+            }
             revision = _git_fixture(root / "kapa_skills", files)
-            _git_fixture(root / "kapa_knowledge", {"deps.lock": json.dumps({"kapa_skills": {"commit": revision}})})
+            _git_fixture(
+                root / "kapa_knowledge",
+                {"deps.lock": json.dumps({"kapa_skills": {"commit": revision}})},
+            )
             catalog = Catalog(Settings(root, root / "jobs"))
             with patch("kapa_mcp.readers._capture_git", wraps=_capture_git) as capture:
                 result = catalog.search_knowledge("fixture", repo="skills", limit=1)
             self.assertEqual(result["total"], 1000)
             self.assertTrue(result["items"][0]["head_verified"])
             self.assertTrue(result["dependency"]["resolved"])
-            self.assertEqual(capture.call_count, 8)  # Four fixed queries per repo, never per file.
-            self.assertEqual(sum("ls-tree" in call.args[0] for call in capture.call_args_list), 2)
+            self.assertEqual(
+                capture.call_count, 8
+            )  # Four fixed queries per repo, never per file.
+            self.assertEqual(
+                sum("ls-tree" in call.args[0] for call in capture.call_args_list), 2
+            )
 
     def test_bytes_consumed_before_snapshot_cannot_gain_clean_provenance(self):
         with GitTemporaryDirectory() as tmp:
@@ -876,11 +1523,15 @@ class GitStateTests(unittest.TestCase):
             _git_fixture(skills, {"README.md": "original"})
             path = skills / "README.md"
             path.write_text("modified", encoding="utf-8")
+
             class RevertedDuringRead(Catalog):
                 def _git_state(self, repo):
                     path.write_text("original", encoding="utf-8")
                     return super()._git_state(repo)
-            result = RevertedDuringRead(Settings(root, root / "jobs")).read_document("kapa_skills:README.md")
+
+            result = RevertedDuringRead(Settings(root, root / "jobs")).read_document(
+                "kapa_skills:README.md"
+            )
             self.assertEqual(result["content"], "modified")
             self.assertFalse(result["head_verified"])
             self.assertTrue(result["dirty"])
@@ -889,27 +1540,45 @@ class GitStateTests(unittest.TestCase):
         with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             (root / "kapa_skills/.git").mkdir(parents=True)
-            with patch("kapa_mcp.readers._capture_git", return_value=b"unknown-format\n"):
+            with patch(
+                "kapa_mcp.readers._capture_git", return_value=b"unknown-format\n"
+            ):
                 state = Catalog(Settings(root, root / "jobs"))._git_state("kapa_skills")
             self.assertIsNone(state["dirty"])
             self.assertFalse(state["content_head_verified"])
-            self.assertTrue(any("unsupported Git object format" in warning for warning in state["warnings"]))
+            self.assertTrue(
+                any(
+                    "unsupported Git object format" in warning
+                    for warning in state["warnings"]
+                )
+            )
 
     def test_ignored_allowlisted_content_invalidates_clean_provenance_and_lock(self):
         with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             skills = root / "kapa_skills"
-            revision = _git_fixture(skills, {".gitignore": "laws/local/\ntools/\n", "README.md": "fixture"})
+            revision = _git_fixture(
+                skills, {".gitignore": "laws/local/\ntools/\n", "README.md": "fixture"}
+            )
             (skills / "tools").mkdir()
             arbitrary = skills / "tools/private-fixture.txt"
-            arbitrary.write_text("synthetic ignored arbitrary content", encoding="utf-8")
+            arbitrary.write_text(
+                "synthetic ignored arbitrary content", encoding="utf-8"
+            )
             knowledge = root / "kapa_knowledge"
-            _git_fixture(knowledge, {"deps.lock": json.dumps({"kapa_skills": {"commit": revision}})})
+            _git_fixture(
+                knowledge,
+                {"deps.lock": json.dumps({"kapa_skills": {"commit": revision}})},
+            )
             catalog = Catalog(Settings(root, root / "jobs"))
             real_open = Path.open
+
             def safe_open(path, *args, **kwargs):
-                self.assertNotEqual(path, arbitrary, "Ignored arbitrary files must not be read")
+                self.assertNotEqual(
+                    path, arbitrary, "Ignored arbitrary files must not be read"
+                )
                 return real_open(path, *args, **kwargs)
+
             with patch.object(Path, "open", safe_open):
                 self.assertFalse(catalog._git_state("kapa_skills")["dirty"])
                 self.assertTrue(catalog._dependency()["resolved"])
@@ -936,7 +1605,17 @@ class GitStateTests(unittest.TestCase):
             (root / "kapa_skills/.git").mkdir(parents=True)
             catalog = Catalog(Settings(root, root / "jobs"))
             replies = [b"sha1\n", ("a" * 40 + "\n").encode(), b"", b" M README.md\n"]
-            with patch.dict(os.environ, {"LAW_OC": "fixture-sensitive", "GIT_CONFIG_COUNT": "1", "GH_TOKEN": "fixture-sensitive"}), patch("kapa_mcp.readers._capture_git", side_effect=replies) as run:
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "LAW_OC": "fixture-sensitive",
+                        "GIT_CONFIG_COUNT": "1",
+                        "GH_TOKEN": "fixture-sensitive",
+                    },
+                ),
+                patch("kapa_mcp.readers._capture_git", side_effect=replies) as run,
+            ):
                 state = catalog._git_state("kapa_skills")
             self.assertEqual(state["revision"], "a" * 40)
             self.assertTrue(state["dirty"])
@@ -958,49 +1637,82 @@ class GitStateTests(unittest.TestCase):
             root = Path(tmp)
             (root / "kapa_skills/.git").mkdir(parents=True)
             catalog = Catalog(Settings(root, root / "jobs"))
-            with patch("kapa_mcp.readers._capture_git", side_effect=OSError("sensitive diagnostic " + tmp)):
+            with patch(
+                "kapa_mcp.readers._capture_git",
+                side_effect=OSError("sensitive diagnostic " + tmp),
+            ):
                 result = catalog._git_state("kapa_skills")
             self.assertIsNone(result["revision"])
             self.assertIsNone(result["dirty"])
             self.assertNotIn(tmp, json.dumps(result))
 
 
-
 _EXAM_1 = {
-    "subjects.json": json.dumps({"subjects": [{"folder": "civil_law", "name_ko": "민법", "aliases": ["민법"]}]}),
+    "subjects.json": json.dumps(
+        {"subjects": [{"folder": "civil_law", "name_ko": "민법", "aliases": ["민법"]}]}
+    ),
     "answers/answers.csv": "round,period,form,subject,number,answer\n37,1,A,민법,1,2\n37,1,A,민법,2,3\n",
     "docs/SOURCES.md": "# 출처\n",
     "civil_law/37/00.tex": "공통 지시문\n",
-    "civil_law/37/01.tex": ("%% kapa: exam=1 round=37 year=2026 period=1 subject=civil_law subject_ko=민법 seq=1 number=41\n"
-                            "%% source: Q-Net artlSeq=123 file=raw/question.pdf\n%% conversion: fixture; review=pending; flags=none\n"
-                            "\\begin{question}{41}\n미불용지 보상 법원\n\\answer{2}\n\\end{question}\n"),
-    "civil_law/37/02.tex": ("%% kapa: exam=1 round=37 year=2026 period=1 subject=civil_law subject_ko=민법 seq=2 number=42\n"
-                            "\\begin{question}{42}\n미불용지\n\\answer{3}\n\\end{question}\n"),
+    "civil_law/37/01.tex": (
+        "%% kapa: exam=1 round=37 year=2026 period=1 subject=civil_law subject_ko=민법 seq=1 number=41\n"
+        "%% source: Q-Net artlSeq=123 file=raw/question.pdf\n%% conversion: fixture; review=pending; flags=none\n"
+        "\\begin{question}{41}\n미불용지 보상 법원\n\\answer{2}\n\\end{question}\n"
+    ),
+    "civil_law/37/02.tex": (
+        "%% kapa: exam=1 round=37 year=2026 period=1 subject=civil_law subject_ko=민법 seq=2 number=42\n"
+        "\\begin{question}{42}\n미불용지\n\\answer{3}\n\\end{question}\n"
+    ),
     "revised/README.md": "개정 대장 안내\n",
 }
 _EXAM_2 = {
-    "subjects.json": json.dumps({"subjects": [{"folder": "appraisal_practice", "name_ko": "감정평가실무", "aliases": ["실무"]}]}),
+    "subjects.json": json.dumps(
+        {
+            "subjects": [
+                {
+                    "folder": "appraisal_practice",
+                    "name_ko": "감정평가실무",
+                    "aliases": ["실무"],
+                }
+            ]
+        }
+    ),
     "docs/SOURCES.md": "# 2차 출처\n",
     "appraisal_practice/36/00.tex": "공통 지시문 2차\n",
-    "appraisal_practice/36/02.tex": ("%% kapa: exam=2 round=36 period=1 subject=appraisal_practice subject_ko=감정평가실무 seq=2 points=30\n"
-                                     "\\begin{longquestion}{【문제 2】}\n표 \\\\ \\hline 미불용지 물음\n\\end{longquestion}\n"),
+    "appraisal_practice/36/02.tex": (
+        "%% kapa: exam=2 round=36 period=1 subject=appraisal_practice subject_ko=감정평가실무 seq=2 points=30\n"
+        "\\begin{longquestion}{【문제 2】}\n표 \\\\ \\hline 미불용지 물음\n\\end{longquestion}\n"
+    ),
 }
 
 
 def _exam_workspace(workspace):
     """kapa_exam/{first,second,shared} plus skills and knowledge Git fixtures."""
-    files = {"shared/tools/build.py": "# builder\n", "shared/latex/kapa-exam.sty": "% style\n",
-             "shared/manifest.json": "{}", "publishing/README.md": "# publishing\n",
-             "first/tools/build.py": "# shim\n", "second/tools/build.py": "# shim\n", "README.md": "# kapa_exam\n"}
+    files = {
+        "shared/tools/build.py": "# builder\n",
+        "shared/latex/kapa-exam.sty": "% style\n",
+        "shared/manifest.json": "{}",
+        "publishing/README.md": "# publishing\n",
+        "first/tools/build.py": "# shim\n",
+        "second/tools/build.py": "# shim\n",
+        "README.md": "# kapa_exam\n",
+    }
     files.update({"first/" + k: v for k, v in _EXAM_1.items()})
     files.update({"second/" + k: v for k, v in _EXAM_2.items()})
     _git_fixture(workspace / "kapa_exam", files)
     pin = _git_fixture(workspace / "kapa_skills", {"README.md": "skills fixture\n"})
-    _git_fixture(workspace / "kapa_knowledge", {"deps.lock": json.dumps({"kapa_skills": {"commit": pin}})})
+    _git_fixture(
+        workspace / "kapa_knowledge",
+        {"deps.lock": json.dumps({"kapa_skills": {"commit": pin}})},
+    )
 
 
 class ExamLayoutReaderTests(unittest.TestCase):
-    IDS = ("edu/1/civil_law/37/01", "edu/1/civil_law/37/02", "edu/2/appraisal_practice/36/02")
+    IDS = (
+        "edu/1/civil_law/37/01",
+        "edu/1/civil_law/37/02",
+        "edu/2/appraisal_practice/36/02",
+    )
 
     def setUp(self):
         self.temp = GitTemporaryDirectory()
@@ -1026,11 +1738,17 @@ class ExamLayoutReaderTests(unittest.TestCase):
         self.assertEqual(first["answer"]["row"]["answer"], "2")
         self.assertEqual(first["common_document_id"], "kapa_edu_1:civil_law/37/00.tex")
         self.assertEqual(first["content"], _EXAM_1["civil_law/37/01.tex"])
-        self.assertEqual([item["id"] for item in catalog.search_questions(exam=2)["items"]], [self.IDS[2]])
+        self.assertEqual(
+            [item["id"] for item in catalog.search_questions(exam=2)["items"]],
+            [self.IDS[2]],
+        )
 
     def test_states_name_physical_checkout(self):
         state = self.catalog()._git_state("kapa_edu_2")
-        self.assertEqual(state["checkout"], {"repo": "kapa_exam", "path": "second", "layout": DEFAULT_LAYOUT})
+        self.assertEqual(
+            state["checkout"],
+            {"repo": "kapa_exam", "path": "second", "layout": DEFAULT_LAYOUT},
+        )
         self.assertTrue(state["content_head_verified"])
         self.assertFalse(state["dirty"])
         repos = self.catalog().list_repositories()["repositories"]
@@ -1039,18 +1757,33 @@ class ExamLayoutReaderTests(unittest.TestCase):
 
     def test_document_ids_keep_logical_aliases_and_reject_shared_paths(self):
         catalog = self.catalog()
-        self.assertEqual(catalog.read_document("kapa_edu_1:docs/SOURCES.md")["content"], "# 출처\n")
-        self.assertEqual(catalog.read_document("kapa_edu_2:subjects.json")["content"], _EXAM_2["subjects.json"])
-        for document_id in ("kapa_edu_1:../shared/tools/build.py", "kapa_edu_1:tools/build.py",
-                            "kapa_edu_1:latex/kapa-exam.sty", "kapa_exam:first/subjects.json",
-                            "kapa_exam:shared/manifest.json", "kapa_edu_1:first/subjects.json",
-                            "kapa_edu_2:../publishing/README.md", "kapa_edu_1:revised/README.md"):
+        self.assertEqual(
+            catalog.read_document("kapa_edu_1:docs/SOURCES.md")["content"], "# 출처\n"
+        )
+        self.assertEqual(
+            catalog.read_document("kapa_edu_2:subjects.json")["content"],
+            _EXAM_2["subjects.json"],
+        )
+        for document_id in (
+            "kapa_edu_1:../shared/tools/build.py",
+            "kapa_edu_1:tools/build.py",
+            "kapa_edu_1:latex/kapa-exam.sty",
+            "kapa_exam:first/subjects.json",
+            "kapa_exam:shared/manifest.json",
+            "kapa_edu_1:first/subjects.json",
+            "kapa_edu_2:../publishing/README.md",
+            "kapa_edu_1:revised/README.md",
+        ):
             with self.subTest(document_id=document_id), self.assertRaises(ValueError):
                 catalog.read_document(document_id)
 
     def test_dirty_state_is_scoped_to_exam_root(self):
-        (self.workspace / "kapa_exam/publishing/README.md").write_text("# changed\n", encoding="utf-8")
-        (self.workspace / "kapa_exam/second/docs/SOURCES.md").write_text("# changed\n", encoding="utf-8")
+        (self.workspace / "kapa_exam/publishing/README.md").write_text(
+            "# changed\n", encoding="utf-8"
+        )
+        (self.workspace / "kapa_exam/second/docs/SOURCES.md").write_text(
+            "# changed\n", encoding="utf-8"
+        )
         result = self.catalog().read_question(self.IDS[0])
         self.assertTrue(result["head_verified"])
         self.assertFalse(result["dirty"])
@@ -1059,7 +1792,9 @@ class ExamLayoutReaderTests(unittest.TestCase):
 
     def test_old_edu_checkouts_are_never_read(self):
         workspace = self.root / "old"
-        _git_fixture(workspace / "kapa_edu_1", {**_EXAM_1, "tools/build.py": "# builder\n"})
+        _git_fixture(
+            workspace / "kapa_edu_1", {**_EXAM_1, "tools/build.py": "# builder\n"}
+        )
         _git_fixture(workspace / "kapa_knowledge", {"deps.lock": "{}"})
         # A workspace with only the removed kapa_edu_1 checkout must not fall back to it.
         catalog = Catalog(Settings(workspace, self.root / "jobs"))
@@ -1071,15 +1806,23 @@ class ExamLayoutReaderTests(unittest.TestCase):
 
     def test_evidence_bundles_capture_logical_sources(self):
         from kapa_mcp.workflow import WorkflowManager
+
         catalog = self.catalog()
         snapshot = catalog.capture_evidence(question_ids=list(self.IDS))
         self.assertTrue(snapshot["reproducible"], snapshot["missing_items"])
-        self.assertIn("kapa_edu_1:answers/answers.csv", [s["document_id"] for s in snapshot["sources"]])
+        self.assertIn(
+            "kapa_edu_1:answers/answers.csv",
+            [s["document_id"] for s in snapshot["sources"]],
+        )
         manager = WorkflowManager(self.settings, catalog)
         bundle = manager.create_bundle("layout replay", question_ids=list(self.IDS))
         self.assertTrue(manager.validate_bundle(bundle["bundle_id"])["valid"])
-        (self.workspace / "kapa_exam/first/civil_law/37/01.tex").write_text("changed\n", encoding="utf-8")
-        changed = WorkflowManager(self.settings, self.catalog()).validate_bundle(bundle["bundle_id"])
+        (self.workspace / "kapa_exam/first/civil_law/37/01.tex").write_text(
+            "changed\n", encoding="utf-8"
+        )
+        changed = WorkflowManager(self.settings, self.catalog()).validate_bundle(
+            bundle["bundle_id"]
+        )
         self.assertFalse(changed["valid"])
         self.assertTrue(changed["stale"])
 
@@ -1088,13 +1831,24 @@ class GitCaptureTests(unittest.TestCase):
     def test_stdout_cap_is_enforced_while_child_is_running_and_child_reaped(self):
         children = []
         real_popen = subprocess.Popen
+
         def launch(*args, **kwargs):
             child = real_popen(*args, **kwargs)
             children.append(child)
             return child
-        command = [sys.executable, "-I", "-B", "-c", "import sys,time; sys.stdout.buffer.write(b'x'*1000000); sys.stdout.flush(); time.sleep(30)"]
+
+        command = [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            "import sys,time; sys.stdout.buffer.write(b'x'*1000000); sys.stdout.flush(); time.sleep(30)",
+        ]
         start = time.monotonic()
-        with patch("kapa_mcp.readers.MAX_BYTES", 4096), patch("kapa_mcp.readers.subprocess.Popen", side_effect=launch):
+        with (
+            patch("kapa_mcp.readers.MAX_BYTES", 4096),
+            patch("kapa_mcp.readers.subprocess.Popen", side_effect=launch),
+        ):
             with self.assertRaisesRegex(ValueError, "stdout exceeds"):
                 _capture_git(command, dict(os.environ))
         self.assertLess(time.monotonic() - start, 5)
@@ -1104,21 +1858,38 @@ class GitCaptureTests(unittest.TestCase):
     def test_timeout_covers_no_output_child_and_reaps_it(self):
         children = []
         real_popen = subprocess.Popen
+
         def launch(*args, **kwargs):
             child = real_popen(*args, **kwargs)
             children.append(child)
             return child
+
         start = time.monotonic()
-        with patch("kapa_mcp.readers.GIT_TIMEOUT", 0.15), patch("kapa_mcp.readers.subprocess.Popen", side_effect=launch):
+        with (
+            patch("kapa_mcp.readers.GIT_TIMEOUT", 0.15),
+            patch("kapa_mcp.readers.subprocess.Popen", side_effect=launch),
+        ):
             with self.assertRaisesRegex(ValueError, "timed out"):
-                _capture_git([sys.executable, "-I", "-B", "-c", "import time; time.sleep(30)"], dict(os.environ))
+                _capture_git(
+                    [sys.executable, "-I", "-B", "-c", "import time; time.sleep(30)"],
+                    dict(os.environ),
+                )
         self.assertLess(time.monotonic() - start, 5)
         self.assertIsNotNone(children[0].poll())
         self.assertTrue(children[0].stdout.closed)
 
     def test_exact_capture_limit_is_allowed(self):
         with patch("kapa_mcp.readers.MAX_BYTES", 4096):
-            output = _capture_git([sys.executable, "-I", "-B", "-c", "import sys; sys.stdout.buffer.write(b'x'*4096)"], dict(os.environ))
+            output = _capture_git(
+                [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    "-c",
+                    "import sys; sys.stdout.buffer.write(b'x'*4096)",
+                ],
+                dict(os.environ),
+            )
         self.assertEqual(output, b"x" * 4096)
 
 

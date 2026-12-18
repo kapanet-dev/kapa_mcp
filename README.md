@@ -306,3 +306,9 @@ Windows XeTeX의 PDF backend 실행에 필요한 `COMSPEC`은 호출자가 제�
 공식 참고: [Python SDK](https://github.com/modelcontextprotocol/python-sdk),
 [v2 마이그레이션](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/migration.md),
 [uv GitHub Actions 연동](https://docs.astral.sh/uv/guides/integration/github/).
+
+## Python 코드 검사
+
+Git과 uv가 설치된 저장소 루트에서 Bash 또는 Git Bash로 `bash tools/check_ruff.sh`를 실행합니다. 기존 CI의 Ubuntu 테스트와 같은 Ruff 0.14.10으로 lint와 포맷을 검사합니다. 두 검사 모두 `--isolated --target-version py312`를 사용합니다.
+
+`git ls-files`로 변경 여부와 무관하게 추적 중인 모든 `.py`와 `.pyi`를 찾습니다. 새 파일은 먼저 Git에 추가하세요. 현재 별도 생성물이나 동결판 Python 파일은 없습니다. [배포 절차](docs/RELEASING.md)에 따라 허브 원문과 SHA-256이 일치해야 하는 `tools/vendor/marketplace_v2.py`만 제외합니다. 생성기와 테스트도 검사합니다.

@@ -11,7 +11,14 @@ import unittest
 
 _HERE = Path(__file__).resolve().parent
 # Works whether this test sits in tests/ or next to the tool in tools/.
-TOOL = next(p for p in (_HERE / "changelog_fragments.py", _HERE.parent / "tools" / "changelog_fragments.py") if p.is_file())
+TOOL = next(
+    p
+    for p in (
+        _HERE / "changelog_fragments.py",
+        _HERE.parent / "tools" / "changelog_fragments.py",
+    )
+    if p.is_file()
+)
 
 
 class ChangelogFragmentsTest(unittest.TestCase):
@@ -27,7 +34,9 @@ class ChangelogFragmentsTest(unittest.TestCase):
     def run_tool(self, *args):
         return subprocess.run(
             [sys.executable, "-I", "-B", str(self.tool), *args],
-            cwd=self.root, capture_output=True, timeout=10,
+            cwd=self.root,
+            capture_output=True,
+            timeout=10,
         )
 
     def test_check_rejects_invalid_names_and_content(self):
@@ -58,7 +67,9 @@ class ChangelogFragmentsTest(unittest.TestCase):
     def test_preview_orders_files_and_ignores_readme(self):
         (self.changes / "README.md").write_bytes(b"# Ignored\r\n")
         (self.changes / "z-last.md").write_bytes(b"- Last")
-        (self.changes / ("0" + "a" * 79 + ".md")).write_bytes(b"- First\n  Continued\n- Second\n")
+        (self.changes / ("0" + "a" * 79 + ".md")).write_bytes(
+            b"- First\n  Continued\n- Second\n"
+        )
         check = self.run_tool("--check")
         self.assertEqual(check.returncode, 0, check.stderr)
         preview = self.run_tool("--preview")
@@ -68,7 +79,9 @@ class ChangelogFragmentsTest(unittest.TestCase):
         self.assertFalse(self.changelog.exists())
 
     def test_collect_appends_to_list_preserving_bytes_and_removes_only_fragments(self):
-        before = "# 변경 기록\r\n\r\n## [Unreleased]\r\n\r\n- 기존  \r\n  계속\r\n".encode()
+        before = (
+            "# 변경 기록\r\n\r\n## [Unreleased]\r\n\r\n- 기존  \r\n  계속\r\n".encode()
+        )
         after = b"\r\n[link]: /somewhere\r\n\r\n## [0.1.0]\n\n- Older release"
         self.changelog.write_bytes(before + after)
         (self.changes / "z-last.md").write_bytes(b"- Last\n")
@@ -116,10 +129,14 @@ class ChangelogFragmentsTest(unittest.TestCase):
                 fragment.write_bytes(b"- New\n")
                 result = self.run_tool("--collect")
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(self.changelog.read_bytes(), before + b"- New\n" + after)
+                self.assertEqual(
+                    self.changelog.read_bytes(), before + b"- New\n" + after
+                )
 
     def test_collect_keeps_indented_heading_with_existing_bullet(self):
-        before = b"## [Unreleased]\n\n- Existing\n  ## Detail\n  Still part of the entry.\n"
+        before = (
+            b"## [Unreleased]\n\n- Existing\n  ## Detail\n  Still part of the entry.\n"
+        )
         after = b"\n## [0.1.0]\n\n- Older release\n"
         self.changelog.write_bytes(before + after)
         (self.changes / "one.md").write_bytes(b"- New\n")
@@ -156,7 +173,9 @@ class ChangelogFragmentsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(b"changes/bad.md:", result.stderr)
         self.assertEqual(self.changelog.read_bytes(), original)
-        self.assertEqual(sorted(path.name for path in self.changes.iterdir()), ["bad.md", "good.md"])
+        self.assertEqual(
+            sorted(path.name for path in self.changes.iterdir()), ["bad.md", "good.md"]
+        )
 
 
 if __name__ == "__main__":

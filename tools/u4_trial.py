@@ -15,6 +15,7 @@ of the same attempt may call `rehearse`; and the attempt can upload only one
 run), which is the only evidence promotion accepts. A cross-job design must instead pass
 a remote claim object with the same `claim(key, record) -> bool` contract.
 """
+
 import time
 from pathlib import Path
 from zipfile import ZipFile
@@ -23,11 +24,11 @@ from marketplace_stage import v2
 from promote_candidate import artifact, candidate_identity
 from stage_candidate import WF, check_identity, need
 
-AUTHORIZE_WF = '.github/workflows/authorize-u4.yml'
+AUTHORIZE_WF = ".github/workflows/authorize-u4.yml"
 
 
 def outside(ledger, directory):
-    root = getattr(ledger, 'root', None)
+    root = getattr(ledger, "root", None)
     if root is None:
         return True
     root, directory = Path(root).resolve(), Path(directory).resolve()
@@ -39,22 +40,31 @@ def rehearse(api, protected, run, attempt, directory, package, trial, ledger, no
 
     trial(row, assets, package, bound) runs once per payload row after the single-use claim.
     """
-    need(outside(ledger, directory), 'ledger inside trial directory')
-    c = protected['candidate']
-    archive, r = artifact(api, c, WF, 'candidate', directory)
+    need(outside(ledger, directory), "ledger inside trial directory")
+    c = protected["candidate"]
+    archive, r = artifact(api, c, WF, "candidate", directory)
     check_identity(c, candidate_identity(c, r), archive)
-    auth, _ = artifact(api, protected['issuer'], AUTHORIZE_WF, 'authorization', directory)
+    auth, _ = artifact(
+        api, protected["issuer"], AUTHORIZE_WF, "authorization", directory
+    )
     with ZipFile(auth) as z:
-        need(z.namelist() == ['authorization.json'], 'authorization artifact contents')
-        grant = z.read('authorization.json')
-    assets = directory/'assets'
+        need(z.namelist() == ["authorization.json"], "authorization artifact contents")
+        grant = z.read("authorization.json")
+    assets = directory / "assets"
     assets.mkdir()
     with ZipFile(archive) as z:
-        payload = z.read('payload.v2.json')
+        payload = z.read("payload.v2.json")
         # Only names the validated payload declares (safe file names) leave the archive.
-        for name in v2.validate(payload)['files']:
-            (assets/name).write_bytes(z.read('B/'+name))
+        for name in v2.validate(payload)["files"]:
+            (assets / name).write_bytes(z.read("B/" + name))
     bound = v2.binding(payload, c, v2.sha(package), assets)
-    v2.consume_trial(grant, protected['authorization_sha256'], bound, run, attempt,
-                     int(time.time()) if now is None else now, ledger)
-    return {row: trial(row, assets, package, bound) for row in sorted(bound['rows'])}
+    v2.consume_trial(
+        grant,
+        protected["authorization_sha256"],
+        bound,
+        run,
+        attempt,
+        int(time.time()) if now is None else now,
+        ledger,
+    )
+    return {row: trial(row, assets, package, bound) for row in sorted(bound["rows"])}

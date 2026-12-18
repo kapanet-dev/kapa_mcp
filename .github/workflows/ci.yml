@@ -95,6 +95,9 @@ jobs:
           version: '0.11.14'
           enable-cache: true
           cache-dependency-glob: uv.lock
+      - name: Check all tracked Python with Ruff
+        if: matrix.os == 'ubuntu-latest'
+        run: bash tools/check_ruff.sh
       - name: Install locked package and test dependencies
         run: uv sync --locked --extra test --python 3.12
       - name: Run synthetic fixture tests

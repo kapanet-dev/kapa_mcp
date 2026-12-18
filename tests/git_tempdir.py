@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Cleanup for synthetic Git repositories on Windows."""
+
 import os
 import shutil
 import stat

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Force first-use lock interleavings without relying on scheduler luck."""
+
 import os
 from concurrent.futures import ThreadPoolExecutor
 import threading
@@ -12,7 +13,7 @@ from kapa_mcp.workflow import WorkflowManager
 
 
 def test_empty_lock_initialization_is_serialized(tmp_path):
-    settings = Settings(workspace=tmp_path, jobs_dir=tmp_path / 'jobs')
+    settings = Settings(workspace=tmp_path, jobs_dir=tmp_path / "jobs")
     owner, contender = [WorkflowManager(settings, Catalog(settings)) for _ in range(2)]
     observed_empty = threading.Event()
     owner_locked = threading.Event()
@@ -23,7 +24,10 @@ def test_empty_lock_initialization_is_serialized(tmp_path):
 
     def delayed_fstat(descriptor):
         info = real_fstat(descriptor)
-        if threading.current_thread().name.startswith('contender') and not observed_empty.is_set():
+        if (
+            threading.current_thread().name.startswith("contender")
+            and not observed_empty.is_set()
+        ):
             assert info.st_size == 0
             observed_empty.set()
             assert owner_locked.wait(10)
@@ -37,9 +41,11 @@ def test_empty_lock_initialization_is_serialized(tmp_path):
         with contender._storage_lock():
             entered.set()
 
-    with patch('kapa_mcp.workflow.os.fstat', side_effect=delayed_fstat), \
-            patch('kapa_mcp.workflow.time.sleep', side_effect=observe_retry):
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix='contender') as pool:
+    with (
+        patch("kapa_mcp.workflow.os.fstat", side_effect=delayed_fstat),
+        patch("kapa_mcp.workflow.time.sleep", side_effect=observe_retry),
+    ):
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="contender") as pool:
             future = pool.submit(acquire)
             try:
                 assert observed_empty.wait(10)
@@ -52,4 +58,4 @@ def test_empty_lock_initialization_is_serialized(tmp_path):
                 owner_locked.set()
             future.result(timeout=10)
     assert entered.is_set()
-    assert (owner.root / '.lock').read_bytes() == b'0'
+    assert (owner.root / ".lock").read_bytes() == b"0"

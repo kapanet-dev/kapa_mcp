@@ -36,7 +36,9 @@ def validate_fragment(data: bytes) -> str:
             continue
         if number > 1 and line.startswith("  ") and line.strip():
             continue
-        raise ValueError(f"line {number}: expected a nonempty '- ' bullet or indented continuation")
+        raise ValueError(
+            f"line {number}: expected a nonempty '- ' bullet or indented continuation"
+        )
     return text
 
 
@@ -55,7 +57,9 @@ def read_fragments(directory: Path) -> tuple[list[tuple[Path, str]], list[str]]:
             continue
         try:
             if not FRAGMENT_NAME.fullmatch(path.name):
-                raise ValueError("expected <slug>.md (1–80 lowercase letters, digits, '.', '_' or '-')")
+                raise ValueError(
+                    "expected <slug>.md (1–80 lowercase letters, digits, '.', '_' or '-')"
+                )
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode) or is_link(info):
                 raise ValueError("expected a regular file, not a link")
@@ -168,8 +172,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     command = parser.add_mutually_exclusive_group(required=True)
     command.add_argument("--check", action="store_true", help="validate fragments")
-    command.add_argument("--preview", action="store_true", help="print the assembled bullets")
-    command.add_argument("--collect", action="store_true", help="append bullets to Unreleased and remove fragments")
+    command.add_argument(
+        "--preview", action="store_true", help="print the assembled bullets"
+    )
+    command.add_argument(
+        "--collect",
+        action="store_true",
+        help="append bullets to Unreleased and remove fragments",
+    )
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
 
@@ -180,7 +190,9 @@ def main() -> int:
             return 1
         if args.check:
             return 0
-        bullets = "".join(text.removesuffix("\n") + "\n" for _, text in fragments).encode("utf-8")
+        bullets = "".join(
+            text.removesuffix("\n") + "\n" for _, text in fragments
+        ).encode("utf-8")
         if args.preview:
             sys.stdout.buffer.write(bullets)
             return 0
