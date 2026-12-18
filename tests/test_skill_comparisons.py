@@ -55,6 +55,7 @@ def pilot(tmp_path, monkeypatch):
               " 부 칙 <법률 제123호, 2008. 10. 17.> ① 본문이다. 다만, 다른 공포 묶음이다.\n")
     source_hash = hashlib.sha256(save(skills, ADDENDUM, source).read_bytes()).hexdigest()
     save(skills, "00-kapa-start/SKILL.md", f"[Workflow](../{WORKFLOW})\n[Practitioner](../docs/PRACTITIONER.md)\n")
+    save(skills, COMPENSATION, "Compensation chain\n")
     save(skills, WORKFLOW, "[Land](../../../docs/comparisons/land.md)\n")
     save(skills, "docs/PRACTITIONER.md", "[Land](comparisons/land.md)\n")
     pin = commit(skills)
@@ -131,6 +132,11 @@ def test_navigation_and_exact_source_range(pilot):
     assert first["next_offset"] == 5 and "next_cursor" not in first
     assert "(comparisons/land.md)" in guide["content"]
     assert PAGE in catalog.read_skill_page(candidate["workflow_id"], revision)["content"]
+    chain = candidate["compensation_workflow_id"]
+    assert chain == f"kapa_skills:{COMPENSATION}"
+    assert "Compensation chain" in catalog.read_skill_page(chain, revision)["content"]
+    for other in ENTRY_DOCUMENTS[1:]:
+        assert catalog.read_skill_page(other, revision)["status"] == "withheld"
     assert candidate["page_id"] == PAGE_ID
     assert "`addendum.selected`" in catalog.read_skill_page(PAGE_ID, revision)["content"]
     response = catalog.read_skill_evidence("addendum.selected", revision)

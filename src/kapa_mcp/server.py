@@ -23,9 +23,10 @@ Read supplemental catalog material IDs (faq/*, identity-hold/*, law/<id>@<sequen
 with kapa_read_material, not kapa_read_document. Metadata is not historical article text;
 FAQ entries are not formal interpretations and identity holds remain unresolved.
 For land comparisons, call kapa_get_comparisons separately; its results are navigation candidates only.
-Follow workflow-appraisal F1–F6 first; confirm advice versus an appraisal report and confirm
-or separate multiple purposes with the client. For compensation read workflow-compensation-chain
-before the asset rules: project law, special rules, applicable versions, then land compensation and [800].
+Use kapa_read_skill_page with the candidate's revision for Skills workflows:
+workflow_id (workflow-appraisal F1–F6) first; confirm advice vs report and clarify or separate
+purposes with the client. For compensation read compensation_workflow_id (workflow-compensation-chain)
+before asset rules: project law, special rules, applicable versions, land compensation, then [800].
 Read a returned comparison or practitioner page ID with kapa_read_skill_page(page_id, revision),
 using the returned skills revision. Use kapa_get_skill_relations for
 one-hop skills or comparison links (kapa_get_relations remains knowledge only). An other-purpose

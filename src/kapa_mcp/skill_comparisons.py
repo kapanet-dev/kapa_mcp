@@ -35,6 +35,15 @@ WORKFLOW = "appraisal-practice-standards/workflows/workflow-appraisal/SKILL.md"
 COMPENSATION = "laws/workflow-compensation-chain/SKILL.md"
 BLOB_URL = "https://github.com/kapanet-dev/kapa_skills/blob"
 REPO = "kapa_skills"
+NAVIGATION_IDS = {
+    "workflow_id": f"{REPO}:{WORKFLOW}",
+    "practitioner_id": f"{REPO}:{PRACTITIONER}",
+    "compensation_workflow_id": f"{REPO}:{COMPENSATION}",
+}
+PAGE_ID = f"{REPO}:{PAGE}"
+# Only the skills start page among the four fallback documents is readable here.
+READABLE_PAGES = {key: key.split(":", 1)[1]
+                  for key in (PAGE_ID, ENTRY_DOCUMENTS[0], *NAVIGATION_IDS.values())}
 PURPOSES = {
     "general": ("일반", "시가", "매도", "general", "market value"),
     "public-acquisition": ("취득", "수용", "public acquisition", "expropriation"),
@@ -645,7 +654,7 @@ class SkillComparisons:
         joined = locked == revision
         if not joined:
             warnings.append("knowledge_join_withheld: the knowledge lock does not verify this skills revision")
-        page_id = f"{REPO}:{asset['page']}"
+        page_id = PAGE_ID
         candidates = [{"page_id": page_id, "asset_candidates": [asset["asset_id"]],
                  "purpose_candidates": [{"id": u["id"], "purpose": u["purpose"], "label": u["label"],
                                          "coverage": u["coverage"], "intake": u["intake"]} for u in candidates],
@@ -656,8 +665,7 @@ class SkillComparisons:
                  "coverage": {u["purpose"]: u["coverage"] for u in candidates}, "revision": revision,
                  "source_revision": pin, "locked_revision": locked,
                  "knowledge_join_allowed": joined, "warnings": warnings,
-                 "workflow_id": f"{REPO}:{WORKFLOW}", "practitioner_id": f"{REPO}:{PRACTITIONER}",
-                 "compensation_workflow_id": f"{REPO}:{COMPENSATION}",
+                 **NAVIGATION_IDS,
                  "review": dict(asset["review"]), "legal_verified": False}]
 
         return {"comparisons": candidates, "status": "ok", "warnings": warnings,
@@ -669,9 +677,8 @@ class SkillComparisons:
         require(revision == skills.revision, "revision_changed")
         require(type(offset) is int and offset >= 0 and type(max_chars) is int
                 and 1 <= max_chars <= readers.MAX_CHARS, "invalid_page_range")
-        allowed = {f"{REPO}:{path}": path for path in (PAGE, PRACTITIONER, WORKFLOW, COMPENSATION, "00-kapa-start/SKILL.md")}
-        require(isinstance(page_id, str) and page_id in allowed, "unregistered_page")
-        path = allowed[page_id]
+        require(isinstance(page_id, str) and page_id in READABLE_PAGES, "unregistered_page")
+        path = READABLE_PAGES[page_id]
         if path == PAGE:
             pin, asset, _, _, _, _, _, page, sha = self.load(skills)
         else:
