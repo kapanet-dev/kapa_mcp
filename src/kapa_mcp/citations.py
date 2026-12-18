@@ -8,7 +8,7 @@ import io
 import re
 from typing import Literal
 
-from .readers import MAX_RESPONSE_BYTES, REPOS, content_kind
+from .readers import LAW_VERSION_ID, MAX_RESPONSE_BYTES, REPOS, content_kind
 
 TableFormat = Literal["markdown", "csv"]
 HEADERS = (
@@ -140,14 +140,14 @@ def _item_row(item, as_of, gaps):
 
     if identifier.startswith("law/"):
         kind = "판본 메타데이터"
-        sequence = re.fullmatch(r"law/[0-9]{6}@([0-9]+)", identifier)
+        sequence = LAW_VERSION_ID.fullmatch(identifier)
         if not sequence or item.get("kind") != "historical-version-metadata":
             raise ValueError("법령 판본 식별자가 올바르지 않습니다.")
         for entry in _list(item.get("entries")):
-            if _object(entry).get("lsiSeq") != sequence[1]:
+            if _object(entry).get("lsiSeq") != sequence[2]:
                 raise ValueError("판본 목록과 자료 ID가 다릅니다.")
             effective = _date(entry.get("efYd"), compact=True)
-            versions.append(f"목록 판본 {sequence[1]} · 시행일 {effective}")
+            versions.append(f"목록 판본 {sequence[2]} · 시행일 {effective}")
             if as_of != "미지정" and effective > as_of:
                 notes.append("기준일 이후 시행 판본")
             name = _label(entry.get("name"), "title")
