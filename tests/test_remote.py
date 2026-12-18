@@ -24,11 +24,24 @@ class HTTPConfigurationTests(unittest.TestCase):
     def test_http_startup_without_secret_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            env = {key: value for key, value in os.environ.items() if not key.startswith("KAPA_")}
-            env.update(KAPA_LAYOUT="kapa_exam-first-second-shared", KAPA_WORKSPACE=str(root), KAPA_JOBS_DIR=str(root / "jobs"),
-                       KAPA_TRANSPORT="streamable-http")
-            result = subprocess.run([sys.executable, "-I", "-B", "-m", "kapa_mcp"],
-                                    env=env, capture_output=True, text=True, timeout=15)
+            env = {
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith("KAPA_")
+            }
+            env.update(
+                KAPA_LAYOUT="kapa_exam-first-second-shared",
+                KAPA_WORKSPACE=str(root),
+                KAPA_JOBS_DIR=str(root / "jobs"),
+                KAPA_TRANSPORT="streamable-http",
+            )
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", "-m", "kapa_mcp"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, "")
             self.assertIn("KAPA_HTTP_TOKEN", result.stderr)
@@ -58,21 +71,39 @@ class LoopbackTests(unittest.IsolatedAsyncioTestCase):
             root = Path(directory).resolve()
             for alias in ("kapa_exam", "kapa_skills", "kapa_knowledge"):
                 (root / alias).mkdir()
-            (root / "kapa_skills" / "README.md").write_text("Synthetic private source", encoding="utf-8")
+            (root / "kapa_skills" / "README.md").write_text(
+                "Synthetic private source", encoding="utf-8"
+            )
             with socket.socket() as probe:
                 probe.bind(("127.0.0.1", 0))
                 port = probe.getsockname()[1]
             token = secrets.token_urlsafe(32)
-            env = {key: value for key, value in os.environ.items() if not key.startswith("KAPA_")}
-            env.update(KAPA_LAYOUT="kapa_exam-first-second-shared", KAPA_WORKSPACE=str(root), KAPA_JOBS_DIR=str(root / "jobs"),
-                       KAPA_TRANSPORT="streamable-http", KAPA_HTTP_PORT=str(port), KAPA_HTTP_TOKEN=token)
+            env = {
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith("KAPA_")
+            }
+            env.update(
+                KAPA_LAYOUT="kapa_exam-first-second-shared",
+                KAPA_WORKSPACE=str(root),
+                KAPA_JOBS_DIR=str(root / "jobs"),
+                KAPA_TRANSPORT="streamable-http",
+                KAPA_HTTP_PORT=str(port),
+                KAPA_HTTP_TOKEN=token,
+            )
             with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
-                proc = subprocess.Popen([sys.executable, "-I", "-B", "-m", "kapa_mcp"],
-                                        env=env, stdout=output, stderr=errors)
+                proc = subprocess.Popen(
+                    [sys.executable, "-I", "-B", "-m", "kapa_mcp"],
+                    env=env,
+                    stdout=output,
+                    stderr=errors,
+                )
                 try:
                     url = f"http://127.0.0.1:{port}/mcp"
                     async with asyncio.timeout(25):
-                        async with httpx2.AsyncClient(trust_env=False, timeout=2) as http:
+                        async with httpx2.AsyncClient(
+                            trust_env=False, timeout=2
+                        ) as http:
                             for attempt in range(100):
                                 try:
                                     response = await http.get(url)
@@ -86,35 +117,69 @@ class LoopbackTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(response.status_code, 401)
                             auth = {"Authorization": f"Bearer {token}"}
                             for method in ("GET", "POST", "DELETE"):
-                                response = await http.request(method, url, headers={"Authorization": "Bearer wrong"})
+                                response = await http.request(
+                                    method,
+                                    url,
+                                    headers={"Authorization": "Bearer wrong"},
+                                )
                                 self.assertEqual(response.status_code, 401)
-                            response = await http.get(url, headers={**auth, "Host": "attacker.invalid"})
+                            response = await http.get(
+                                url, headers={**auth, "Host": "attacker.invalid"}
+                            )
                             self.assertEqual(response.status_code, 421)
-                            response = await http.get(url, headers={**auth, "Origin": "https://attacker.invalid"})
+                            response = await http.get(
+                                url,
+                                headers={**auth, "Origin": "https://attacker.invalid"},
+                            )
                             self.assertEqual(response.status_code, 403)
-                            response = await http.get(url, headers={**auth, "Origin": "null"})
+                            response = await http.get(
+                                url, headers={**auth, "Origin": "null"}
+                            )
                             self.assertEqual(response.status_code, 403)
-                            response = await http.get(url + "?access_token=" + token, headers=auth)
+                            response = await http.get(
+                                url + "?access_token=" + token, headers=auth
+                            )
                             self.assertEqual(response.status_code, 400)
-                            response = await http.get(url, headers=[("Authorization", f"Bearer {token}"),
-                                                                 ("Authorization", f"Bearer {token}")])
+                            response = await http.get(
+                                url,
+                                headers=[
+                                    ("Authorization", f"Bearer {token}"),
+                                    ("Authorization", f"Bearer {token}"),
+                                ],
+                            )
                             self.assertEqual(response.status_code, 401)
-                        async with httpx2.AsyncClient(headers={**auth, "Origin": f"http://127.0.0.1:{port}"},
-                                                     trust_env=False) as http:
+                        async with httpx2.AsyncClient(
+                            headers={**auth, "Origin": f"http://127.0.0.1:{port}"},
+                            trust_env=False,
+                        ) as http:
                             # Official SDK transport sends real initialize + initialized.
-                            async with Client(streamable_http_client(url, http_client=http),
-                                              mode="legacy", read_timeout_seconds=10) as client:
+                            async with Client(
+                                streamable_http_client(url, http_client=http),
+                                mode="legacy",
+                                read_timeout_seconds=10,
+                            ) as client:
                                 self.assertEqual(client.server_info.name, "kapa-mcp")
                                 self.assertIsNotNone(client.protocol_version)
                                 listed = await client.list_tools()
-                                self.assertIn("kapa_list_repositories", {t.name for t in listed.tools})
-                                result = await client.call_tool("kapa_list_repositories", {})
+                                self.assertIn(
+                                    "kapa_list_repositories",
+                                    {t.name for t in listed.tools},
+                                )
+                                result = await client.call_tool(
+                                    "kapa_list_repositories", {}
+                                )
                                 self.assertFalse(result.is_error)
-                                self.assertIsInstance(json.loads(result.content[0].text), dict)
-                                result = await client.call_tool("kapa_read_document", {
-                                    "document_id": "kapa_skills:README.md"})
+                                self.assertIsInstance(
+                                    json.loads(result.content[0].text), dict
+                                )
+                                result = await client.call_tool(
+                                    "kapa_read_document",
+                                    {"document_id": "kapa_skills:README.md"},
+                                )
                                 self.assertFalse(result.is_error)
-                                self.assertIn("Synthetic private source", result.content[0].text)
+                                self.assertIn(
+                                    "Synthetic private source", result.content[0].text
+                                )
                 finally:
                     proc.terminate()
                     await asyncio.to_thread(proc.wait, timeout=10)

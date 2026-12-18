@@ -4,7 +4,9 @@
 import re
 
 
-QUESTION_ID = re.compile(r"edu/([12])/([a-z][a-z0-9_]{0,63})/([1-9][0-9]{0,2})/([0-9]{2})\Z")
+QUESTION_ID = re.compile(
+    r"edu/([12])/([a-z][a-z0-9_]{0,63})/([1-9][0-9]{0,2})/([0-9]{2})\Z"
+)
 MAX_QUESTIONS = 100
 MAX_ROUNDS = 10
 
@@ -40,12 +42,12 @@ def renumber(text, number, exam):
     if match[1] != expected or not re.fullmatch(label, match[2]):
         raise ValueError("Unsupported question numbering format")
     replacement = str(number) if exam == 1 else f"【문제 {number}】"
-    return text[:match.start(2)] + replacement + text[match.end(2):]
+    return text[: match.start(2)] + replacement + text[match.end(2) :]
 
 
 # Loaded only inside an owned snapshot. All paths are fixed by this adapter;
 # use the reviewed upstream preflight and compile_tex without its CLI selector.
-DRIVER = '''# SPDX-License-Identifier: AGPL-3.0-only
+DRIVER = """# SPDX-License-Identifier: AGPL-3.0-only
 import pathlib, runpy, sys
 root = pathlib.Path(__file__).resolve().parent
 build = runpy.run_path(str(root / 'tools' / 'build.py'))
@@ -58,4 +60,4 @@ tex.write_bytes((root / 'selection.tex').read_bytes())
 ok, errors, missing = build['compile_tex'](tex, out)
 print('OK' if ok else 'FAIL', *errors, sep='\\n')
 sys.exit(0 if ok else 1)
-'''
+"""

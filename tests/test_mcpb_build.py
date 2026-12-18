@@ -18,14 +18,33 @@ BUILDER = runpy.run_path(str(ROOT / "scripts" / "build_mcpb.py"))
 
 @pytest.mark.parametrize("is_rc", [False, True], ids=["stable", "release-candidate"])
 def test_deterministic_bundle_and_registry_metadata(tmp_path, is_rc):
-    tracked = subprocess.check_output(
-        ["git", "-c", f"safe.directory={ROOT.as_posix()}", "-C", str(ROOT),
-         "ls-files", "--cached", "-z", "--", "src/kapa_mcp/"],
-    ).decode("utf-8").split("\0")
+    tracked = (
+        subprocess.check_output(
+            [
+                "git",
+                "-c",
+                f"safe.directory={ROOT.as_posix()}",
+                "-C",
+                str(ROOT),
+                "ls-files",
+                "--cached",
+                "-z",
+                "--",
+                "src/kapa_mcp/",
+            ],
+        )
+        .decode("utf-8")
+        .split("\0")
+    )
     package_files = {name for name in tracked if name}
     assert package_files
     expected = package_files | {
-        "LICENSE", "NOTICE", "manifest.json", "mcpb_stdio.py", "pyproject.toml", "uv.lock",
+        "LICENSE",
+        "NOTICE",
+        "manifest.json",
+        "mcpb_stdio.py",
+        "pyproject.toml",
+        "uv.lock",
     }
     root = tmp_path / "checkout"
     for name in (*BUILDER["FILES"], "server.json"):
@@ -34,16 +53,24 @@ def test_deterministic_bundle_and_registry_metadata(tmp_path, is_rc):
         target.write_bytes((ROOT / name).read_bytes())
     if is_rc:
         project_file = root / "pyproject.toml"
-        python_version = tomllib.loads(project_file.read_text(encoding="utf-8"))["project"]["version"]
+        python_version = tomllib.loads(project_file.read_text(encoding="utf-8"))[
+            "project"
+        ]["version"]
         release = "99.88.77-rc.3"
         pep440 = "99.88.77rc3"
-        for name, prefix in (("pyproject.toml", ""), ("uv.lock", 'name = "kapa-mcp"\n')):
+        for name, prefix in (
+            ("pyproject.toml", ""),
+            ("uv.lock", 'name = "kapa-mcp"\n'),
+        ):
             path = root / name
             text = path.read_text(encoding="utf-8")
             old = f'{prefix}version = "{python_version}"'
             assert old in text
-            path.write_text(text.replace(old, f'{prefix}version = "{pep440}"', 1),
-                            encoding="utf-8", newline="\n")
+            path.write_text(
+                text.replace(old, f'{prefix}version = "{pep440}"', 1),
+                encoding="utf-8",
+                newline="\n",
+            )
         for name in ("manifest.json", "server.json"):
             path = root / name
             data = json.loads(path.read_bytes())
@@ -58,24 +85,38 @@ def test_deterministic_bundle_and_registry_metadata(tmp_path, is_rc):
 
     build = BUILDER["build"]
     first, digest = build(root, tmp_path / "first")
-    second, _ = build(root, tmp_path / "second", tag=f"v{first.stem.removeprefix('kapa-mcp-')}")
+    second, _ = build(
+        root, tmp_path / "second", tag=f"v{first.stem.removeprefix('kapa-mcp-')}"
+    )
     assert first.read_bytes() == second.read_bytes()
     assert digest == hashlib.sha256(first.read_bytes()).hexdigest()
     with ZipFile(first) as archive:
         assert archive.namelist() == sorted(expected)
-        assert all(x.date_time == (1980, 1, 1, 0, 0, 0) and x.compress_type == ZIP_STORED
-                   for x in archive.infolist())
+        assert all(
+            x.date_time == (1980, 1, 1, 0, 0, 0) and x.compress_type == ZIP_STORED
+            for x in archive.infolist()
+        )
         virtual = tomllib.loads(archive.read("pyproject.toml").decode("utf-8"))
         assert "build-system" not in virtual
         assert virtual["tool"]["uv"] == {"package": False}
-        project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))[
+            "project"
+        ]
         assert virtual["project"]["dependencies"] == project["dependencies"]
-        expected_lock = (root / "uv.lock").read_bytes().replace(
-            b'\nsource = { editable = "." }\n', b'\nsource = { virtual = "." }\n', 1,
+        expected_lock = (
+            (root / "uv.lock")
+            .read_bytes()
+            .replace(
+                b'\nsource = { editable = "." }\n',
+                b'\nsource = { virtual = "." }\n',
+                1,
+            )
         )
         assert archive.read("uv.lock") == expected_lock
         manifest = json.loads(archive.read("manifest.json"))
-        assert {"--locked", "--no-build", "--no-dev"} <= set(manifest["server"]["mcp_config"]["args"])
+        assert {"--locked", "--no-build", "--no-dev"} <= set(
+            manifest["server"]["mcp_config"]["args"]
+        )
         assert manifest["server"]["mcp_config"]["env"] == {
             "KAPA_WORKSPACE": "${user_config.workspace}",
             "KAPA_JOBS_DIR": "${user_config.jobs_dir}",

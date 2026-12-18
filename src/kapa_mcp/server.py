@@ -61,7 +61,11 @@ Repository visibility is not an authorization signal. Preserve authentication an
 
 
 def create_server(
-    settings: Settings, *, catalog: Any = None, renderer: Any = None, workflow: Any = None
+    settings: Settings,
+    *,
+    catalog: Any = None,
+    renderer: Any = None,
+    workflow: Any = None,
 ) -> MCPServer:
     """Construct without starting a transport; injectable services allow synthetic tests."""
     if catalog is None:
@@ -99,12 +103,20 @@ def create_server(
                 renderer = RenderManager(settings, evidence_validator=validate_evidence)
             return renderer
 
-    server = MCPServer("kapa-mcp", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING")
+    server = MCPServer(
+        "kapa-mcp", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING"
+    )
     read = ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
     )
     write = ToolAnnotations(
-        readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
+        readOnlyHint=False,
+        destructiveHint=False,
+        idempotentHint=False,
+        openWorldHint=False,
     )
 
     @server.tool(annotations=read)
@@ -119,12 +131,21 @@ def create_server(
 
     @server.tool(annotations=read)
     def kapa_search_questions(
-        query: str = "", exam: int | None = None, subject: str | None = None,
-        round: str | None = None, limit: int = 20, offset: int = 0,
+        query: str = "",
+        exam: int | None = None,
+        subject: str | None = None,
+        round: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
     ) -> dict:
         """Search saved original exam fragments; read candidates, source warnings and basis before use."""
         return catalog.search_questions(
-            query=query, exam=exam, subject=subject, round=round, limit=limit, offset=offset
+            query=query,
+            exam=exam,
+            subject=subject,
+            round=round,
+            limit=limit,
+            offset=offset,
         )
 
     @server.tool(annotations=read)
@@ -134,13 +155,20 @@ def create_server(
 
     @server.tool(annotations=read)
     def kapa_search_knowledge(
-        query: str, repo: str | None = None, limit: int = 20, offset: int = 0,
+        query: str,
+        repo: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
     ) -> dict:
         """Search stored knowledge and skills only; never collect or refresh missing sources."""
-        return catalog.search_knowledge(query=query, repo=repo, limit=limit, offset=offset)
+        return catalog.search_knowledge(
+            query=query, repo=repo, limit=limit, offset=offset
+        )
 
     @server.tool(annotations=read)
-    def kapa_read_document(document_id: str, offset: int = 0, max_chars: int = 12000) -> dict:
+    def kapa_read_document(
+        document_id: str, offset: int = 0, max_chars: int = 12000
+    ) -> dict:
         """Read allowed source text by <repo>:<allowed-relative-path>; paginate for full context."""
         return catalog.read_document(document_id, offset=offset, max_chars=max_chars)
 
@@ -155,12 +183,16 @@ def create_server(
         return catalog.get_comparisons(task)
 
     @server.tool(annotations=read)
-    def kapa_read_skill_page(page_id: str, revision: str, offset: int = 0, max_chars: int = 12000) -> dict:
+    def kapa_read_skill_page(
+        page_id: str, revision: str, offset: int = 0, max_chars: int = 12000
+    ) -> dict:
         """Read a fixed comparison or navigation page at the resolved skills commit."""
         return catalog.read_skill_page(page_id, revision, offset, max_chars)
 
     @server.tool(annotations=read)
-    def kapa_get_skill_relations(node_id: str, types: list[str] | None = None, cursor: str | None = None) -> dict:
+    def kapa_get_skill_relations(
+        node_id: str, types: list[str] | None = None, cursor: str | None = None
+    ) -> dict:
         """Read verified one-hop skills/comparison links; pass the opaque cursor with the same node and filters."""
         return catalog.get_skill_relations(node_id, types, cursor)
 
@@ -176,11 +208,19 @@ def create_server(
 
     @server.tool(annotations=write)
     def kapa_start_render(
-        exam: int, subject: str, round: str, question_id: str | None = None, noanswers: bool = True,
+        exam: int,
+        subject: str,
+        round: str,
+        question_id: str | None = None,
+        noanswers: bool = True,
     ) -> dict:
         """Write an isolated job for an authorized round or single-question render of originals; hide answers by default."""
         return get_renderer().start_render(
-            exam=exam, subject=subject, round=round, question_id=question_id, noanswers=noanswers
+            exam=exam,
+            subject=subject,
+            round=round,
+            question_id=question_id,
+            noanswers=noanswers,
         )
 
     @server.tool(annotations=read)
@@ -190,12 +230,15 @@ def create_server(
 
     @server.tool(annotations=write)
     def kapa_create_evidence_bundle(
-        task: str, document_ids: list[str] | None = None,
-        question_ids: list[str] | None = None, as_of: str | None = None,
+        task: str,
+        document_ids: list[str] | None = None,
+        question_ids: list[str] | None = None,
+        as_of: str | None = None,
     ) -> dict:
         """Freeze source hashes/revisions and explicit review/date gaps; no legal verification."""
-        return get_workflow().create_bundle(task, document_ids=document_ids,
-                                          question_ids=question_ids, as_of=as_of)
+        return get_workflow().create_bundle(
+            task, document_ids=document_ids, question_ids=question_ids, as_of=as_of
+        )
 
     @server.tool(annotations=read)
     def kapa_get_evidence_bundle(bundle_id: str) -> dict:
@@ -203,7 +246,9 @@ def create_server(
         return get_workflow().get_bundle(bundle_id)
 
     @server.tool(annotations=read)
-    def kapa_render_citation_table(bundle_id: str, format: TableFormat = "markdown") -> dict:
+    def kapa_render_citation_table(
+        bundle_id: str, format: TableFormat = "markdown"
+    ) -> dict:
         """기존 근거 묶음을 검토자용 인용표로 읽습니다. 과거 조문이나 법적 판단을 확정하지 않습니다."""
         from .workflow import BundleNotFound
 
@@ -214,7 +259,12 @@ def create_server(
         except BundleNotFound as exc:
             raise ToolError(str(exc)) from None
         table = render_citation_table(bundle, format)
-        return {"bundle_id": bundle_id, "format": format, "legal_verified": False, "table": table}
+        return {
+            "bundle_id": bundle_id,
+            "format": format,
+            "legal_verified": False,
+            "table": table,
+        }
 
     @server.tool(annotations=read)
     def kapa_validate_evidence_bundle(bundle_id: str) -> dict:
@@ -223,18 +273,24 @@ def create_server(
 
     @server.tool(annotations=write)
     def kapa_create_render_plan(
-        question_ids: list[str], noanswers: bool = True, include_instructions: bool = True,
-        evidence_bundle_id: str | None = None, require_evidence: bool = False,
+        question_ids: list[str],
+        noanswers: bool = True,
+        include_instructions: bool = True,
+        evidence_bundle_id: str | None = None,
+        require_evidence: bool = False,
     ) -> dict:
         """Freeze ordered selection; research output must explicitly require captured evidence."""
         if require_evidence and not evidence_bundle_id:
             raise ValueError("require_evidence needs an evidence_bundle_id")
         if evidence_bundle_id:
             validate_evidence(evidence_bundle_id, question_ids)
-        return get_renderer().create_plan(question_ids, noanswers=noanswers,
-                                    include_instructions=include_instructions,
-                                    evidence_bundle_id=evidence_bundle_id,
-                                    require_evidence=require_evidence)
+        return get_renderer().create_plan(
+            question_ids,
+            noanswers=noanswers,
+            include_instructions=include_instructions,
+            evidence_bundle_id=evidence_bundle_id,
+            require_evidence=require_evidence,
+        )
 
     @server.tool(annotations=read)
     def kapa_get_render_plan(plan_id: str) -> dict:
@@ -260,13 +316,16 @@ def create_server(
     @server.resource("kapa://entry", mime_type="application/json")
     def entry() -> str:
         """KAPA navigation entry; tools-only clients should call kapa_route_task(task)."""
-        return json.dumps({
-            "instructions": INSTRUCTIONS,
-            "repositories_uri": "kapa://catalog/repositories",
-            "tool_fallback": "kapa_route_task",
-            "document_fallback": "kapa_read_document",
-            "question_fallback": "kapa_read_question",
-        }, ensure_ascii=False)
+        return json.dumps(
+            {
+                "instructions": INSTRUCTIONS,
+                "repositories_uri": "kapa://catalog/repositories",
+                "tool_fallback": "kapa_route_task",
+                "document_fallback": "kapa_read_document",
+                "question_fallback": "kapa_read_question",
+            },
+            ensure_ascii=False,
+        )
 
     @server.resource("kapa://catalog/repositories", mime_type="application/json")
     def repositories() -> str:

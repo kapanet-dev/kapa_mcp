@@ -45,8 +45,11 @@ def read_source(root: Path, name: str) -> bytes:
         info = current.lstat()
         last = i == len(parts) - 1
         expected = stat.S_ISREG if last else stat.S_ISDIR
-        if (not expected(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400
-                or (last and info.st_nlink != 1)):
+        if (
+            not expected(info.st_mode)
+            or getattr(info, "st_file_attributes", 0) & 0x400
+            or (last and info.st_nlink != 1)
+        ):
             raise ValueError(f"unsafe bundle input: {name}")
     return current.read_bytes()
 
@@ -58,18 +61,29 @@ def virtualize(project: dict, lock_bytes: bytes) -> tuple[bytes, bytes]:
         lines.append(f"{key} = {json.dumps(project[key])}")
     if extras := project.get("optional-dependencies"):
         lines.append("\n[project.optional-dependencies]")
-        lines.extend(f"{json.dumps(key)} = {json.dumps(value)}" for key, value in sorted(extras.items()))
+        lines.extend(
+            f"{json.dumps(key)} = {json.dumps(value)}"
+            for key, value in sorted(extras.items())
+        )
     lines.extend(("\n[tool.uv]", "package = false", ""))
 
     lock = lock_bytes.decode("utf-8")
     packages = tomllib.loads(lock)["package"]
     root_source = {"editable": "."}
     root = [p for p in packages if p["source"] == root_source]
-    if len(root) != 1 or (root[0]["name"], root[0]["version"]) != (project["name"], project["version"]):
+    if len(root) != 1 or (root[0]["name"], root[0]["version"]) != (
+        project["name"],
+        project["version"],
+    ):
         raise ValueError("expected exactly one editable root matching pyproject")
-    if any(p["source"] != root_source and p["source"] != {"registry": "https://pypi.org/simple"}
-           for p in packages):
-        raise ValueError("expected only the local root and official PyPI dependencies in uv.lock")
+    if any(
+        p["source"] != root_source
+        and p["source"] != {"registry": "https://pypi.org/simple"}
+        for p in packages
+    ):
+        raise ValueError(
+            "expected only the local root and official PyPI dependencies in uv.lock"
+        )
     editable = '\nsource = { editable = "." }\n'
     if lock.count(editable) != 1:
         raise ValueError("unexpected uv.lock format for the editable root")
@@ -84,26 +98,37 @@ def build(root: Path, output: Path, tag: str | None = None) -> tuple[Path, str]:
     registry = json.loads(read_source(root, "server.json"))
     version = registry["version"]
     number = r"(?:0|[1-9][0-9]*)"
-    match = re.fullmatch(rf"({number}\.{number}\.{number})(?:-rc\.({number}))?", version)
+    match = re.fullmatch(
+        rf"({number}\.{number}\.{number})(?:-rc\.({number}))?", version
+    )
     if match is None or version != manifest["version"]:
         raise ValueError("manifest and Registry must agree on a SemVer release version")
     base, rc = match.groups()
     python_version = base if rc is None else f"{base}rc{rc}"
     if python_version != project["version"]:
-        raise ValueError("pyproject version must match the PEP 440 form of the Registry version")
+        raise ValueError(
+            "pyproject version must match the PEP 440 form of the Registry version"
+        )
     if tag is not None and tag != f"v{version}":
         raise ValueError("release tag must match the package version")
-    package, = (p for p in registry["packages"] if p["registryType"] == "mcpb")
-    pypi, = (p for p in registry["packages"] if p["registryType"] == "pypi")
+    (package,) = (p for p in registry["packages"] if p["registryType"] == "mcpb")
+    (pypi,) = (p for p in registry["packages"] if p["registryType"] == "pypi")
     if package["transport"] != {"type": "stdio"}:
         raise ValueError("Registry draft must describe one MCPB stdio package")
     if (pypi["identifier"], pypi["version"], pypi["transport"]) != (
-        project["name"], python_version, {"type": "stdio"},
+        project["name"],
+        python_version,
+        {"type": "stdio"},
     ):
-        raise ValueError("Registry PyPI package must match the stdio Python distribution")
+        raise ValueError(
+            "Registry PyPI package must match the stdio Python distribution"
+        )
     package["identifier"] = package["identifier"].replace("<version>", version)
     filename = f"kapa-mcp-{version}.mcpb"
-    if package["identifier"] != f"https://github.com/kapanet-dev/kapa_mcp/releases/download/v{version}/{filename}":
+    if (
+        package["identifier"]
+        != f"https://github.com/kapanet-dev/kapa_mcp/releases/download/v{version}/{filename}"
+    ):
         raise ValueError("unexpected Registry release URL")
 
     files["pyproject.toml"], files["uv.lock"] = virtualize(project, files["uv.lock"])
@@ -119,14 +144,20 @@ def build(root: Path, output: Path, tag: str | None = None) -> tuple[Path, str]:
             archive.writestr(entry, content)
     digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
     package["fileSha256"] = digest
-    (output / "server.json").write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8", newline="\n")
-    (output / f"{filename}.sha256").write_text(f"{digest}  {filename}\n", encoding="ascii", newline="\n")
+    (output / "server.json").write_text(
+        json.dumps(registry, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    (output / f"{filename}.sha256").write_text(
+        f"{digest}  {filename}\n", encoding="ascii", newline="\n"
+    )
     return bundle, digest
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", required=True, type=Path, help="new output directory")
+    parser.add_argument(
+        "--output", required=True, type=Path, help="new output directory"
+    )
     parser.add_argument("--tag", help="optional expected tag (vX.Y.Z)")
     args = parser.parse_args()
     try:

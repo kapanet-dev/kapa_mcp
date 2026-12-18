@@ -20,10 +20,14 @@ ORIGINAL_NOTICE = {
     2: "원본 문제: 출제 당시의 문구를 그대로 보존하며, 현행 법령·판례·기준과 다를 수 있습니다.",
 }
 ORIGINAL_NOTICE_EN = {
-    1: ("Original question: the wording and official answer are preserved as set at the exam "
-        "and may differ from current law, precedents and standards."),
-    2: ("Original question: the wording is preserved as set at the exam and may differ from "
-        "current law, precedents and standards. No official answer is published."),
+    1: (
+        "Original question: the wording and official answer are preserved as set at the exam "
+        "and may differ from current law, precedents and standards."
+    ),
+    2: (
+        "Original question: the wording is preserved as set at the exam and may differ from "
+        "current law, precedents and standards. No official answer is published."
+    ),
 }
 
 
@@ -37,9 +41,14 @@ def _exam(exam):
 def original_basis(exam):
     """JSON label for an original question fragment returned unchanged."""
     number = _exam(exam)
-    return {"kind": "original", "standard": "exam_time", "as_of": None,
-            "note": ORIGINAL_NOTICE[number], "note_en": ORIGINAL_NOTICE_EN[number],
-            "reference": CANONICAL}
+    return {
+        "kind": "original",
+        "standard": "exam_time",
+        "as_of": None,
+        "note": ORIGINAL_NOTICE[number],
+        "note_en": ORIGINAL_NOTICE_EN[number],
+        "reference": CANONICAL,
+    }
 
 
 def notice_tex(exam):

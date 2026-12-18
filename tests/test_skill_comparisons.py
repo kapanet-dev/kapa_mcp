@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Synthetic tracked snapshots exercise the public skill reader boundaries."""
+
 import hashlib
 import json
 import subprocess
@@ -11,7 +12,15 @@ from kapa_mcp.config import MIN_SKILL_RESPONSE_BYTES, Settings
 from kapa_mcp import readers, skill_comparisons as consumer
 from kapa_mcp.readers import Catalog
 from kapa_mcp.skill_comparisons import ENTRY_DOCUMENTS
-from kapa_mcp.skill_comparisons import BLOB_URL, COMPENSATION, INDEX, PAGE, PURPOSES, RELATIONS, WORKFLOW, Snapshot
+from kapa_mcp.skill_comparisons import (
+    BLOB_URL,
+    COMPENSATION,
+    INDEX,
+    PAGE,
+    PURPOSES,
+    RELATIONS,
+    WORKFLOW,
+)
 
 ADDENDUM = "sources/laws/land-compensation-act/act.addenda.txt"
 QUOTE = "선택한 공포 묶음의 문장이다."
@@ -21,9 +30,23 @@ PAGE_ID = "kapa_skills:" + PAGE
 
 
 def git(root, *args):
-    return subprocess.check_output(["git", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false",
-                                    "-C", str(root), *args],
-                                   stderr=subprocess.DEVNULL).decode().strip()
+    return (
+        subprocess.check_output(
+            [
+                "git",
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "commit.gpgsign=false",
+                "-C",
+                str(root),
+                *args,
+            ],
+            stderr=subprocess.DEVNULL,
+        )
+        .decode()
+        .strip()
+    )
 
 
 def save(root, path, content):
@@ -39,7 +62,16 @@ def write_json(root, path, data):
 
 def commit(root):
     git(root, "add", "-A")
-    git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
+    git(
+        root,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-qm",
+        "fixture",
+    )
     return git(root, "rev-parse", "HEAD")
 
 
@@ -51,67 +83,180 @@ def pilot(tmp_path, monkeypatch):
         root.mkdir()
         git(root, "init", "-q")
         save(root, ".gitattributes", "* text=auto eol=lf\n")
-    source = ("부 칙 <법률 제123호, 2007. 10. 17.> ① 본문이다. 다만, " + QUOTE +
-              " 부 칙 <법률 제123호, 2008. 10. 17.> ① 본문이다. 다만, 다른 공포 묶음이다.\n")
-    source_hash = hashlib.sha256(save(skills, ADDENDUM, source).read_bytes()).hexdigest()
-    save(skills, "00-kapa-start/SKILL.md", f"[Workflow](../{WORKFLOW})\n[Practitioner](../docs/PRACTITIONER.md)\n")
+    source = (
+        "부 칙 <법률 제123호, 2007. 10. 17.> ① 본문이다. 다만, "
+        + QUOTE
+        + " 부 칙 <법률 제123호, 2008. 10. 17.> ① 본문이다. 다만, 다른 공포 묶음이다.\n"
+    )
+    source_hash = hashlib.sha256(
+        save(skills, ADDENDUM, source).read_bytes()
+    ).hexdigest()
+    save(
+        skills,
+        "00-kapa-start/SKILL.md",
+        f"[Workflow](../{WORKFLOW})\n[Practitioner](../docs/PRACTITIONER.md)\n",
+    )
     save(skills, COMPENSATION, "Compensation chain\n")
     save(skills, WORKFLOW, "[Land](../../../docs/comparisons/land.md)\n")
     save(skills, "docs/PRACTITIONER.md", "[Land](comparisons/land.md)\n")
     pin = commit(skills)
     eid = "addendum.selected"
-    evidence = {"id": eid, "path": ADDENDUM, "snapshot_commit": pin, "kind": "source", "source_sha256": source_hash,
-                "locator_label": "법률 제123호 부칙 ① 단서", "quote": QUOTE,
-                "locator": {"kind": "addendum", "instrument": "법률", "number": 123, "promulgated": "2007-10-17",
-                            "paragraph": 1, "sentence_part": "proviso", "version": VERSION},
-                "sentences": [{"kind": "addendum", "line": 1, "promulgation": "부 칙 <법률 제123호, 2007. 10. 17.>",
-                               "quote": QUOTE, "version": VERSION}]}
+    evidence = {
+        "id": eid,
+        "path": ADDENDUM,
+        "snapshot_commit": pin,
+        "kind": "source",
+        "source_sha256": source_hash,
+        "locator_label": "법률 제123호 부칙 ① 단서",
+        "quote": QUOTE,
+        "locator": {
+            "kind": "addendum",
+            "instrument": "법률",
+            "number": 123,
+            "promulgated": "2007-10-17",
+            "paragraph": 1,
+            "sentence_part": "proviso",
+            "version": VERSION,
+        },
+        "sentences": [
+            {
+                "kind": "addendum",
+                "line": 1,
+                "promulgation": "부 칙 <법률 제123호, 2007. 10. 17.>",
+                "quote": QUOTE,
+                "version": VERSION,
+            }
+        ],
+    }
     cid = "land.claim"
-    claim = {"claim_id": cid, "kind": "law", "effect": "must", "status": "source_checked", "text": "fixture",
-             "conditions": {"summary": "fixture"}, "evidence_refs": [eid]}
-    uses = [{"id": f"use/land/{p}", "purpose": p, "label": p, "intake": "confirm", "object_scope": "land",
-             "coverage": "gateway_only" if p == "tax" else "direct", "claim_refs": [cid], "context_refs": [],
-             "skill_ids": ["skill/land"], "method_uses": []} for p in PURPOSES]
-    edges = [{"type": "same_asset_other_purpose", "from": a["id"], "to": b["id"], "status": "candidate", "claim_refs": []}
-             for a in uses for b in uses if a != b]
-    registry = [{"type": "cites", "from": NODE, "to": f"skill/item-{i}", "status": "confirmed",
-                 "evidence": {"path": WORKFLOW, "quote": "fixture", "clause_id": VERSION}} for i in range(25)]
+    claim = {
+        "claim_id": cid,
+        "kind": "law",
+        "effect": "must",
+        "status": "source_checked",
+        "text": "fixture",
+        "conditions": {"summary": "fixture"},
+        "evidence_refs": [eid],
+    }
+    uses = [
+        {
+            "id": f"use/land/{p}",
+            "purpose": p,
+            "label": p,
+            "intake": "confirm",
+            "object_scope": "land",
+            "coverage": "gateway_only" if p == "tax" else "direct",
+            "claim_refs": [cid],
+            "context_refs": [],
+            "skill_ids": ["skill/land"],
+            "method_uses": [],
+        }
+        for p in PURPOSES
+    ]
+    edges = [
+        {
+            "type": "same_asset_other_purpose",
+            "from": a["id"],
+            "to": b["id"],
+            "status": "candidate",
+            "claim_refs": [],
+        }
+        for a in uses
+        for b in uses
+        if a != b
+    ]
+    registry = [
+        {
+            "type": "cites",
+            "from": NODE,
+            "to": f"skill/item-{i}",
+            "status": "confirmed",
+            "evidence": {"path": WORKFLOW, "quote": "fixture", "clause_id": VERSION},
+        }
+        for i in range(25)
+    ]
     registry[0]["to"] = "skill/land"
-    registry_hash = hashlib.sha256(write_json(skills, RELATIONS, registry).read_bytes()).hexdigest()
-    page = f"# Pilot\n`{pin}` legal_verified=false\n" + "".join(f"[Entry](../../{p})\n" for p in (WORKFLOW, COMPENSATION))
+    registry_hash = hashlib.sha256(
+        write_json(skills, RELATIONS, registry).read_bytes()
+    ).hexdigest()
+    page = f"# Pilot\n`{pin}` legal_verified=false\n" + "".join(
+        f"[Entry](../../{p})\n" for p in (WORKFLOW, COMPENSATION)
+    )
     for u in uses:
         purpose = u["purpose"]
         page += f'<a id="purpose-{purpose}"></a>\n### {purpose}\n[Claim](#claim-land-claim)\n'
-    page += ('<a id="claims"></a>\n| <a id="claim-land-claim"></a>`land.claim` | law / must | fixture → fixture | '
-             '[addendum.selected](#evidence-addendum-selected) | source_checked |\n<a id="evidence-addendum-selected"></a>\n\n'
-             f'### `{eid}` — {evidence["locator_label"]}\n\n`source`\n'
-             f'- [{VERSION} · 부 칙 <법률 제123호, 2007. 10. 17.> · 원문 1행]({BLOB_URL}/{pin}/{ADDENDUM}#L1): «{QUOTE}»\n')
+    page += (
+        '<a id="claims"></a>\n| <a id="claim-land-claim"></a>`land.claim` | law / must | fixture → fixture | '
+        '[addendum.selected](#evidence-addendum-selected) | source_checked |\n<a id="evidence-addendum-selected"></a>\n\n'
+        f"### `{eid}` — {evidence['locator_label']}\n\n`source`\n"
+        f"- [{VERSION} · 부 칙 <법률 제123호, 2007. 10. 17.> · 원문 1행]({BLOB_URL}/{pin}/{ADDENDUM}#L1): «{QUOTE}»\n"
+    )
     page_hash = hashlib.sha256(save(skills, PAGE, page).read_bytes()).hexdigest()
-    data = {"schema_version": 1, "license": "AGPL-3.0-only", "source_commit": pin,
-            "fixture_sha256": "a" * 64, "law_index_sha256": "a" * 64, "relations_sha256": registry_hash,
-            "page_sha256": page_hash, "assets": [{"asset_id": "land", "aliases": ["토지", "land"], "page": PAGE,
-                "entrypoints": [WORKFLOW, "docs/PRACTITIONER.md"], "fixture": "comparisons/fixtures/pilot-land-fixtures.json",
-                "review": {"baseline": "fixture", "legal_verified": False}, "evidence": [evidence], "uses": uses,
-                "claims": [claim], "edges": edges, "external_checks": {}, "checks": [{"id": "check/land/purpose",
-                    "claim_refs": [cid], "allowed_values": [1], "fact_key": "purpose_count", "question": "Confirm purpose?",
-                    "unknown_action": "hold"}], "relation_refs": [{"type": "cites", "from": NODE, "to": "skill/land"}]}]}
+    data = {
+        "schema_version": 1,
+        "license": "AGPL-3.0-only",
+        "source_commit": pin,
+        "fixture_sha256": "a" * 64,
+        "law_index_sha256": "a" * 64,
+        "relations_sha256": registry_hash,
+        "page_sha256": page_hash,
+        "assets": [
+            {
+                "asset_id": "land",
+                "aliases": ["토지", "land"],
+                "page": PAGE,
+                "entrypoints": [WORKFLOW, "docs/PRACTITIONER.md"],
+                "fixture": "comparisons/fixtures/pilot-land-fixtures.json",
+                "review": {"baseline": "fixture", "legal_verified": False},
+                "evidence": [evidence],
+                "uses": uses,
+                "claims": [claim],
+                "edges": edges,
+                "external_checks": {},
+                "checks": [
+                    {
+                        "id": "check/land/purpose",
+                        "claim_refs": [cid],
+                        "allowed_values": [1],
+                        "fact_key": "purpose_count",
+                        "question": "Confirm purpose?",
+                        "unknown_action": "hold",
+                    }
+                ],
+                "relation_refs": [{"type": "cites", "from": NODE, "to": "skill/land"}],
+            }
+        ],
+    }
     index_path = write_json(skills, INDEX, data)
     revision = commit(skills)
     # Substitute a reviewed producer fixture, never a trust-on-first-use production path.
     monkeypatch.setattr(consumer, "PRODUCER_REVISION", revision)
-    monkeypatch.setattr(consumer, "PRODUCER_HASHES", {INDEX: consumer.digest(index_path.read_bytes()), PAGE: page_hash})
+    monkeypatch.setattr(
+        consumer,
+        "PRODUCER_HASHES",
+        {INDEX: consumer.digest(index_path.read_bytes()), PAGE: page_hash},
+    )
     write_json(knowledge, "deps.lock", {"kapa_skills": {"commit": revision}})
     save(knowledge, "issues/land/README.md", "# 토지\n보상 근거\n")
     save(knowledge, "relations/relations.jsonl", "")
     commit(knowledge)
-    return Catalog(Settings(workspace, workspace / "jobs")), skills, knowledge, revision, data
+    return (
+        Catalog(Settings(workspace, workspace / "jobs")),
+        skills,
+        knowledge,
+        revision,
+        data,
+    )
 
 
 def assert_fallback(catalog):
     route = catalog.get_comparisons("토지 경매")
     assert route["status"] == "withheld"
     assert encoded(route) == readers.COMPARISON_FALLBACK_BYTES
-    assert any(item["repo"] == "kapa_knowledge" for item in catalog.route_task("토지 경매")["candidates"])
+    assert any(
+        item["repo"] == "kapa_knowledge"
+        for item in catalog.route_task("토지 경매")["candidates"]
+    )
     relations = catalog.get_skill_relations(NODE)
     assert "items" not in relations and relations["status"] == "withheld"
     assert encoded(relations) == readers.COMPARISON_FALLBACK_BYTES
@@ -121,8 +266,11 @@ def assert_fallback(catalog):
 def test_navigation_and_exact_source_range(pilot):
     catalog, _, _, revision, _ = pilot
     route = catalog.get_comparisons("토지 일반 또는 담보")
-    candidate, = route["comparisons"]
-    assert {p["purpose"] for p in candidate["purpose_candidates"]} == {"general", "collateral"}
+    (candidate,) = route["comparisons"]
+    assert {p["purpose"] for p in candidate["purpose_candidates"]} == {
+        "general",
+        "collateral",
+    }
     assert candidate["knowledge_join_allowed"] is True
     entry = catalog.read_skill_page(route["entry_documents"][0], revision)["content"]
     assert WORKFLOW in entry and consumer.PRACTITIONER in entry
@@ -131,29 +279,66 @@ def test_navigation_and_exact_source_range(pilot):
     first = catalog.read_skill_page(candidate["practitioner_id"], revision, max_chars=5)
     assert first["next_offset"] == 5 and "next_cursor" not in first
     assert "(comparisons/land.md)" in guide["content"]
-    assert PAGE in catalog.read_skill_page(candidate["workflow_id"], revision)["content"]
+    assert (
+        PAGE in catalog.read_skill_page(candidate["workflow_id"], revision)["content"]
+    )
     chain = candidate["compensation_workflow_id"]
     assert chain == f"kapa_skills:{COMPENSATION}"
     assert "Compensation chain" in catalog.read_skill_page(chain, revision)["content"]
     for other in ENTRY_DOCUMENTS[1:]:
         assert catalog.read_skill_page(other, revision)["status"] == "withheld"
     assert candidate["page_id"] == PAGE_ID
-    assert "`addendum.selected`" in catalog.read_skill_page(PAGE_ID, revision)["content"]
+    assert (
+        "`addendum.selected`" in catalog.read_skill_page(PAGE_ID, revision)["content"]
+    )
     response = catalog.read_skill_evidence("addendum.selected", revision)
     assert response["content"] == QUOTE and response["content_kind"] == "source"
-    assert response["edition"] == VERSION and response["promulgation_id"]["date"] == "2007-10-17"
-    assert response["source_url"].startswith("https://www.law.go.kr/") and response["legal_verified"] is False
-    assert catalog.read_skill_evidence("addendum.selected", "f" * 40)["status"] == "withheld"
+    assert (
+        response["edition"] == VERSION
+        and response["promulgation_id"]["date"] == "2007-10-17"
+    )
+    assert (
+        response["source_url"].startswith("https://www.law.go.kr/")
+        and response["legal_verified"] is False
+    )
+    assert (
+        catalog.read_skill_evidence("addendum.selected", "f" * 40)["status"]
+        == "withheld"
+    )
     assert catalog.read_skill_evidence("unregistered", revision)["status"] == "withheld"
-    for path in (ADDENDUM, INDEX, RELATIONS, consumer.PRACTITIONER, PAGE, "docs/comparisons/unregistered.md"):
+    for path in (
+        ADDENDUM,
+        INDEX,
+        RELATIONS,
+        consumer.PRACTITIONER,
+        PAGE,
+        "docs/comparisons/unregistered.md",
+    ):
         with pytest.raises(ValueError, match="allowlist"):
             catalog.read_document("kapa_skills:" + path)
         if path != PAGE and path != consumer.PRACTITIONER:
-            assert catalog.read_skill_page("kapa_skills:" + path, revision)["status"] == "withheld"
+            assert (
+                catalog.read_skill_page("kapa_skills:" + path, revision)["status"]
+                == "withheld"
+            )
 
 
-@pytest.mark.parametrize("failure", ["missing", "parse", "schema", "page_hash", "page_consistency", "claim_consistency", "source_hash",
-                                    "registry_hash", "escape", "symlink", "wrong_promulgation"])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "missing",
+        "parse",
+        "schema",
+        "page_hash",
+        "page_consistency",
+        "claim_consistency",
+        "source_hash",
+        "registry_hash",
+        "escape",
+        "symlink",
+        "wrong_promulgation",
+    ],
+)
 def test_bad_snapshot_falls_back(pilot, failure):
     catalog, skills, _, _, data = pilot
     e = data["assets"][0]["evidence"][0]
@@ -167,8 +352,12 @@ def test_bad_snapshot_falls_back(pilot, failure):
         data["page_sha256"] = "0" * 64
     elif failure == "page_consistency":
         path = skills / PAGE
-        page = path.read_text(encoding="utf-8").replace("evidence-addendum-selected", "evidence-unknown")
-        data["page_sha256"] = hashlib.sha256(save(skills, PAGE, page).read_bytes()).hexdigest()
+        page = path.read_text(encoding="utf-8").replace(
+            "evidence-addendum-selected", "evidence-unknown"
+        )
+        data["page_sha256"] = hashlib.sha256(
+            save(skills, PAGE, page).read_bytes()
+        ).hexdigest()
     elif failure == "claim_consistency":
         data["assets"][0]["claims"][0]["text"] = "diverged claim"
     elif failure == "source_hash":
@@ -179,10 +368,33 @@ def test_bad_snapshot_falls_back(pilot, failure):
         e["path"] = "../outside/source.md"
     elif failure == "symlink":
         # A Git tracked symlink is refused even on Windows with core.symlinks=false.
-        link = subprocess.check_output(["git", "-C", str(skills), "hash-object", "-w", "--stdin"], input=b"../outside").decode().strip()
+        link = (
+            subprocess.check_output(
+                ["git", "-C", str(skills), "hash-object", "-w", "--stdin"],
+                input=b"../outside",
+            )
+            .decode()
+            .strip()
+        )
         save(skills, PAGE, "../outside")
-        git(skills, "-c", "core.symlinks=false", "update-index", "--cacheinfo", f"120000,{link},{PAGE}")
-        git(skills, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "link")
+        git(
+            skills,
+            "-c",
+            "core.symlinks=false",
+            "update-index",
+            "--cacheinfo",
+            f"120000,{link},{PAGE}",
+        )
+        git(
+            skills,
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "link",
+        )
         git(skills, "-c", "core.symlinks=false", "checkout-index", "-f", "--", PAGE)
     else:
         e["locator"]["promulgated"] = "2008-10-17"
@@ -198,11 +410,15 @@ def test_lock_mismatch_keeps_skills_only(pilot):
     locked = "f" * 40
     write_json(knowledge, "deps.lock", {"kapa_skills": {"commit": locked}})
     commit(knowledge)
-    comparison, = catalog.get_comparisons("토지 보상")["comparisons"]
-    assert comparison["revision"] == revision and comparison["locked_revision"] == locked
+    (comparison,) = catalog.get_comparisons("토지 보상")["comparisons"]
+    assert (
+        comparison["revision"] == revision and comparison["locked_revision"] == locked
+    )
     assert comparison["knowledge_join_allowed"] is False
     assert any(s.startswith("knowledge_join_withheld:") for s in comparison["warnings"])
-    assert catalog.read_skill_evidence("addendum.selected", revision)["content"] == QUOTE
+    assert (
+        catalog.read_skill_evidence("addendum.selected", revision)["content"] == QUOTE
+    )
 
 
 def test_relation_cursor_is_bound_and_expires(pilot):
@@ -211,22 +427,41 @@ def test_relation_cursor_is_bound_and_expires(pilot):
     cursor = first["next_cursor"]
     assert len(first["items"]) == 20
     assert len(catalog.get_skill_relations(NODE, ["cites"], cursor)["items"]) == 5
-    for node, types, token in (("use/land/tax", ["cites"], cursor),
-                               (NODE, ["cites", "overrides"], cursor),
-                               (NODE, ["cites"], cursor[:-1] + ("0" if cursor[-1] != "0" else "1"))):
+    for node, types, token in (
+        ("use/land/tax", ["cites"], cursor),
+        (NODE, ["cites", "overrides"], cursor),
+        (NODE, ["cites"], cursor[:-1] + ("0" if cursor[-1] != "0" else "1")),
+    ):
         failed = catalog.get_skill_relations(node, types, token)
         assert "items" not in failed
         assert failed["warnings"] == ["comparison_withheld"]
     with patch("kapa_mcp.skill_comparisons.time", wraps=__import__("time")) as clock:
         clock.monotonic.return_value = int(cursor.split(".")[1])
-        assert catalog.get_skill_relations(NODE, ["cites"], cursor)["status"] == "withheld"
+        assert (
+            catalog.get_skill_relations(NODE, ["cites"], cursor)["status"] == "withheld"
+        )
     save(skills, "new.txt", "different revision")
     commit(skills)
     assert catalog.get_skill_relations(NODE, ["cites"], cursor)["status"] == "withheld"
 
 
-@pytest.mark.parametrize("field", ["table", "scope", "intake", "method-role", "claim", "locator", "gate-edge",
-                                   "wrong-target", "evidence", "coverage", "external", "relation-ref"])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "table",
+        "scope",
+        "intake",
+        "method-role",
+        "claim",
+        "locator",
+        "gate-edge",
+        "wrong-target",
+        "evidence",
+        "coverage",
+        "external",
+        "relation-ref",
+    ],
+)
 def test_rehashed_producer_mutations_do_not_become_approved(pilot, field):
     catalog, skills, _, _, data = pilot
     asset = data["assets"][0]
@@ -241,8 +476,14 @@ def test_rehashed_producer_mutations_do_not_become_approved(pilot, field):
         use[{"scope": "object_scope", "intake": "intake"}[field]] = "changed"
         page = page.replace("### general", "### general\n| changed |")
     elif field == "method-role":
-        use["method_uses"] = [{"id": "method_use/land/general/fixture", "role": "cross_check",
-                               "label": "Fixture", "claim_refs": [claim["claim_id"]]}]
+        use["method_uses"] = [
+            {
+                "id": "method_use/land/general/fixture",
+                "role": "cross_check",
+                "label": "Fixture",
+                "claim_refs": [claim["claim_id"]],
+            }
+        ]
         page = page.replace("### general", "### general\n| Fixture (cross_check) |")
     elif field == "claim":
         claim["text"] = "changed"
@@ -253,12 +494,25 @@ def test_rehashed_producer_mutations_do_not_become_approved(pilot, field):
         page = page.replace("①", "②")
     elif field in {"gate-edge", "wrong-target"}:
         source = "use/land/tax" if field == "gate-edge" else NODE
-        asset["edges"].append({"type": "governed_by", "from": source, "to": target, "role": "primary",
-                               "status": "source_checked", "claim_refs": [claim["claim_id"]]})
-        page = page.replace("### tax" if source.endswith("tax") else "### general", f"### {source.split('/')[-1]}\n{target}")
+        asset["edges"].append(
+            {
+                "type": "governed_by",
+                "from": source,
+                "to": target,
+                "role": "primary",
+                "status": "source_checked",
+                "claim_refs": [claim["claim_id"]],
+            }
+        )
+        page = page.replace(
+            "### tax" if source.endswith("tax") else "### general",
+            f"### {source.split('/')[-1]}\n{target}",
+        )
         registry = json.loads((skills / RELATIONS).read_bytes())
         registry[0]["from"] = target
-        data["relations_sha256"] = consumer.digest(write_json(skills, RELATIONS, registry).read_bytes())
+        data["relations_sha256"] = consumer.digest(
+            write_json(skills, RELATIONS, registry).read_bytes()
+        )
     elif field == "evidence":
         excerpt = QUOTE.replace("선택한 ", "")
         evidence["quote"] = evidence["sentences"][0]["quote"] = excerpt
@@ -280,18 +534,47 @@ def test_rehashed_producer_mutations_do_not_become_approved(pilot, field):
 
 def test_exact_law_and_standard_locators_reject_truncated_provisos():
     for kind, heading, version, path, prefix, selector in (
-        ("law", "### 제12조(비교)", "law/006140@254883", "laws/example/example/source.md",
-         "## 법 — 예\n<https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=254883>\n", {"article": 12}),
-        ("standard", "## [610-1] 비교", "apps@2100000229230", "appraisal-practice-standards/example/example/source.md",
-         "# 예\n<https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000229230>\n", {"section": "610-1"}),
+        (
+            "law",
+            "### 제12조(비교)",
+            "law/006140@254883",
+            "laws/example/example/source.md",
+            "## 법 — 예\n<https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=254883>\n",
+            {"article": 12},
+        ),
+        (
+            "standard",
+            "## [610-1] 비교",
+            "apps@2100000229230",
+            "appraisal-practice-standards/example/example/source.md",
+            "# 예\n<https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000229230>\n",
+            {"section": "610-1"},
+        ),
     ):
         sentence = "다만, 조건을 모두 충족해야 예외를 적용한다."
         source = f"{prefix}{heading}\n\n① 본문이다. {sentence} <개정 2025. 1. 1.>\n\n1. 별도 항목\n"
-        row = {"kind": kind, "line": 5, "quote": sentence, "heading": heading, "version": version}
+        row = {
+            "kind": kind,
+            "line": 5,
+            "quote": sentence,
+            "heading": heading,
+            "version": version,
+        }
         if kind == "law":
             row["instrument"] = "## 법 — 예"
-        data = {"kind": "source", "path": path, "quote": sentence, "sentences": [row],
-                "locator": {"kind": kind, "version": version, "paragraph": 1, "sentence_part": "proviso", **selector}}
+        data = {
+            "kind": "source",
+            "path": path,
+            "quote": sentence,
+            "sentences": [row],
+            "locator": {
+                "kind": kind,
+                "version": version,
+                "paragraph": 1,
+                "sentence_part": "proviso",
+                **selector,
+            },
+        }
         assert consumer.evidence_ranges(data, source)[0]["content"] == sentence
         data["quote"] = row["quote"] = "예외를 적용한다."
         with pytest.raises(consumer.Withheld, match="evidence_locator_mismatch"):
@@ -304,15 +587,27 @@ class BaseRouteCatalog(Catalog):
     @readers._bounded
     def route_task(self, task):
         result = self.search_knowledge(task, limit=10)
-        entries = ["kapa_skills:00-kapa-start/SKILL.md",
-                   "kapa_skills:rules/skill-reading-rules/SKILL.md",
-                   "kapa_knowledge:00-knowledge-start/SKILL.md",
-                   "kapa_knowledge:rules/knowledge-reading-rules/SKILL.md"]
-        return {"task": task, "entry_documents": entries, "candidates": result["items"],
-                "repositories": result["repositories"],
-                "dependency": result["dependency"], "warnings": result["warnings"],
-                "status": result["status"], "next_steps": ["Read entry and topic SKILL documents", "Read complete source sections and applicable versions", "Inspect relations and review evidence"],
-                "coverage": "keyword candidates only; source and applicable-version verification remain required"}
+        entries = [
+            "kapa_skills:00-kapa-start/SKILL.md",
+            "kapa_skills:rules/skill-reading-rules/SKILL.md",
+            "kapa_knowledge:00-knowledge-start/SKILL.md",
+            "kapa_knowledge:rules/knowledge-reading-rules/SKILL.md",
+        ]
+        return {
+            "task": task,
+            "entry_documents": entries,
+            "candidates": result["items"],
+            "repositories": result["repositories"],
+            "dependency": result["dependency"],
+            "warnings": result["warnings"],
+            "status": result["status"],
+            "next_steps": [
+                "Read entry and topic SKILL documents",
+                "Read complete source sections and applicable versions",
+                "Inspect relations and review evidence",
+            ],
+            "coverage": "keyword candidates only; source and applicable-version verification remain required",
+        }
 
 
 def encoded(result):
@@ -322,10 +617,20 @@ def encoded(result):
 def test_legacy_route_differential(pilot, monkeypatch):
     catalog, _, _, _, _ = pilot
     base = BaseRouteCatalog(catalog.settings)
+
     def forbidden(*args):
         pytest.fail("legacy route consulted comparisons")
+
     monkeypatch.setattr(consumer.SkillComparisons, "comparisons", forbidden)
-    for task in ("land", "토지 일반 또는 담보", "토지 경매", "토지 보상", "미불용지 보상 업무", "unrelated", ""):
+    for task in (
+        "land",
+        "토지 일반 또는 담보",
+        "토지 경매",
+        "토지 보상",
+        "미불용지 보상 업무",
+        "unrelated",
+        "",
+    ):
         assert encoded(catalog.route_task(task)) == encoded(base.route_task(task))
     task = "land"
     size = len(encoded(base.route_task(task)))
@@ -363,13 +668,18 @@ def requests(catalog, revision):
         "relations": lambda: catalog.get_skill_relations(NODE),
         "evidence": lambda: catalog.read_skill_evidence("addendum.selected", revision),
         "page": lambda: catalog.read_skill_page(PAGE_ID, revision),
-        "guide": lambda: catalog.read_skill_page("kapa_skills:" + consumer.PRACTITIONER, revision),
+        "guide": lambda: catalog.read_skill_page(
+            "kapa_skills:" + consumer.PRACTITIONER, revision
+        ),
     }
 
 
-@pytest.mark.parametrize("operation", ["comparisons", "relations", "evidence", "page", "guide"])
+@pytest.mark.parametrize(
+    "operation", ["comparisons", "relations", "evidence", "page", "guide"]
+)
 def test_faults_between_every_git_call(pilot, monkeypatch, operation):
     from types import SimpleNamespace
+
     catalog, _, _, revision, _ = pilot
     request = requests(catalog, revision)[operation]
     real = consumer._capture_git
@@ -403,21 +713,34 @@ def test_faults_between_every_git_call(pilot, monkeypatch, operation):
                     if fault == "deadline":
                         now = readers.REQUEST_TIMEOUT
                     else:
-                        readers._request_budget(**({"read_bytes": readers.MAX_REQUEST_BYTES + 1} if fault == "bytes"
-                                                   else {"entries": readers.MAX_REQUEST_ENTRIES + 1}))
+                        readers._request_budget(
+                            **(
+                                {"read_bytes": readers.MAX_REQUEST_BYTES + 1}
+                                if fault == "bytes"
+                                else {"entries": readers.MAX_REQUEST_ENTRIES + 1}
+                            )
+                        )
                 return tape[index][1]
 
             with patch.object(consumer, "_capture_git", inject):
                 result = request()
-            assert calls == position + 1 and result["status"] == "withheld" and result["warnings"]
+            assert (
+                calls == position + 1
+                and result["status"] == "withheld"
+                and result["warnings"]
+            )
 
 
-@pytest.mark.parametrize("operation", ["comparisons", "relations", "evidence", "page", "guide"])
+@pytest.mark.parametrize(
+    "operation", ["comparisons", "relations", "evidence", "page", "guide"]
+)
 def test_final_validation_faults_and_limits(pilot, monkeypatch, operation):
     catalog, _, _, revision, _ = pilot
     request = requests(catalog, revision)[operation]
+
     def fail(*args):
         raise RuntimeError("validation failed")
+
     with patch.object(catalog, "_content_safe", fail):
         assert request()["status"] == "withheld"
     with patch.object(consumer, "_encoded_size", fail):
@@ -425,6 +748,7 @@ def test_final_validation_faults_and_limits(pilot, monkeypatch, operation):
     with patch.object(readers, "MAX_REQUEST_ENTRIES", 2):
         assert encoded(request()) == readers.COMPARISON_FALLBACK_BYTES
     from types import SimpleNamespace
+
     now = 0
     real_size = consumer._encoded_size
     real_git = consumer._capture_git
@@ -452,15 +776,22 @@ def test_final_validation_faults_and_limits(pilot, monkeypatch, operation):
         now = readers.REQUEST_TIMEOUT
         return real_size(value)
 
-    with (patch.object(consumer, "time", clock), patch.object(readers, "time", clock),
-          patch.object(consumer, "_capture_git", replay), patch.object(consumer, "_encoded_size", late)):
+    with (
+        patch.object(consumer, "time", clock),
+        patch.object(readers, "time", clock),
+        patch.object(consumer, "_capture_git", replay),
+        patch.object(consumer, "_encoded_size", late),
+    ):
         result = request()
     assert reached_serialization and result["status"] == "withheld"
     assert result["warnings"] == ["comparison_withheld"]
-    settings = Settings(catalog.settings.workspace, catalog.settings.jobs_dir, MIN_SKILL_RESPONSE_BYTES)
+    settings = Settings(
+        catalog.settings.workspace, catalog.settings.jobs_dir, MIN_SKILL_RESPONSE_BYTES
+    )
     result = requests(Catalog(settings), revision)[operation]()
     assert encoded(result) == readers.COMPARISON_FALLBACK_BYTES
     import pydantic_core
+
     wire_text = pydantic_core.to_json(result, fallback=str, indent=2)
     assert json.loads(wire_text) == result
     assert len(wire_text) <= settings.skill_response_bytes
@@ -487,27 +818,46 @@ def test_commit_reads_hold_resolved_revisions_through_head_and_worktree_changes(
             # Both repository HEADs have been resolved. Change refs, the guide,
             # and the lock after every Git read, including the final one.
             if len(calls) >= 2:
-                git(skills, "update-ref", "HEAD", new_skills if len(calls) % 2 == 0 else revision)
-                git(knowledge, "update-ref", "HEAD", new_knowledge if len(calls) % 2 == 0 else knowledge_revision)
+                git(
+                    skills,
+                    "update-ref",
+                    "HEAD",
+                    new_skills if len(calls) % 2 == 0 else revision,
+                )
+                git(
+                    knowledge,
+                    "update-ref",
+                    "HEAD",
+                    new_knowledge if len(calls) % 2 == 0 else knowledge_revision,
+                )
                 save(skills, consumer.PRACTITIONER, "dirty guide")
-                write_json(knowledge, "deps.lock", {"kapa_skills": {"commit": "f" * 40}})
+                write_json(
+                    knowledge, "deps.lock", {"kapa_skills": {"commit": "f" * 40}}
+                )
             return result
 
         with patch.object(consumer, "_capture_git", race):
             actual = request()
         assert len(calls) > 2
         assert sum("HEAD^{commit}" in command for command in calls) == 2
-        assert (actual | {"next_cursor": None} if operation == "relations" else actual) == (
-            expected | {"next_cursor": None} if operation == "relations" else expected)
+        assert (
+            actual | {"next_cursor": None} if operation == "relations" else actual
+        ) == (
+            expected | {"next_cursor": None} if operation == "relations" else expected
+        )
 
 
 @pytest.mark.parametrize("delta", [-1, 0, 1])
-def test_full_tree_entry_boundary_includes_unselected_siblings(pilot, monkeypatch, delta):
+def test_full_tree_entry_boundary_includes_unselected_siblings(
+    pilot, monkeypatch, delta
+):
     catalog, skills, _, _, _ = pilot
     for i in range(16):
         save(skills, f"a-{i}/not-a-page", "irrelevant")
     revision = commit(skills)
-    rows = subprocess.check_output(["git", "-C", str(skills), "ls-tree", "-rtz", "--full-tree", revision]).count(b"\0")
+    rows = subprocess.check_output(
+        ["git", "-C", str(skills), "ls-tree", "-rtz", "--full-tree", revision]
+    ).count(b"\0")
     # Two HEAD resolutions, one enumeration, one blob, and every raw tree row.
     monkeypatch.setattr(readers, "MAX_REQUEST_ENTRIES", rows + 4 + delta)
     result = catalog.read_skill_page("kapa_skills:" + consumer.PRACTITIONER, revision)
@@ -515,24 +865,36 @@ def test_full_tree_entry_boundary_includes_unselected_siblings(pilot, monkeypatc
 
 
 @pytest.mark.parametrize("delta", [-1, 0, 1])
-@pytest.mark.parametrize("filename,limit_name", [(INDEX, "INDEX_JSON_BYTES"), (RELATIONS, "REGISTRY_JSON_BYTES"),
-                                                  ("deps.lock", "LOCK_JSON_BYTES")])
+@pytest.mark.parametrize(
+    "filename,limit_name",
+    [
+        (INDEX, "INDEX_JSON_BYTES"),
+        (RELATIONS, "REGISTRY_JSON_BYTES"),
+        ("deps.lock", "LOCK_JSON_BYTES"),
+    ],
+)
 def test_json_parse_size_boundary(pilot, monkeypatch, delta, filename, limit_name):
     catalog, skills, knowledge, _, _ = pilot
-    size = ((knowledge if filename == "deps.lock" else skills) / filename).stat().st_size
+    size = (
+        ((knowledge if filename == "deps.lock" else skills) / filename).stat().st_size
+    )
     monkeypatch.setattr(consumer, limit_name, size + delta)
     result = catalog.get_comparisons("land")
     assert result["status"] == ("withheld" if delta < 0 else "ok")
 
 
-@pytest.mark.parametrize("site", ["clock", "serializer", "spawn", "thread", "base_exception"])
+@pytest.mark.parametrize(
+    "site", ["clock", "serializer", "spawn", "thread", "base_exception"]
+)
 def test_external_failures_use_precomputed_response(pilot, site):
     catalog, _, _, revision, _ = pilot
-    sites = {"clock": (consumer.time, "monotonic", OSError("clock failed")),
-             "serializer": (consumer.json, "dumps", MemoryError()),
-             "spawn": (subprocess, "Popen", OSError("spawn failed")),
-             "thread": (readers.threading.Thread, "start", RuntimeError("thread failed")),
-             "base_exception": (consumer, "_capture_git", BaseException("injected"))}
+    sites = {
+        "clock": (consumer.time, "monotonic", OSError("clock failed")),
+        "serializer": (consumer.json, "dumps", MemoryError()),
+        "spawn": (subprocess, "Popen", OSError("spawn failed")),
+        "thread": (readers.threading.Thread, "start", RuntimeError("thread failed")),
+        "base_exception": (consumer, "_capture_git", BaseException("injected")),
+    }
     owner, attribute, fault = sites[site]
     for request in requests(catalog, revision).values():
         with patch.object(owner, attribute, side_effect=fault) as injected:
@@ -543,9 +905,14 @@ def test_external_failures_use_precomputed_response(pilot, site):
 
 def test_configuration_enforces_response_floor(pilot):
     from kapa_mcp.config import ConfigurationError
+
     catalog, _, _, _, _ = pilot
     with pytest.raises(ConfigurationError, match="between 80 and 1048576"):
-        Settings(catalog.settings.workspace, catalog.settings.jobs_dir, MIN_SKILL_RESPONSE_BYTES - 1)
+        Settings(
+            catalog.settings.workspace,
+            catalog.settings.jobs_dir,
+            MIN_SKILL_RESPONSE_BYTES - 1,
+        )
 
 
 @pytest.mark.parametrize("fault", ["serializer", "import", "construction"])
@@ -554,7 +921,7 @@ def test_cold_comparison_failure_boundary_through_catalog_and_mcp(pilot, fault):
 
     catalog, _, _, revision, _ = pilot
     # The child does not import the comparison module before installing faults.
-    script = r'''
+    script = r"""
 import asyncio
 import builtins
 import json
@@ -637,20 +1004,31 @@ async def main():
 
 
 asyncio.run(main())
-'''
+"""
     completed = subprocess.run(
-        [sys.executable, "-I", "-B", "-c", script, str(catalog.workspace), revision, fault,
-         json.dumps(consumer.PRODUCER_HASHES)],
-        capture_output=True, text=True, timeout=100,
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            script,
+            str(catalog.workspace),
+            revision,
+            fault,
+            json.dumps(consumer.PRODUCER_HASHES),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=100,
     )
     assert completed.returncode == 0, completed.stderr
 
 
-@pytest.mark.parametrize('path',[INDEX,PAGE])
-def test_one_byte_changed_after_approval(pilot,path):
-    catalog,skills,_,_,_ = pilot
-    f=skills/path
-    original=f.read_bytes()
-    f.write_bytes(original[:-1]+bytes([original[-1]^1]))
+@pytest.mark.parametrize("path", [INDEX, PAGE])
+def test_one_byte_changed_after_approval(pilot, path):
+    catalog, skills, _, _, _ = pilot
+    f = skills / path
+    original = f.read_bytes()
+    f.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
     commit(skills)
-    assert catalog.get_comparisons('토지 보상')['status']=='withheld'
+    assert catalog.get_comparisons("토지 보상")["status"] == "withheld"

@@ -136,9 +136,12 @@ def _check_source_handle(stream, expected):
     # Windows path stat/fstat can report different ctime meanings. Compare the
     # portable identity/size/mtime fields, not the path-to-path cache signature.
     fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns")
-    if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
-            or getattr(opened, "st_file_attributes", 0) & 0x400
-            or any(getattr(opened, field) != getattr(expected, field) for field in fields)):
+    if (
+        not stat.S_ISREG(opened.st_mode)
+        or opened.st_nlink != 1
+        or getattr(opened, "st_file_attributes", 0) & 0x400
+        or any(getattr(opened, field) != getattr(expected, field) for field in fields)
+    ):
         raise RenderError("Source handle changed during copy")
 
 
@@ -148,21 +151,23 @@ def _file_lock(path, *, wait=True):
     if path.exists():
         _regular(path, 1)
     try:
-        with path.open('xb') as initial:
-            initial.write(b'0')
+        with path.open("xb") as initial:
+            initial.write(b"0")
     except FileExistsError:
         pass
     _regular(path, 1)
-    stream = path.open('r+b')
+    stream = path.open("r+b")
     deadline = time.monotonic() + 10
     while True:
         try:
             stream.seek(0)
-            if os.name == 'nt':
+            if os.name == "nt":
                 import msvcrt
+
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
+
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return stream
         except OSError:
@@ -171,17 +176,19 @@ def _file_lock(path, *, wait=True):
                 if wait:
                     raise RenderError("Registry lock unavailable") from None
                 return None
-            time.sleep(.02)
+            time.sleep(0.02)
 
 
 def _unlock(stream):
     try:
         stream.seek(0)
-        if os.name == 'nt':
+        if os.name == "nt":
             import msvcrt
+
             msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
+
             fcntl.flock(stream, fcntl.LOCK_UN)
     finally:
         stream.close()
@@ -200,28 +207,56 @@ class _WindowsJob:
         from ctypes import wintypes
 
         class BasicLimits(ctypes.Structure):
-            _fields_ = [("process_time", ctypes.c_longlong), ("job_time", ctypes.c_longlong),
-                        ("flags", wintypes.DWORD), ("min_ws", ctypes.c_size_t),
-                        ("max_ws", ctypes.c_size_t), ("active_limit", wintypes.DWORD),
-                        ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD),
-                        ("scheduling", wintypes.DWORD)]
+            _fields_ = [
+                ("process_time", ctypes.c_longlong),
+                ("job_time", ctypes.c_longlong),
+                ("flags", wintypes.DWORD),
+                ("min_ws", ctypes.c_size_t),
+                ("max_ws", ctypes.c_size_t),
+                ("active_limit", wintypes.DWORD),
+                ("affinity", ctypes.c_size_t),
+                ("priority", wintypes.DWORD),
+                ("scheduling", wintypes.DWORD),
+            ]
 
         class IoCounters(ctypes.Structure):
-            _fields_ = [(name, ctypes.c_ulonglong) for name in
-                        ("reads", "writes", "other", "read_bytes", "write_bytes", "other_bytes")]
+            _fields_ = [
+                (name, ctypes.c_ulonglong)
+                for name in (
+                    "reads",
+                    "writes",
+                    "other",
+                    "read_bytes",
+                    "write_bytes",
+                    "other_bytes",
+                )
+            ]
 
         class ExtendedLimits(ctypes.Structure):
-            _fields_ = [("basic", BasicLimits), ("io", IoCounters),
-                        ("process_memory", ctypes.c_size_t), ("job_memory", ctypes.c_size_t),
-                        ("peak_process_memory", ctypes.c_size_t), ("peak_job_memory", ctypes.c_size_t)]
+            _fields_ = [
+                ("basic", BasicLimits),
+                ("io", IoCounters),
+                ("process_memory", ctypes.c_size_t),
+                ("job_memory", ctypes.c_size_t),
+                ("peak_process_memory", ctypes.c_size_t),
+                ("peak_job_memory", ctypes.c_size_t),
+            ]
 
         self._ctypes = ctypes
         self._kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         self._kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
         self._kernel.CreateJobObjectW.restype = wintypes.HANDLE
-        self._kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        self._kernel.SetInformationJobObject.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
         self._kernel.SetInformationJobObject.restype = wintypes.BOOL
-        self._kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        self._kernel.AssignProcessToJobObject.argtypes = [
+            wintypes.HANDLE,
+            wintypes.HANDLE,
+        ]
         self._kernel.AssignProcessToJobObject.restype = wintypes.BOOL
         self._kernel.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
         self._kernel.TerminateJobObject.restype = wintypes.BOOL
@@ -237,7 +272,9 @@ class _WindowsJob:
             raise ctypes.WinError(ctypes.get_last_error())
         limits = ExtendedLimits()
         limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if not self._kernel.SetInformationJobObject(self._handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+        if not self._kernel.SetInformationJobObject(
+            self._handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)
+        ):
             error = ctypes.get_last_error()
             self.close()
             raise ctypes.WinError(error)
@@ -301,7 +338,7 @@ class RenderManager:
 
     @contextmanager
     def _registry_lock(self):
-        stream = _file_lock(self.jobs_dir / '.registry.lock')
+        stream = _file_lock(self.jobs_dir / ".registry.lock")
         try:
             yield
         finally:
@@ -309,7 +346,7 @@ class RenderManager:
 
     def _metadata_bytes(self, path, limit):
         info = _regular(path, limit)
-        with path.open('rb') as stream:
+        with path.open("rb") as stream:
             _check_source_handle(stream, info)
             data = stream.read(limit + 1)
             _check_source_handle(stream, info)
@@ -326,27 +363,38 @@ class RenderManager:
 
     @staticmethod
     def _uuid(value):
-        return isinstance(value, str) and re.fullmatch(
-            r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', value) is not None
+        return (
+            isinstance(value, str)
+            and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value)
+            is not None
+        )
 
     def _registry_read(self):
-        path = self.jobs_dir / '.registry.json'
+        path = self.jobs_dir / ".registry.json"
         if not path.exists():
-            return {'jobs': {}, 'plans': {}}
+            return {"jobs": {}, "plans": {}}
         record = self._read_json(path, self.REGISTRY_BYTES)
-        if not isinstance(record, dict) or set(record) != {'data', 'mac'}:
+        if not isinstance(record, dict) or set(record) != {"data", "mac"}:
             raise RenderError("Invalid registry metadata")
-        data = record['data']
-        mac = hmac.new(self._registry_key, self._json_bytes(data), hashlib.sha256).hexdigest()
-        if not isinstance(record['mac'], str) or not hmac.compare_digest(mac, record['mac']):
+        data = record["data"]
+        mac = hmac.new(
+            self._registry_key, self._json_bytes(data), hashlib.sha256
+        ).hexdigest()
+        if not isinstance(record["mac"], str) or not hmac.compare_digest(
+            mac, record["mac"]
+        ):
             raise RenderError("Registry authentication failed")
-        if not isinstance(data, dict) or set(data) != {'jobs', 'plans'}:
+        if not isinstance(data, dict) or set(data) != {"jobs", "plans"}:
             raise RenderError("Invalid registry metadata")
         for entries in data.values():
             if not isinstance(entries, dict) or len(entries) > self.MAX_JOBS:
                 raise RenderError("Registry entry budget exceeded")
             for identifier, digest in entries.items():
-                if not self._uuid(identifier) or not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
+                if (
+                    not self._uuid(identifier)
+                    or not isinstance(digest, str)
+                    or not re.fullmatch("[0-9a-f]{64}", digest)
+                ):
                     raise RenderError("Invalid registry identifier")
         return data
 
@@ -355,21 +403,32 @@ class RenderManager:
             data = self._registry_read()
             # Absence is a tombstone for an ID this manager previously loaded.
             # Merge only new UUIDs/owned updates, never a stale registry snapshot.
-            if any(key in self._job_digests and key not in data['jobs'] for key in self._registry_jobs):
+            if any(
+                key in self._job_digests and key not in data["jobs"]
+                for key in self._registry_jobs
+            ):
                 raise RenderError("Job metadata was retired")
-            data['jobs'].update(self._registry_jobs)
-            data['plans'].update(self._registry_plans)
+            data["jobs"].update(self._registry_jobs)
+            data["plans"].update(self._registry_plans)
             self._retire_metadata(data)
-            record = {'data': data, 'mac': hmac.new(
-                self._registry_key, self._json_bytes(data), hashlib.sha256).hexdigest()}
+            record = {
+                "data": data,
+                "mac": hmac.new(
+                    self._registry_key, self._json_bytes(data), hashlib.sha256
+                ).hexdigest(),
+            }
             encoded = self._json_bytes(record)
             if len(encoded) > self.REGISTRY_BYTES:
                 raise RenderError("Registry metadata budget exceeded")
-            self._atomic_metadata(self.jobs_dir / '.registry.json', encoded, self.REGISTRY_BYTES)
+            self._atomic_metadata(
+                self.jobs_dir / ".registry.json", encoded, self.REGISTRY_BYTES
+            )
             self._job_digests.update(self._registry_jobs)
             self._plan_digests.update(self._registry_plans)
             self._forget_retired(data)
-            self._registry_identity = _file_identity((self.jobs_dir / '.registry.json').stat())
+            self._registry_identity = _file_identity(
+                (self.jobs_dir / ".registry.json").stat()
+            )
             # Only dirty entries are merged; stale restored views cannot replace
             # another process's newer manifest digest.
             self._registry_jobs.clear()
@@ -380,51 +439,57 @@ class RenderManager:
         if all(len(entries) <= self.MAX_JOBS for entries in data.values()):
             return
         terminal, live_plans = [], set()
-        for job_id, digest in data['jobs'].items():
-            path = self.jobs_dir / job_id / 'manifest.json'
+        for job_id, digest in data["jobs"].items():
+            path = self.jobs_dir / job_id / "manifest.json"
             job = self._registered_json(path, digest)
-            handle = _file_lock(self.jobs_dir / job_id / 'owner.lock', wait=False)
+            handle = _file_lock(self.jobs_dir / job_id / "owner.lock", wait=False)
             if handle is not None:
                 _unlock(handle)
             # An unlocked nonterminal manifest is an interrupted worker, as in
             # recovery; it must not pin lookup capacity forever after a crash.
             live = handle is None
             if live:
-                if job.get('plan_id'):
-                    live_plans.add(job['plan_id'])
+                if job.get("plan_id"):
+                    live_plans.add(job["plan_id"])
             elif job_id not in self._registry_jobs:
                 terminal.append((path.stat().st_mtime_ns, job_id))
         for _, job_id in sorted(terminal):
-            if len(data['jobs']) <= self.MAX_JOBS:
+            if len(data["jobs"]) <= self.MAX_JOBS:
                 break
-            del data['jobs'][job_id]
+            del data["jobs"][job_id]
         candidates = []
-        if len(data['plans']) > self.MAX_JOBS:
-            for plan_id in data['plans']:
+        if len(data["plans"]) > self.MAX_JOBS:
+            for plan_id in data["plans"]:
                 if plan_id not in live_plans and plan_id not in self._registry_plans:
-                    path = _safe(self.jobs_dir / 'plans' / (plan_id + '.json'))
-                    candidates.append((_regular(path, self.MANIFEST_BYTES).st_mtime_ns, plan_id))
+                    path = _safe(self.jobs_dir / "plans" / (plan_id + ".json"))
+                    candidates.append(
+                        (_regular(path, self.MANIFEST_BYTES).st_mtime_ns, plan_id)
+                    )
         for _, plan_id in sorted(candidates):
-            if len(data['plans']) <= self.MAX_JOBS:
+            if len(data["plans"]) <= self.MAX_JOBS:
                 break
-            del data['plans'][plan_id]
+            del data["plans"][plan_id]
         if any(len(entries) > self.MAX_JOBS for entries in data.values()):
             raise RenderError("Persistent registry is full with active jobs/plans")
 
     def _forget_retired(self, data):
-        for job_id in set(self._jobs) - data['jobs'].keys() - self._job_locks.keys():
+        for job_id in set(self._jobs) - data["jobs"].keys() - self._job_locks.keys():
             self._jobs.pop(job_id, None)
             self._artifacts.pop(job_id, None)
             self._copied_inputs.pop(job_id, None)
             self._job_digests.pop(job_id, None)
             self._owned_jobs.discard(job_id)
-        for plan_id in set(self._plans) - data['plans'].keys():
+        for plan_id in set(self._plans) - data["plans"].keys():
             self._plans.pop(plan_id, None)
             self._plan_digests.pop(plan_id, None)
 
     def _registry_changed(self):
-        path = _safe(self.jobs_dir / '.registry.json')
-        current = _file_identity(_regular(path, self.REGISTRY_BYTES)) if path.exists() else None
+        path = _safe(self.jobs_dir / ".registry.json")
+        current = (
+            _file_identity(_regular(path, self.REGISTRY_BYTES))
+            if path.exists()
+            else None
+        )
         return current != self._registry_identity
 
     def _atomic_metadata(self, path, data, limit):
@@ -433,18 +498,20 @@ class RenderManager:
         _safe(path)
         if path.exists():
             _regular(path, limit)
-        temporary = _safe(path.with_name(path.name + '.tmp'))
+        temporary = _safe(path.with_name(path.name + ".tmp"))
         if temporary.exists():
             _regular(temporary, limit)
         temporary.write_bytes(data)
         temporary.replace(path)
 
     def _save_plan(self, plan):
-        directory = _safe(self.jobs_dir / 'plans')
+        directory = _safe(self.jobs_dir / "plans")
         directory.mkdir(exist_ok=True)
         data = self._json_bytes(plan)
-        self._atomic_metadata(directory / (plan['plan_id'] + '.json'), data, self.MANIFEST_BYTES)
-        self._registry_plans[plan['plan_id']] = hashlib.sha256(data).hexdigest()
+        self._atomic_metadata(
+            directory / (plan["plan_id"] + ".json"), data, self.MANIFEST_BYTES
+        )
+        self._registry_plans[plan["plan_id"]] = hashlib.sha256(data).hexdigest()
         self._save_registry()
 
     def _registered_json(self, path, digest):
@@ -457,36 +524,40 @@ class RenderManager:
             raise RenderError("Invalid registered metadata") from None
 
     def _validate_artifacts(self, job):
-        artifacts = job.get('artifacts')
+        artifacts = job.get("artifacts")
         if not isinstance(artifacts, list) or len(artifacts) > self.MAX_FILES:
             raise RenderError("Invalid artifact registry")
         result, size = {}, 0
         for item in artifacts:
-            if not isinstance(item, dict) or not self._uuid(item.get('artifact_id')):
+            if not isinstance(item, dict) or not self._uuid(item.get("artifact_id")):
                 raise RenderError("Invalid artifact registry")
-            rel = item.get('path')
-            if (not isinstance(rel, str) or not re.fullmatch(
-                    r'(?:stdout\.log|stderr\.log|diagnostics/[A-Za-z0-9_-]+\.log|snapshot/build/[A-Za-z0-9_-]+\.(?:pdf|json))', rel)):
+            rel = item.get("path")
+            if not isinstance(rel, str) or not re.fullmatch(
+                r"(?:stdout\.log|stderr\.log|diagnostics/[A-Za-z0-9_-]+\.log|snapshot/build/[A-Za-z0-9_-]+\.(?:pdf|json))",
+                rel,
+            ):
                 raise RenderError("Invalid artifact path")
-            path = self.jobs_dir / job['job_id'] / rel
+            path = self.jobs_dir / job["job_id"] / rel
             info = _regular(path, self.MAX_FILE_BYTES)
-            if info.st_size != item.get('size_bytes') or _digest(path) != item.get('sha256'):
+            if info.st_size != item.get("size_bytes") or _digest(path) != item.get(
+                "sha256"
+            ):
                 raise RenderError("Artifact changed after registration")
             size += info.st_size
             if size > self.MAX_OUTPUT_BYTES:
                 raise RenderError("Artifact byte budget exceeded")
-            if item['artifact_id'] in result:
+            if item["artifact_id"] in result:
                 raise RenderError("Duplicate artifact identifier")
-            result[item['artifact_id']] = item
+            result[item["artifact_id"]] = item
         return result
 
     def _restore_registry(self):
         with self._registry_lock():
-            key = _safe(self.jobs_dir / '.registry.key')
+            key = _safe(self.jobs_dir / ".registry.key")
             if not key.exists():
-                if (self.jobs_dir / '.registry.json').exists():
+                if (self.jobs_dir / ".registry.json").exists():
                     raise RenderError("Registry ownership key is missing")
-                with key.open('xb') as stream:
+                with key.open("xb") as stream:
                     stream.write(os.urandom(32))
                 key.chmod(0o600)
             _regular(key, 32)
@@ -499,42 +570,64 @@ class RenderManager:
         with self._lock, self._registry_lock():
             data = self._registry_read()
             self._forget_retired(data)
-            for plan_id, digest in data['plans'].items():
+            for plan_id, digest in data["plans"].items():
                 if self._plan_digests.get(plan_id) == digest:
                     continue
-                plan = self._registered_json(self.jobs_dir / 'plans' / (plan_id + '.json'), digest)
-                if not isinstance(plan, dict) or plan.get('plan_id') != plan_id:
+                plan = self._registered_json(
+                    self.jobs_dir / "plans" / (plan_id + ".json"), digest
+                )
+                if not isinstance(plan, dict) or plan.get("plan_id") != plan_id:
                     raise RenderError("Invalid plan metadata")
                 self._plans[plan_id] = plan
                 self._validated_plan(plan_id)
                 self._plan_digests[plan_id] = digest
-            for job_id, digest in data['jobs'].items():
+            for job_id, digest in data["jobs"].items():
                 if job_id in self._job_locks:
                     continue
                 if self._job_digests.get(job_id) == digest:
                     job = self._jobs[job_id]
-                    if job['status'] not in ('preparing', 'queued', 'running'):
+                    if job["status"] not in ("preparing", "queued", "running"):
                         continue
                 else:
-                    job = self._registered_json(self.jobs_dir / job_id / 'manifest.json', digest)
-                if not isinstance(job, dict) or job.get('job_id') != job_id:
+                    job = self._registered_json(
+                        self.jobs_dir / job_id / "manifest.json", digest
+                    )
+                if not isinstance(job, dict) or job.get("job_id") != job_id:
                     raise RenderError("Invalid job metadata")
-                if job.get('status') not in ('preparing', 'queued', 'running', 'succeeded', 'failed', 'missing_dependency', 'timed_out'):
+                if job.get("status") not in (
+                    "preparing",
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "missing_dependency",
+                    "timed_out",
+                ):
                     raise RenderError("Invalid job status")
-                if job['status'] in ('preparing', 'queued', 'running'):
-                    handle = _file_lock(self.jobs_dir / job_id / 'owner.lock', wait=False)
+                if job["status"] in ("preparing", "queued", "running"):
+                    handle = _file_lock(
+                        self.jobs_dir / job_id / "owner.lock", wait=False
+                    )
                     if handle is not None:
                         _unlock(handle)
-                        job.update(status='failed', error='Render interrupted; no process was resumed', artifacts=[])
+                        job.update(
+                            status="failed",
+                            error="Render interrupted; no process was resumed",
+                            artifacts=[],
+                        )
                 self._jobs[job_id] = job
                 self._artifacts[job_id] = self._validate_artifacts(job)
                 self._job_digests[job_id] = digest
-            registry = self.jobs_dir / '.registry.json'
-            self._registry_identity = _file_identity(registry.stat()) if registry.exists() else None
+            registry = self.jobs_dir / ".registry.json"
+            self._registry_identity = (
+                _file_identity(registry.stat()) if registry.exists() else None
+            )
 
     @staticmethod
     def _json_bytes(value):
-        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
 
     def _read_source(self, path):
         info = _regular(path, self.MAX_FILE_BYTES)
@@ -556,9 +649,14 @@ class RenderManager:
         location = exam_location(self.layout, exam)
         checkout = _safe(self.workspace / location.checkout)
         repo = _safe(checkout / location.prefix) if location.prefix else checkout
-        fixed = [(repo / "subjects.json", "subjects.json"),
-                 (_safe(checkout.joinpath(*location.builder.split("/"))), "tools/build.py"),
-                 (_safe(checkout.joinpath(*location.style.split("/"))), "latex/kapa-exam.sty")]
+        fixed = [
+            (repo / "subjects.json", "subjects.json"),
+            (_safe(checkout.joinpath(*location.builder.split("/"))), "tools/build.py"),
+            (
+                _safe(checkout.joinpath(*location.style.split("/"))),
+                "latex/kapa-exam.sty",
+            ),
+        ]
         return repo, fixed
 
     def _source_files(self, repo, fixed, subject, rounds, seq=None):
@@ -582,15 +680,22 @@ class RenderManager:
                     if path.parent == source and re.fullmatch(r"[0-9]{2}\.tex", name):
                         if seq is None or name in ("00.tex", f"{seq}.tex"):
                             fragments.append(path)
-                    elif (path.parent == source / "figures" and path.suffix.lower() in _ASSETS
-                          and re.fullmatch(r"[0-9]{2}-[A-Za-z0-9_-]+\.(?:png|jpe?g|pdf)", name, re.I)
-                          and (seq is None or name.startswith(seq + "-"))):
+                    elif (
+                        path.parent == source / "figures"
+                        and path.suffix.lower() in _ASSETS
+                        and re.fullmatch(
+                            r"[0-9]{2}-[A-Za-z0-9_-]+\.(?:png|jpe?g|pdf)", name, re.I
+                        )
+                        and (seq is None or name.startswith(seq + "-"))
+                    ):
                         files.append((path, path.relative_to(repo).as_posix()))
             if seq and source / f"{seq}.tex" not in fragments:
                 raise RenderError("Question not found")
             if not any(p.name != "00.tex" for p in fragments):
                 raise RenderError("Round has no question fragments")
-            files.extend((path, path.relative_to(repo).as_posix()) for path in fragments)
+            files.extend(
+                (path, path.relative_to(repo).as_posix()) for path in fragments
+            )
         if len(files) > self.MAX_FILES:
             raise RenderError("Input file count budget exceeded")
         if len({rel for _, rel in files}) != len(files):
@@ -602,7 +707,7 @@ class RenderManager:
         config = _safe(repo / "subjects.json")
         _regular(config, 65536)
         subjects = json.loads(self._read_source(config))
-        if subject not in {s['folder'] for s in subjects['subjects']}:
+        if subject not in {s["folder"] for s in subjects["subjects"]}:
             raise RenderError("Subject is not in subjects.json")
         hashes, total = {}, 0
         for path, rel in self._source_files(repo, fixed, subject, rounds):
@@ -611,65 +716,93 @@ class RenderManager:
             if total > self.MAX_COPY_BYTES:
                 raise RenderError("Input byte budget exceeded")
             hashes[rel] = hashlib.sha256(data).hexdigest()
-        if hashes['tools/build.py'] not in _BUILD_HASHES:
+        if hashes["tools/build.py"] not in _BUILD_HASHES:
             raise RenderError("Unreviewed build.py; source digest is not approved")
         return hashes
 
     def _check_evidence(self, plan):
-        bundle = plan['evidence_bundle_id']
-        if plan['require_evidence'] and not bundle:
+        bundle = plan["evidence_bundle_id"]
+        if plan["require_evidence"] and not bundle:
             raise RenderError("Evidence bundle is required")
         if bundle is not None:
-            if (not isinstance(bundle, str) or len(bundle) > 128
-                    or not re.fullmatch(r"[A-Za-z0-9_-]+", bundle)):
+            if (
+                not isinstance(bundle, str)
+                or len(bundle) > 128
+                or not re.fullmatch(r"[A-Za-z0-9_-]+", bundle)
+            ):
                 raise RenderError("Invalid evidence bundle ID")
             if self._evidence_validator is None:
-                raise RenderError("Evidence validation hook is required for bound plans")
-            self._evidence_validator(bundle, list(plan['question_ids']))
+                raise RenderError(
+                    "Evidence validation hook is required for bound plans"
+                )
+            self._evidence_validator(bundle, list(plan["question_ids"]))
 
-    def create_plan(self, question_ids: list[str], noanswers=True,
-                    include_instructions=True, evidence_bundle_id=None, require_evidence=False) -> dict:
+    def create_plan(
+        self,
+        question_ids: list[str],
+        noanswers=True,
+        include_instructions=True,
+        evidence_bundle_id=None,
+        require_evidence=False,
+    ) -> dict:
         try:
             rows = planning.selection(question_ids)
         except ValueError as exc:
             raise RenderError(str(exc)) from None
-        if any(type(v) is not bool for v in (noanswers, include_instructions, require_evidence)):
+        if any(
+            type(v) is not bool
+            for v in (noanswers, include_instructions, require_evidence)
+        ):
             raise RenderError("Plan policy flags must be boolean")
         exam, subject = int(rows[0][0]), rows[0][1]
         rounds = list(dict.fromkeys(row[2] for row in rows))
-        plan = dict(plan_id=str(uuid.uuid4()), question_ids=list(question_ids), exam=exam,
-                    subject=subject, rounds=rounds, noanswers=noanswers,
-                    include_instructions=include_instructions, evidence_bundle_id=evidence_bundle_id,
-                    require_evidence=require_evidence, numbering="sequential_from_1",
-                    instructions_policy="before_each_contiguous_round_block", warnings=[
-                        "Source hashes cover all numbered fragments and allowed figures in selected rounds.",
-                        "Printed question labels are sequential; internal references and instruction text retain original numbering."])
+        plan = dict(
+            plan_id=str(uuid.uuid4()),
+            question_ids=list(question_ids),
+            exam=exam,
+            subject=subject,
+            rounds=rounds,
+            noanswers=noanswers,
+            include_instructions=include_instructions,
+            evidence_bundle_id=evidence_bundle_id,
+            require_evidence=require_evidence,
+            numbering="sequential_from_1",
+            instructions_policy="before_each_contiguous_round_block",
+            warnings=[
+                "Source hashes cover all numbered fragments and allowed figures in selected rounds.",
+                "Printed question labels are sequential; internal references and instruction text retain original numbering.",
+            ],
+        )
         if evidence_bundle_id is None:
-            plan['warnings'].append("Formatting only: no evidence bundle is bound or verified.")
+            plan["warnings"].append(
+                "Formatting only: no evidence bundle is bound or verified."
+            )
         self._check_evidence(plan)
-        plan['source_hashes'] = self._plan_sources(exam, subject, rounds)
+        plan["source_hashes"] = self._plan_sources(exam, subject, rounds)
         repo, _ = self._exam_sources(exam)
         for number, (_, _, rd, seq) in enumerate(rows, 1):
             path = repo / subject / rd / f"{seq}.tex"
-            if path.relative_to(repo).as_posix() not in plan['source_hashes']:
+            if path.relative_to(repo).as_posix() not in plan["source_hashes"]:
                 raise RenderError("Question not found")
             try:
-                planning.renumber(self._read_source(path).decode('utf-8'), number, exam)
+                planning.renumber(self._read_source(path).decode("utf-8"), number, exam)
             except ValueError as exc:
                 raise RenderError(str(exc)) from None
-        plan['plan_hash'] = hashlib.sha256(self._json_bytes(plan)).hexdigest()
+        plan["plan_hash"] = hashlib.sha256(self._json_bytes(plan)).hexdigest()
         with self._lock:
-            self._plans[plan['plan_id']] = plan
+            self._plans[plan["plan_id"]] = plan
             try:
                 self._save_plan(plan)
             except Exception:
-                del self._plans[plan['plan_id']]
-                self._registry_plans.pop(plan['plan_id'], None)
+                del self._plans[plan["plan_id"]]
+                self._registry_plans.pop(plan["plan_id"], None)
                 raise
         return copy.deepcopy(plan)
 
     def get_plan(self, plan_id) -> dict:
-        if self._uuid(plan_id) and (plan_id not in self._plans or self._registry_changed()):
+        if self._uuid(plan_id) and (
+            plan_id not in self._plans or self._registry_changed()
+        ):
             self._refresh_registry()
         return self._validated_plan(plan_id)
 
@@ -678,54 +811,81 @@ class RenderManager:
             if not isinstance(plan_id, str) or plan_id not in self._plans:
                 raise RenderError("Unknown or unowned plan ID")
             plan = copy.deepcopy(self._plans[plan_id])
-            value = plan.pop('plan_hash')
+            value = plan.pop("plan_hash")
             if hashlib.sha256(self._json_bytes(plan)).hexdigest() != value:
                 raise RenderError("Plan changed after registration")
-            plan['plan_hash'] = value
+            plan["plan_hash"] = value
             return plan
 
     def start_render_plan(self, plan_id) -> dict:
         plan = self.get_plan(plan_id)
         self._check_evidence(plan)
-        if self._plan_sources(plan['exam'], plan['subject'], plan['rounds']) != plan['source_hashes']:
+        if (
+            self._plan_sources(plan["exam"], plan["subject"], plan["rounds"])
+            != plan["source_hashes"]
+        ):
             raise RenderError("Plan sources changed; create a new plan")
-        return self._start_render(plan['exam'], plan['subject'], plan['rounds'][0],
-                                  noanswers=plan['noanswers'], _plan=plan)
+        return self._start_render(
+            plan["exam"],
+            plan["subject"],
+            plan["rounds"][0],
+            noanswers=plan["noanswers"],
+            _plan=plan,
+        )
 
     def _prepare_selection(self, snapshot, plan, copied_files, copied_dirs):
-        generated = {snapshot / 'selection_driver.py': planning.DRIVER.encode('utf-8')}
+        generated = {snapshot / "selection_driver.py": planning.DRIVER.encode("utf-8")}
         body, previous = [], None
-        for number, (_, subject, rd, seq) in enumerate(planning.selection(plan['question_ids']), 1):
+        for number, (_, subject, rd, seq) in enumerate(
+            planning.selection(plan["question_ids"]), 1
+        ):
             directory = snapshot / subject / rd
             if previous != rd:
                 body.append(r"\section*{Round %s}" % rd)
-                body.append(notice_tex(plan['exam']))
-                if plan['include_instructions'] and (directory / '00.tex').is_file():
+                body.append(notice_tex(plan["exam"]))
+                if plan["include_instructions"] and (directory / "00.tex").is_file():
                     body.append(r"\subimport{../%s/%s/}{00.tex}" % (subject, rd))
             previous = rd
-            text = (directory / f'{seq}.tex').read_text(encoding='utf-8')
-            dest = directory / f'selected_{number:03}.tex'
-            generated[dest] = planning.renumber(text, number, plan['exam']).encode('utf-8')
+            text = (directory / f"{seq}.tex").read_text(encoding="utf-8")
+            dest = directory / f"selected_{number:03}.tex"
+            generated[dest] = planning.renumber(text, number, plan["exam"]).encode(
+                "utf-8"
+            )
             body.append(r"\subimport{../%s/%s/}{%s}" % (subject, rd, dest.name))
-        opt = '[noanswers]' if plan['noanswers'] else ''
-        wrapper = (r"\documentclass[10pt,a4paper]{article}" + '\n'
-                   + r"\usepackage[margin=18mm]{geometry}" + '\n'
-                   + r"\usepackage%s{kapa-exam}" % opt + '\n'
-                   + r"\begin{document}" + '\n' + '\n'.join(body) + '\n'
-                   + r"\end{document}" + '\n')
-        generated[snapshot / 'selection.tex'] = wrapper.encode('utf-8')
-        if (len(copied_files) + len(generated) > self.MAX_FILES or
-                sum(p.stat().st_size for p in copied_files) + sum(map(len, generated.values())) > self.MAX_COPY_BYTES):
+        opt = "[noanswers]" if plan["noanswers"] else ""
+        wrapper = (
+            r"\documentclass[10pt,a4paper]{article}"
+            + "\n"
+            + r"\usepackage[margin=18mm]{geometry}"
+            + "\n"
+            + r"\usepackage%s{kapa-exam}" % opt
+            + "\n"
+            + r"\begin{document}"
+            + "\n"
+            + "\n".join(body)
+            + "\n"
+            + r"\end{document}"
+            + "\n"
+        )
+        generated[snapshot / "selection.tex"] = wrapper.encode("utf-8")
+        if (
+            len(copied_files) + len(generated) > self.MAX_FILES
+            or sum(p.stat().st_size for p in copied_files)
+            + sum(map(len, generated.values()))
+            > self.MAX_COPY_BYTES
+        ):
             raise RenderError("Selection input budget exceeded")
         for path, data in generated.items():
-            with path.open('xb') as stream:
+            with path.open("xb") as stream:
                 stream.write(data)
             copied_files[path] = _file_identity(path.stat())
 
     def start_render(self, exam, subject, round, question_id=None, noanswers=True):
         return self._start_render(exam, subject, round, question_id, noanswers)
 
-    def _start_render(self, exam, subject, round, question_id=None, noanswers=True, *, _plan=None):
+    def _start_render(
+        self, exam, subject, round, question_id=None, noanswers=True, *, _plan=None
+    ):
         if isinstance(exam, bool) or str(exam) not in ("1", "2"):
             raise RenderError("exam must be 1 or 2")
         if not isinstance(subject, str) or not _SUBJECT.fullmatch(subject):
@@ -740,7 +900,7 @@ class RenderManager:
             prefix = f"edu/{exam}/{subject}/{rd}/"
             if not isinstance(question_id, str) or not question_id.startswith(prefix):
                 raise RenderError("Question ID does not match selection")
-            seq = question_id[len(prefix):]
+            seq = question_id[len(prefix) :]
             if not _QUESTION.fullmatch(seq) or seq == "00":
                 raise RenderError("Invalid question identifier")
         with self._lock:
@@ -750,21 +910,29 @@ class RenderManager:
             job_dir = _safe(self.jobs_dir / job_id)
             try:
                 job_dir.mkdir(mode=0o700)
-                self._job_locks[job_id] = _file_lock(job_dir / 'owner.lock')
+                self._job_locks[job_id] = _file_lock(job_dir / "owner.lock")
             except Exception:
                 self._slots.release()
                 raise
-            job = {"job_id": job_id, "status": "preparing", "exam": int(exam),
-                   "subject": subject, "round": rd, "question_id": question_id,
-                   "noanswers": noanswers, "artifacts": [], "warnings": list(_LIMITATIONS)}
+            job = {
+                "job_id": job_id,
+                "status": "preparing",
+                "exam": int(exam),
+                "subject": subject,
+                "round": rd,
+                "question_id": question_id,
+                "noanswers": noanswers,
+                "artifacts": [],
+                "warnings": list(_LIMITATIONS),
+            }
             self._jobs[job_id] = job
             self._owned_jobs.add(job_id)
             self._artifacts[job_id] = {}
         registered = False
         try:
             if _plan is not None:
-                job.update(plan_id=_plan['plan_id'], plan=copy.deepcopy(_plan))
-            self._update(job_id, status='preparing')
+                job.update(plan_id=_plan["plan_id"], plan=copy.deepcopy(_plan))
+            self._update(job_id, status="preparing")
             registered = True
             self._prepare(job_dir, job, seq)
             self._update(job_id, status="queued")
@@ -775,8 +943,12 @@ class RenderManager:
             # caller-controlled recursive cleanup is needed.
             try:
                 if registered:
-                    self._update(job_id, status="failed", stage="preparing",
-                                 error="Render preparation failed")
+                    self._update(
+                        job_id,
+                        status="failed",
+                        stage="preparing",
+                        error="Render preparation failed",
+                    )
                 else:
                     self._jobs.pop(job_id, None)
                     self._artifacts.pop(job_id, None)
@@ -817,7 +989,9 @@ class RenderManager:
             _safe(path)
             info = path.stat()
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise RenderError("Only regular, non-hardlinked source files are allowed")
+                raise RenderError(
+                    "Only regular, non-hardlinked source files are allowed"
+                )
             total += info.st_size
             if info.st_size > self.MAX_FILE_BYTES or total > self.MAX_COPY_BYTES:
                 raise RenderError("Input byte budget exceeded")
@@ -838,7 +1012,9 @@ class RenderManager:
                     raise RenderError("Build source changed during copy")
                 hardened = code.replace(_COMPILER_ARGV, _HARDENED_ARGV)
                 if not plan:
-                    hardened = hardened.replace(_ROUND_HEADING, _notice_heading(job["exam"]))
+                    hardened = hardened.replace(
+                        _ROUND_HEADING, _notice_heading(job["exam"])
+                    )
                 data = hardened.encode("utf-8")
             dest.write_bytes(data)
             copied_files[dest] = _file_identity(dest.stat())
@@ -846,11 +1022,16 @@ class RenderManager:
             while parent != job_dir:
                 copied_dirs.add(parent)
                 parent = parent.parent
-            inputs.append({"path": rel, "sha256": original_hash,
-                           "snapshot_sha256": hashlib.sha256(data).hexdigest()})
+            inputs.append(
+                {
+                    "path": rel,
+                    "sha256": original_hash,
+                    "snapshot_sha256": hashlib.sha256(data).hexdigest(),
+                }
+            )
         if plan:
-            actual = {entry['path']: entry['sha256'] for entry in inputs}
-            if actual != plan['source_hashes']:
+            actual = {entry["path"]: entry["sha256"] for entry in inputs}
+            if actual != plan["source_hashes"]:
                 raise RenderError("Plan sources changed; create a new plan")
             self._prepare_selection(snapshot, plan, copied_files, copied_dirs)
         with self._lock:
@@ -863,14 +1044,23 @@ class RenderManager:
         elif seq:
             argv += ["--single", f"{job['subject']}/{job['round']}/{seq}.tex"]
             if (source / "00.tex").is_file():
-                job["warnings"].append("Upstream --single does not include 00.tex common instructions; preserved in snapshot only.")
+                job["warnings"].append(
+                    "Upstream --single does not include 00.tex common instructions; preserved in snapshot only."
+                )
         else:
             argv.append(f"{job['subject']}/{job['round']}")
         job["source_layout"] = self.layout
-        job.update(inputs=inputs, argv=argv, limits={
-            "timeout_seconds": self.TIMEOUT_SECONDS, "max_concurrent": self.MAX_CONCURRENT,
-            "max_files": self.MAX_FILES, "max_output_bytes": self.MAX_OUTPUT_BYTES,
-            "max_log_bytes": self.MAX_LOG_BYTES})
+        job.update(
+            inputs=inputs,
+            argv=argv,
+            limits={
+                "timeout_seconds": self.TIMEOUT_SECONDS,
+                "max_concurrent": self.MAX_CONCURRENT,
+                "max_files": self.MAX_FILES,
+                "max_output_bytes": self.MAX_OUTPUT_BYTES,
+                "max_log_bytes": self.MAX_LOG_BYTES,
+            },
+        )
 
     def _environment(self, job_dir):
         # Discover only installed tool executables; never inherit PATH wholesale,
@@ -881,46 +1071,72 @@ class RenderManager:
         tool_dirs = []
         for exe in found:
             path = _safe(Path(exe))
-            if not path.is_file() or _inside(path, self.workspace) or _inside(path, self.jobs_dir):
-                raise RenderError("TeX executables must be installed outside workspace/jobs")
+            if (
+                not path.is_file()
+                or _inside(path, self.workspace)
+                or _inside(path, self.jobs_dir)
+            ):
+                raise RenderError(
+                    "TeX executables must be installed outside workspace/jobs"
+                )
             tool_dirs.append(str(path.parent))
         private = job_dir / "private"
         private.mkdir()
-        env = {"PATH": os.pathsep.join(dict.fromkeys(tool_dirs)),
-               "HOME": str(private), "USERPROFILE": str(private),
-               "APPDATA": str(private), "LOCALAPPDATA": str(private),
-               "TMP": str(private), "TEMP": str(private), "TMPDIR": str(private),
-               "TEXMFHOME": str(private), "TEXMFVAR": str(private),
-               "TEXMFCONFIG": str(private), "TEXMFOUTPUT": str(job_dir / "snapshot" / "build"),
-               # Upstream wrappers import ../subject from build/. Paranoid input
-               # mode rejects that layout; restricted mode is not a read sandbox.
-               "shell_escape": "f", "openin_any": "r", "openout_any": "p",
-               "parse_first_line": "f", "MKTEXPK": "0", "MKTEXTFM": "0",
-               "OMP_NUM_THREADS": "1", "SOURCE_DATE_EPOCH": "0"}
+        env = {
+            "PATH": os.pathsep.join(dict.fromkeys(tool_dirs)),
+            "HOME": str(private),
+            "USERPROFILE": str(private),
+            "APPDATA": str(private),
+            "LOCALAPPDATA": str(private),
+            "TMP": str(private),
+            "TEMP": str(private),
+            "TMPDIR": str(private),
+            "TEXMFHOME": str(private),
+            "TEXMFVAR": str(private),
+            "TEXMFCONFIG": str(private),
+            "TEXMFOUTPUT": str(job_dir / "snapshot" / "build"),
+            # Upstream wrappers import ../subject from build/. Paranoid input
+            # mode rejects that layout; restricted mode is not a read sandbox.
+            "shell_escape": "f",
+            "openin_any": "r",
+            "openout_any": "p",
+            "parse_first_line": "f",
+            "MKTEXPK": "0",
+            "MKTEXTFM": "0",
+            "OMP_NUM_THREADS": "1",
+            "SOURCE_DATE_EPOCH": "0",
+        }
         if os.name == "nt":
             root = os.environ.get("SystemRoot", r"C:\Windows")
             # Windows XeTeX's fixed PDF backend needs the C runtime command
             # processor to start xdvipdfmx, even with -no-shell-escape. Without
             # COMSPEC it reports an unrelated "can't write ...pdf" error at
             # shipout. Do not inherit a caller-supplied command processor.
-            env.update(SystemRoot=root, WINDIR=root,
-                       COMSPEC=str(Path(root) / "System32" / "cmd.exe"))
+            env.update(
+                SystemRoot=root,
+                WINDIR=root,
+                COMSPEC=str(Path(root) / "System32" / "cmd.exe"),
+            )
         return env
 
     def _update(self, job_id, **fields):
         with self._lock, self._registry_lock():
             data = self._registry_read()
-            if job_id not in self._jobs or (job_id in self._job_digests and job_id not in data['jobs']):
+            if job_id not in self._jobs or (
+                job_id in self._job_digests and job_id not in data["jobs"]
+            ):
                 raise RenderError("Job metadata was retired")
             # A plan may expire between source validation and job reservation.
             # Once preparing is registered its owner lock pins that plan.
-            plan_id = self._jobs[job_id].get('plan_id')
-            if plan_id and plan_id not in data['plans']:
+            plan_id = self._jobs[job_id].get("plan_id")
+            if plan_id and plan_id not in data["plans"]:
                 raise RenderError("Plan metadata was retired")
             self._jobs[job_id].update(fields)
             job_dir = _safe(self.jobs_dir / job_id)
             target = _safe(job_dir / "manifest.json")
-            data = json.dumps(self._jobs[job_id], ensure_ascii=False, indent=2).encode('utf-8')
+            data = json.dumps(self._jobs[job_id], ensure_ascii=False, indent=2).encode(
+                "utf-8"
+            )
             self._atomic_metadata(target, data, self.MANIFEST_BYTES)
             self._registry_jobs[job_id] = hashlib.sha256(data).hexdigest()
             self._save_registry(locked=True)
@@ -994,15 +1210,28 @@ class RenderManager:
                 argv = list(self._jobs[job_id]["argv"])
             if os.name == "nt":
                 family = _WindowsJob()
-            process = subprocess.Popen(argv, cwd=job_dir / "snapshot", env=env,
-                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, shell=False,
-                                       start_new_session=os.name != "nt",
-                                       creationflags=0x00000004 if os.name == "nt" else 0)  # CREATE_SUSPENDED
+            process = subprocess.Popen(
+                argv,
+                cwd=job_dir / "snapshot",
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                shell=False,
+                start_new_session=os.name != "nt",
+                creationflags=0x00000004 if os.name == "nt" else 0,
+            )  # CREATE_SUSPENDED
             if family is not None:
                 family.attach_and_resume(process)
-            for stream, name in ((process.stdout, "stdout.log"), (process.stderr, "stderr.log")):
-                thread = threading.Thread(target=self._capture, args=(stream, job_dir / name, truncated), daemon=True)
+            for stream, name in (
+                (process.stdout, "stdout.log"),
+                (process.stderr, "stderr.log"),
+            ):
+                thread = threading.Thread(
+                    target=self._capture,
+                    args=(stream, job_dir / name, truncated),
+                    daemon=True,
+                )
                 thread.start()
                 readers.append(thread)
             deadline = time.monotonic() + self.TIMEOUT_SECONDS
@@ -1012,15 +1241,27 @@ class RenderManager:
                 self._check_outputs(job_dir)
                 time.sleep(0.05)
             code = process.returncode
-            status = "succeeded" if code == 0 else "missing_dependency" if code == 2 else "failed"
+            status = (
+                "succeeded"
+                if code == 0
+                else "missing_dependency"
+                if code == 2
+                else "failed"
+            )
             outcome = {"status": status, "returncode": code}
         except FileNotFoundError:
-            outcome = {"status": "missing_dependency", "error": "Required build/TeX dependency unavailable"}
+            outcome = {
+                "status": "missing_dependency",
+                "error": "Required build/TeX dependency unavailable",
+            }
         except TimeoutError:
             outcome = {"status": "timed_out", "error": "Render time budget exceeded"}
         except Exception:
             # Never publish exception text containing environment/source content.
-            outcome = {"status": "failed", "error": "Render failed or resource/path policy rejected output"}
+            outcome = {
+                "status": "failed",
+                "error": "Render failed or resource/path policy rejected output",
+            }
         finally:
             try:
                 # Stop all owned writers before joining pipes, inspecting logs,
@@ -1043,13 +1284,18 @@ class RenderManager:
                 self._check_outputs(job_dir)
                 success = outcome["status"] == "succeeded"
                 pending = self._collect(job_id, include_pdf=success)
-                if success and not any(a["media_type"] == "application/pdf" for a in pending.values()):
+                if success and not any(
+                    a["media_type"] == "application/pdf" for a in pending.values()
+                ):
                     outcome = {"status": "failed", "error": "Build returned no PDF"}
                 outcome["logs_truncated"] = any(truncated)
                 outcome["missing_glyphs"] = self._missing_glyphs(job_dir)
             except Exception:
                 pending = {}
-                outcome = {"status": "failed", "error": "Render cleanup or output policy rejected result"}
+                outcome = {
+                    "status": "failed",
+                    "error": "Render cleanup or output policy rejected result",
+                }
             finally:
                 try:
                     self._publish(job_id, outcome, pending)
@@ -1067,8 +1313,12 @@ class RenderManager:
                 self._check_outputs(self.jobs_dir / job_id)
             except Exception:
                 self._artifacts[job_id] = {}
-                self._update(job_id, status="failed", artifacts=[],
-                             error="Render cleanup or output policy rejected result")
+                self._update(
+                    job_id,
+                    status="failed",
+                    artifacts=[],
+                    error="Render cleanup or output policy rejected result",
+                )
             else:
                 self._artifacts[job_id] = pending
 
@@ -1088,7 +1338,9 @@ class RenderManager:
                     if scanned > self.MAX_OUTPUT_BYTES:
                         raise RenderError("Compiler log scan byte budget exceeded")
                     text = carry + decoder.decode(block)
-                    for match in re.finditer(r"Missing character: There is no (.) ", text):
+                    for match in re.finditer(
+                        r"Missing character: There is no (.) ", text
+                    ):
                         if len(missing) < 100:
                             missing.add(match.group(1))
                     # Match text and UTF-8 may straddle read boundaries; neither
@@ -1102,7 +1354,10 @@ class RenderManager:
 
     def _collect(self, job_id, include_pdf):
         job_dir = _safe(self.jobs_dir / job_id)
-        candidates = [(job_dir / "stdout.log", "text/plain"), (job_dir / "stderr.log", "text/plain")]
+        candidates = [
+            (job_dir / "stdout.log", "text/plain"),
+            (job_dir / "stderr.log", "text/plain"),
+        ]
         build = _safe(job_dir / "snapshot" / "build")
         log_metadata = {}
         if build.is_dir():
@@ -1119,7 +1374,7 @@ class RenderManager:
                     if info.st_size <= self.MAX_LOG_BYTES:
                         data = stream.read(self.MAX_LOG_BYTES)
                     else:
-                        marker = b"\n[compiler log truncated]\n"[:self.MAX_LOG_BYTES]
+                        marker = b"\n[compiler log truncated]\n"[: self.MAX_LOG_BYTES]
                         budget = max(0, self.MAX_LOG_BYTES - len(marker))
                         first = budget // 2
                         data = stream.read(first)
@@ -1128,11 +1383,15 @@ class RenderManager:
                 with dest.open("xb") as stream:
                     stream.write(data)
                 candidates.append((dest, "text/plain"))
-                log_metadata[dest] = {"truncated": info.st_size > self.MAX_LOG_BYTES,
-                                      "original_size_bytes": info.st_size}
+                log_metadata[dest] = {
+                    "truncated": info.st_size > self.MAX_LOG_BYTES,
+                    "original_size_bytes": info.st_size,
+                }
             candidates.append((build / "build_report.json", "application/json"))
             if include_pdf:
-                candidates.extend((p, "application/pdf") for p in sorted(build.glob("*.pdf")))
+                candidates.extend(
+                    (p, "application/pdf") for p in sorted(build.glob("*.pdf"))
+                )
         pending = {}
         for path, media in candidates:
             _safe(path)
@@ -1143,17 +1402,27 @@ class RenderManager:
                 raise RenderError("Unsafe or oversized artifact")
             rel = path.relative_to(job_dir).as_posix()
             aid = str(uuid.uuid4())
-            metadata = {"artifact_id": aid, "path": rel, "media_type": media,
-                        "size_bytes": info.st_size, "sha256": _digest(path)}
+            metadata = {
+                "artifact_id": aid,
+                "path": rel,
+                "media_type": media,
+                "size_bytes": info.st_size,
+                "sha256": _digest(path),
+            }
             metadata.update(log_metadata.get(path, {}))
             pending[aid] = metadata
         return pending
 
     def get_job(self, job_id):
         cached = self._jobs.get(job_id) if isinstance(job_id, str) else None
-        foreign_active = (cached and job_id not in self._owned_jobs
-                          and cached['status'] in ('preparing', 'queued', 'running'))
-        if self._uuid(job_id) and (cached is None or foreign_active or self._registry_changed()):
+        foreign_active = (
+            cached
+            and job_id not in self._owned_jobs
+            and cached["status"] in ("preparing", "queued", "running")
+        )
+        if self._uuid(job_id) and (
+            cached is None or foreign_active or self._registry_changed()
+        ):
             self._refresh_registry()
         with self._lock:
             if not isinstance(job_id, str) or job_id not in self._jobs:
@@ -1163,7 +1432,10 @@ class RenderManager:
     def get_artifact(self, job_id, artifact_id):
         self.get_job(job_id)
         with self._lock:
-            if not isinstance(artifact_id, str) or artifact_id not in self._artifacts[job_id]:
+            if (
+                not isinstance(artifact_id, str)
+                or artifact_id not in self._artifacts[job_id]
+            ):
                 raise RenderError("Unknown or unowned artifact ID")
             result = copy.deepcopy(self._artifacts[job_id][artifact_id])
         root = _safe(self.jobs_dir / job_id)
@@ -1171,7 +1443,11 @@ class RenderManager:
         if not _inside(path, root) or not path.is_file():
             raise RenderError("Artifact is unavailable")
         info = path.stat()
-        if info.st_nlink != 1 or info.st_size != result["size_bytes"] or _digest(path) != result["sha256"]:
+        if (
+            info.st_nlink != 1
+            or info.st_size != result["size_bytes"]
+            or _digest(path) != result["sha256"]
+        ):
             raise RenderError("Artifact changed after registration")
         result.update(job_id=job_id, download_path=str(path))
         return result

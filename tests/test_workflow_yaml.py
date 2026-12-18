@@ -6,6 +6,7 @@ truncated) YAML; GitHub then rejects the whole workflow (e.g. "does not have a
 'workflow_dispatch' trigger"). v0.3.0's U4 workflows shipped like that, so every workflow is
 checked here with the standard library only.
 """
+
 import re
 from pathlib import Path
 
@@ -17,15 +18,15 @@ def bad_lines(text):
     out = []
     for number, line in enumerate(text.splitlines(), 1):
         m = LINE.match(line)
-        if m and ': ' in m.group('value'):
+        if m and ": " in m.group("value"):
             out.append((number, line.strip()))
     return out
 
 
 def test_no_plain_scalar_with_colon_space():
     problems = {}
-    for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
-        lines = bad_lines(path.read_text(encoding='utf-8'))
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        lines = bad_lines(path.read_text(encoding="utf-8"))
         if lines:
             problems[path.name] = lines
     assert problems == {}
