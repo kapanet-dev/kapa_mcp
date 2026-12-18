@@ -254,7 +254,7 @@ PY
 
 ## 문서 유지보수 { #documentation-maintenance }
 
-문서의 직접 의존성 버전은 `requirements-docs.txt`에 고정돼 있고 런타임과 분리돼 있습니다(전이 의존성은 해시로 고정되지 않습니다). Python 3.12 격리 가상환경에서 `python -m pip install -r requirements-docs.txt`로 설치하세요. Zensical은 기존 `mkdocs.yml`을 사용합니다. 
+문서의 직접 의존성 버전은 `requirements-docs.txt`에 고정돼 있고 런타임과 분리돼 있습니다(전이 의존성은 해시로 고정되지 않습니다). Python 3.12 격리 가상환경에서 `python -m pip install -r requirements-docs.txt`로 설치하세요. Zensical은 기존 `mkdocs.yml`을 사용합니다.
 
 저장소 루트에서 `zensical serve --dev-addr 127.0.0.1:8000`을 실행하고 터미널에 표시된 주소에서 문서를 미리 보세요. 종료하려면 Ctrl+C를 누르세요.
 
