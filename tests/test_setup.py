@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 
 import pytest
 
@@ -250,8 +251,10 @@ def test_interrupted_clone_resumes(tmp_path, upstream, monkeypatch, stage):
     if stage == "rename":
         patch_target, original = os, os.rename
 
-        def stop(*args, **kwargs):
-            raise KeyboardInterrupt("simulated kill before rename")
+        def stop(source, destination):
+            if destination == workspace / "kapa_exam":
+                raise KeyboardInterrupt("simulated kill before rename")
+            original(source, destination)
 
         name = "rename"
     else:
@@ -914,3 +917,193 @@ def test_interrupted_update_completes_then_moves_to_newer_pin(installed, monkeyp
     assert (
         git(target, "status", "--porcelain", "--untracked-files=all", "--ignored") == ""
     )
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Git metadata")
+def test_refresh_git_before_publish(tmp_path, upstream, monkeypatch):
+    import os
+    import stat
+
+    pins = upstream[2]
+    target = tmp_path / "kapa_exam"
+    rename = os.rename
+    observed = []
+
+    def simulate_lock(source, destination):
+        if source.name == ".git":
+            assert (source / "kapa-setup.json").is_file()
+            observed.append(source.stat())
+        if destination.name == ".git":
+            assert source == destination.parent.parent / "prepared"
+            assert (source / "HEAD").is_file()
+            observed.append(source.stat())
+        if destination == target:
+            current = (source / ".git").stat()
+            old = observed[0]
+            if current.st_ino == old.st_ino:
+                raise PermissionError("original Git directory blocks parent rename")
+            assert (
+                not (current.st_file_attributes ^ old.st_file_attributes)
+                & stat.FILE_ATTRIBUTE_HIDDEN
+            )
+            assert not list(source.glob(".kapa-git-*"))
+            assert source.name == "repository"
+            assert source.parent.name == "checkout"
+            original = source.parent / "original.git"
+            assert original.stat().st_ino == old.st_ino
+            assert not any(original.iterdir())
+            assert current.st_ino == observed[1].st_ino
+            assert not target.exists()
+            assert (source / ".git/kapa-setup.json").is_file()
+        rename(source, destination)
+
+    monkeypatch.setattr(os, "rename", simulate_lock)
+    setup_workspace(tmp_path, pins)
+    assert len(observed) == 2
+    assert git(target, "rev-parse", "HEAD") == pins["kapa_exam"]["commit"]
+    assert git(target, "status", "--porcelain") == ""
+    assert not _staging(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Git metadata")
+def test_interrupted_metadata_move(tmp_path, upstream, monkeypatch):
+    import os
+
+    rename = os.rename
+
+    def interrupt(source, destination):
+        rename(source, destination)
+        if source.parent.name == "original.git":
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rename", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            setup_workspace(tmp_path, upstream[2])
+    assert not (tmp_path / "kapa_exam").exists()
+    setup_workspace(tmp_path, upstream[2])
+    assert git(tmp_path / "kapa_exam", "status", "--porcelain") == ""
+    assert not _staging(tmp_path)
+
+
+@pytest.mark.parametrize("kind", ["file", "directory", "checkout-file"])
+def test_legacy_marker_never_owns_extra_data(tmp_path, kind):
+    from kapa_mcp import setup
+
+    stage = tmp_path / ".kapa-setup-kapa_exam-test.partial"
+    stage.mkdir()
+    (stage / "kapa-setup-staging.json").write_text(
+        json.dumps({"tool": "kapa-mcp-setup", "repository": "kapa_exam"}),
+        encoding="utf-8",
+    )
+    data = stage / ("checkout" if kind == "checkout-file" else "original.git")
+    if kind == "directory":
+        data.mkdir()
+        data = data / "keep"
+    data.write_bytes(b"personal")
+    with pytest.raises(SetupError, match="inspect"):
+        setup._remove_stale_staging(tmp_path, {"kapa_exam"})
+    assert data.read_bytes() == b"personal"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Git metadata")
+@pytest.mark.parametrize("blocked", [".git", "prepared", "repository"])
+def test_metadata_rename_denied(tmp_path, upstream, monkeypatch, blocked):
+    import os
+
+    rename = os.rename
+    target = tmp_path / "kapa_exam"
+
+    def deny(source, destination):
+        if source.name == blocked:
+            raise PermissionError("metadata locked")
+        rename(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rename", deny)
+        with pytest.raises(PermissionError, match="metadata locked"):
+            setup_workspace(tmp_path, upstream[2])
+    assert not target.exists()
+    checkout = tmp_path / _staging(tmp_path)[0] / "checkout"
+    metadata = checkout / ("prepared" if blocked == "prepared" else "repository/.git")
+    assert (metadata / "HEAD").is_file()
+    assert (metadata / "kapa-setup.json").is_file()
+    setup_workspace(tmp_path, upstream[2])
+    assert git(target, "rev-parse", "HEAD") == upstream[2]["kapa_exam"]["commit"]
+    assert not _staging(tmp_path)
+
+
+def test_final_cleanup_denied_then_resume(tmp_path, upstream, monkeypatch):
+    import shutil
+    from kapa_mcp import setup
+
+    target = tmp_path / "kapa_exam"
+
+    def deny(stage, **kwargs):
+        assert target.is_dir()
+        (stage / "kapa-setup-staging.json").unlink()
+        raise PermissionError("cleanup locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "rmtree", deny)
+        with pytest.raises(PermissionError, match="cleanup locked"):
+            setup_workspace(tmp_path, upstream[2])
+    assert not list((tmp_path / _staging(tmp_path)[0]).iterdir())
+    assert git(target, "status", "--porcelain") == ""
+    monkeypatch.setattr(setup, "_clone", lambda *args: pytest.fail("recloned"))
+    setup_workspace(tmp_path, upstream[2])
+    assert git(target, "rev-parse", "HEAD") == upstream[2]["kapa_exam"]["commit"]
+    assert not _staging(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Git metadata")
+@pytest.mark.parametrize("mode", ["success", "limit", "appeared", "other", "unsafe"])
+def test_windows_publish_retry(tmp_path, upstream, monkeypatch, mode):
+    import os
+    from kapa_mcp import setup
+
+    target = tmp_path / "kapa_exam"
+    rename = os.rename
+    plain = setup._plain_path
+    seen = set()
+    attempts = 0
+
+    def check(path):
+        if mode == "unsafe" and attempts and path == target:
+            raise SetupError("unsafe path")
+        plain(path)
+
+    def publish(source, destination):
+        nonlocal attempts
+        if destination != target:
+            return rename(source, destination)
+        attempts += 1
+        originals = list(source.parent.glob("original*.git"))
+        assert len(originals) == attempts
+        assert {p.stat().st_ino for p in originals} == seen | {
+            (source.parent / "original.git").stat().st_ino
+        }
+        current = (source / ".git").stat().st_ino
+        assert current not in seen
+        seen.add(current)
+        if mode == "success" and attempts == 4:
+            return rename(source, destination)
+        if mode == "appeared":
+            target.mkdir()
+        code = 87 if mode == "other" else (5 if attempts % 2 else 32)
+        raise OSError(0, "publish denied", None, code)
+
+    monkeypatch.setattr(os, "rename", publish)
+    monkeypatch.setattr(setup, "_plain_path", check)
+    if mode == "success":
+        setup_workspace(tmp_path, upstream[2])
+        assert not _staging(tmp_path)
+        assert git(target, "rev-parse", "HEAD") == upstream[2]["kapa_exam"]["commit"]
+        assert git(target, "status", "--porcelain") == ""
+    else:
+        with pytest.raises(SetupError if mode in ("appeared", "unsafe") else OSError):
+            setup_workspace(tmp_path, upstream[2])
+        assert target.exists() == (mode == "appeared")
+        if target.exists():
+            assert not list(target.iterdir())
+    assert attempts == (4 if mode in ("limit", "success") else 1)
