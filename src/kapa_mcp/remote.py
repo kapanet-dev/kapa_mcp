@@ -22,8 +22,10 @@ class _PrivateGate:
             return
         # Validate before SDK security logging; never echo supplied headers/URL.
         headers = scope.get("headers", [])
+
         def values(name):
             return [v for k, v in headers if k.lower() == name]
+
         status, message = 0, ""
         if values(b"host") != [self.authority]:
             status, message = 421, "Invalid Host"
@@ -33,13 +35,19 @@ class _PrivateGate:
             status, message = 400, "Query strings are not accepted"
         else:
             credentials = values(b"authorization")
-            if len(credentials) != 1 or not hmac.compare_digest(credentials[0], self._credential):
+            if len(credentials) != 1 or not hmac.compare_digest(
+                credentials[0], self._credential
+            ):
                 status, message = 401, "Bearer authentication required"
         if status:
-            response = PlainTextResponse(message, status_code=status, headers={
-                "Cache-Control": "no-store",
-                **({"WWW-Authenticate": "Bearer"} if status == 401 else {}),
-            })
+            response = PlainTextResponse(
+                message,
+                status_code=status,
+                headers={
+                    "Cache-Control": "no-store",
+                    **({"WWW-Authenticate": "Bearer"} if status == 401 else {}),
+                },
+            )
             await response(scope, receive, send)
             return
         await self.app(scope, receive, send)
@@ -49,10 +57,12 @@ def create_http_app(server, settings: HTTPSettings):
     """Wrap the official SDK ASGI app, retaining its lifespan/session handling."""
     authority = f"127.0.0.1:{settings.port}"
     app = server.streamable_http_app(
-        host="127.0.0.1", json_response=True,
+        host="127.0.0.1",
+        json_response=True,
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
-            allowed_hosts=[authority], allowed_origins=[f"http://{authority}"],
+            allowed_hosts=[authority],
+            allowed_origins=[f"http://{authority}"],
         ),
     )
     return _PrivateGate(app, settings)
@@ -61,5 +71,12 @@ def create_http_app(server, settings: HTTPSettings):
 def run_http(server, settings: HTTPSettings) -> None:
     import uvicorn
 
-    uvicorn.run(create_http_app(server, settings), host="127.0.0.1", port=settings.port,
-                log_level="critical", access_log=False, proxy_headers=False, server_header=False)
+    uvicorn.run(
+        create_http_app(server, settings),
+        host="127.0.0.1",
+        port=settings.port,
+        log_level="critical",
+        access_log=False,
+        proxy_headers=False,
+        server_header=False,
+    )

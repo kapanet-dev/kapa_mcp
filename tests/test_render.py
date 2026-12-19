@@ -19,7 +19,7 @@ from kapa_mcp.config import DEFAULT_LAYOUT, ConfigurationError, Settings
 from kapa_mcp import render
 
 
-FAKE_BUILD = '''import json, os, pathlib, sys, time
+FAKE_BUILD = """import json, os, pathlib, sys, time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 tex = pathlib.Path('paper.tex')
 cmd = ['xelatex', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', tex.name]
@@ -29,7 +29,7 @@ build = ROOT / 'build'
 build.mkdir()
 (ROOT / 'observed.json').write_text(json.dumps({'argv':sys.argv[1:], 'compiler':cmd, 'heading':heading, 'env':dict(os.environ), 'isolated':sys.flags.isolated, 'bytecode':sys.dont_write_bytecode}))
 MODE
-'''
+"""
 
 
 def _join_owned_render_workers(workers):
@@ -56,7 +56,10 @@ class RenderTests(unittest.TestCase):
         (self.repo / "tools").mkdir()
         self.builder.parent.mkdir(parents=True)
         self.style.parent.mkdir(parents=True)
-        (self.repo / "subjects.json").write_text(json.dumps({"subjects": [{"folder": "civil_law", "name_ko": "test"}]}), encoding="utf-8")
+        (self.repo / "subjects.json").write_text(
+            json.dumps({"subjects": [{"folder": "civil_law", "name_ko": "test"}]}),
+            encoding="utf-8",
+        )
         self.style.write_text("% fake style", encoding="utf-8")
         for name in ("00.tex", "01.tex", "02.tex"):
             (self.rd / name).write_text("% fake " + name, encoding="utf-8")
@@ -64,7 +67,9 @@ class RenderTests(unittest.TestCase):
         (self.rd / "figures" / "01-1.png").write_bytes(b"fake PNG")
         (self.checkout / ".git").mkdir()
         (self.checkout / ".git" / "config").write_text("do not copy", encoding="utf-8")
-        (self.repo / "tools" / "unrelated.py").write_text("raise AssertionError", encoding="utf-8")
+        (self.repo / "tools" / "unrelated.py").write_text(
+            "raise AssertionError", encoding="utf-8"
+        )
         (self.rd / "unrelated.txt").write_text("do not copy", encoding="utf-8")
         (self.rd / "unrelated.pdf").write_bytes(b"do not copy")
         (self.repo / "civil_law" / "36").mkdir()
@@ -75,20 +80,29 @@ class RenderTests(unittest.TestCase):
         original_start = threading.Thread.start
 
         def track_start(worker, *args, **kwargs):
-            target = getattr(worker, '_target', None)
-            owner = getattr(target, '__self__', None)
-            owned = (getattr(target, '__func__', None) is render.RenderManager._run
-                     and owner.jobs_dir == self.settings.jobs_dir)
+            target = getattr(worker, "_target", None)
+            owner = getattr(target, "__self__", None)
+            owned = (
+                getattr(target, "__func__", None) is render.RenderManager._run
+                and owner.jobs_dir == self.settings.jobs_dir
+            )
             result = original_start(worker, *args, **kwargs)
             if owned:
                 self._render_workers.append(worker)
             return result
 
-        self._patch('kapa_mcp.render.threading.Thread.start', autospec=True, side_effect=track_start)
+        self._patch(
+            "kapa_mcp.render.threading.Thread.start",
+            autospec=True,
+            side_effect=track_start,
+        )
         self.patches = []
         self._fake_build()
         # Installed Python stands in for discovery only. No TeX process runs.
-        self._patch("kapa_mcp.render.shutil.which", return_value=str(Path(sys._base_executable).resolve()))
+        self._patch(
+            "kapa_mcp.render.shutil.which",
+            return_value=str(Path(sys._base_executable).resolve()),
+        )
 
     def tearDown(self):
         try:
@@ -111,7 +125,9 @@ class RenderTests(unittest.TestCase):
             mode = "(build / 'paper.pdf').write_bytes(b'%PDF-fake')\n(build / 'paper.log').write_text('Missing character: There is no X in font fake')\nprint('build ok')\nprint('diagnostic', file=sys.stderr)"
         data = FAKE_BUILD.replace("MODE", mode).encode("utf-8")
         self.builder.write_bytes(data)
-        self._patch("kapa_mcp.render._BUILD_HASHES", new={hashlib.sha256(data).hexdigest()})
+        self._patch(
+            "kapa_mcp.render._BUILD_HASHES", new={hashlib.sha256(data).hexdigest()}
+        )
 
     def _start(self, **kw):
         return self.manager.start_render(1, "civil_law", "37", **kw)
@@ -126,16 +142,20 @@ class RenderTests(unittest.TestCase):
         self.fail("Fake build did not terminate")
 
     def test_fixture_joins_worker_after_terminal_status_before_owner_lock_close(self):
-        closing, allow_close, joining = threading.Event(), threading.Event(), threading.Event()
+        closing, allow_close, joining = (
+            threading.Event(),
+            threading.Event(),
+            threading.Event(),
+        )
         original_unlock = render._unlock
         owner_handles = []
 
         def gated_unlock(stream):
-            if Path(stream.name).name == 'owner.lock':
+            if Path(stream.name).name == "owner.lock":
                 owner_handles.append(stream)
                 closing.set()
                 if not allow_close.wait(5):
-                    raise AssertionError('Fixture did not join the owned worker')
+                    raise AssertionError("Fixture did not join the owned worker")
             return original_unlock(stream)
 
         def release_on_join():
@@ -143,10 +163,10 @@ class RenderTests(unittest.TestCase):
                 allow_close.set()
 
         release_thread = threading.Thread(target=release_on_join)
-        with patch('kapa_mcp.render._unlock', side_effect=gated_unlock):
+        with patch("kapa_mcp.render._unlock", side_effect=gated_unlock):
             try:
                 job = self._wait(self._start())
-                self.assertEqual(job['status'], 'succeeded')
+                self.assertEqual(job["status"], "succeeded")
                 self.assertTrue(closing.wait(5))
                 self.assertFalse(self.manager._job_locks)
                 self.assertEqual(len(self._render_workers), 1)
@@ -159,7 +179,7 @@ class RenderTests(unittest.TestCase):
                     return original_join(*args, **kwargs)
 
                 release_thread.start()
-                with patch.object(worker, 'join', side_effect=observed_join):
+                with patch.object(worker, "join", side_effect=observed_join):
                     _join_owned_render_workers(self._render_workers)
                 self.assertTrue(owner_handles[0].closed)
                 self.assertEqual(self._render_workers, [worker])
@@ -170,18 +190,36 @@ class RenderTests(unittest.TestCase):
                 _join_owned_render_workers(self._render_workers)
 
     def test_round_isolated_argv_environment_manifest_and_metadata(self):
-        original = {str(p.relative_to(self.checkout)): p.read_bytes() for p in self.checkout.rglob("*") if p.is_file()}
-        with patch.dict(os.environ, {"FAKE_CREDENTIAL_TOKEN": "do-not-inherit", "HTTPS_PROXY": "do-not-inherit", "TEXINPUTS": "untrusted", "PYTHONPATH": "untrusted", "COMSPEC": "untrusted"}):
+        original = {
+            str(p.relative_to(self.checkout)): p.read_bytes()
+            for p in self.checkout.rglob("*")
+            if p.is_file()
+        }
+        with patch.dict(
+            os.environ,
+            {
+                "FAKE_CREDENTIAL_TOKEN": "do-not-inherit",
+                "HTTPS_PROXY": "do-not-inherit",
+                "TEXINPUTS": "untrusted",
+                "PYTHONPATH": "untrusted",
+                "COMSPEC": "untrusted",
+            },
+        ):
             job = self._wait(self._start())
         self.assertEqual(job["status"], "succeeded", job)
         job_dir = self.settings.jobs_dir / job["job_id"]
         snapshot = job_dir / "snapshot"
         observed = json.loads((snapshot / "observed.json").read_text())
         self.assertEqual(observed["argv"], ["--noanswers", "civil_law/37"])
-        self.assertEqual(observed["heading"].splitlines(), [
-            "\\section*{제37회 감정평가사 시험 — test}",
-            "\\noindent{\\small 원본 문항: 출제 당시의 문구와 공식 정답을 그대로 보존하며, "
-            "현행 법령·판례·기준과 다를 수 있습니다.}\\par\\medskip", "BODY"])
+        self.assertEqual(
+            observed["heading"].splitlines(),
+            [
+                "\\section*{제37회 감정평가사 시험 — test}",
+                "\\noindent{\\small 원본 문항: 출제 당시의 문구와 공식 정답을 그대로 보존하며, "
+                "현행 법령·판례·기준과 다를 수 있습니다.}\\par\\medskip",
+                "BODY",
+            ],
+        )
         self.assertIn("-no-shell-escape", observed["compiler"])
         self.assertEqual(job["argv"][1:4], ["-I", "-B", "tools/build.py"])
         self.assertEqual(observed["isolated"], 1)
@@ -193,7 +231,9 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(env["OPENOUT_ANY"], "p")
         self.assertEqual(env["SHELL_ESCAPE"], "f")
         if os.name == "nt":
-            self.assertEqual(Path(env["COMSPEC"]), Path(env["SYSTEMROOT"]) / "System32" / "cmd.exe")
+            self.assertEqual(
+                Path(env["COMSPEC"]), Path(env["SYSTEMROOT"]) / "System32" / "cmd.exe"
+            )
         else:
             self.assertNotIn("COMSPEC", env)
         self.assertTrue(Path(env["HOME"]).is_relative_to(job_dir))
@@ -202,11 +242,24 @@ class RenderTests(unittest.TestCase):
         self.assertFalse((snapshot / "civil_law" / "36").exists())
         self.assertFalse((snapshot / "civil_law" / "37" / "unrelated.txt").exists())
         self.assertFalse((snapshot / "civil_law" / "37" / "unrelated.pdf").exists())
-        self.assertTrue((snapshot / "civil_law" / "37" / "figures" / "01-1.png").is_file())
-        self.assertEqual(original, {str(p.relative_to(self.checkout)): p.read_bytes() for p in self.checkout.rglob("*") if p.is_file()})
-        self.assertEqual(json.loads((job_dir / "manifest.json").read_text(encoding="utf-8")), job)
+        self.assertTrue(
+            (snapshot / "civil_law" / "37" / "figures" / "01-1.png").is_file()
+        )
+        self.assertEqual(
+            original,
+            {
+                str(p.relative_to(self.checkout)): p.read_bytes()
+                for p in self.checkout.rglob("*")
+                if p.is_file()
+            },
+        )
+        self.assertEqual(
+            json.loads((job_dir / "manifest.json").read_text(encoding="utf-8")), job
+        )
         self.assertEqual(job["missing_glyphs"], ["X"])
-        artifact = next(a for a in job["artifacts"] if a["media_type"] == "application/pdf")
+        artifact = next(
+            a for a in job["artifacts"] if a["media_type"] == "application/pdf"
+        )
         response = self.manager.get_artifact(job["job_id"], artifact["artifact_id"])
         self.assertTrue(Path(response["download_path"]).is_file())
         self.assertNotIn("content", response)
@@ -215,37 +268,56 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(self.manager.get_job(job["job_id"])["warnings"])
 
     def test_single_selection_and_visible_answers(self):
-        job = self._wait(self._start(question_id="edu/1/civil_law/37/01", noanswers=False))
+        job = self._wait(
+            self._start(question_id="edu/1/civil_law/37/01", noanswers=False)
+        )
         self.assertEqual(job["status"], "succeeded")
         self.assertEqual(job["argv"][4:], ["--single", "civil_law/37/01.tex"])
-        observed = json.loads((self.settings.jobs_dir / job["job_id"] / "snapshot/observed.json").read_text())
+        observed = json.loads(
+            (
+                self.settings.jobs_dir / job["job_id"] / "snapshot/observed.json"
+            ).read_text()
+        )
         self.assertIn("원본 문항: 출제 당시의 문구와 공식 정답", observed["heading"])
         snapshot = self.settings.jobs_dir / job["job_id"] / "snapshot"
         self.assertTrue((snapshot / "civil_law/37/00.tex").is_file())
         self.assertFalse((snapshot / "civil_law/37/02.tex").exists())
-        self.assertTrue(any("common instructions" in warning for warning in job["warnings"]))
+        self.assertTrue(
+            any("common instructions" in warning for warning in job["warnings"])
+        )
 
     def test_original_notice_edit_is_job_local_and_requires_reviewed_heading(self):
         from kapa_mcp.basis import ORIGINAL_NOTICE, notice_tex
+
         checkout = self.builder.read_bytes()
         job = self._wait(self._start())
         self.assertEqual(job["status"], "succeeded", job)
         self.assertEqual(self.builder.read_bytes(), checkout)
         entry = next(i for i in job["inputs"] if i["path"] == "tools/build.py")
         self.assertEqual(entry["sha256"], hashlib.sha256(checkout).hexdigest())
-        copied = (self.settings.jobs_dir / job["job_id"] / "snapshot/tools/build.py").read_text(encoding="utf-8")
+        copied = (
+            self.settings.jobs_dir / job["job_id"] / "snapshot/tools/build.py"
+        ).read_text(encoding="utf-8")
         self.assertEqual(copied.count(ORIGINAL_NOTICE[1]), 1)
         # Exam 2 uses its own notice; '%' would be a format directive, so it is doubled.
         self.assertIn(repr(notice_tex(2) + "\n"), render._notice_heading(2))
         with patch("kapa_mcp.basis.ORIGINAL_NOTICE", {1: "100%", 2: "x"}):
             self.assertIn("100%%", render._notice_heading(1))
-        for mode in ("print('ok')", "HEADING_TWICE = ('\\\\section*{제%s회 감정평가사 시험 — %s}\\n', '\\\\section*{제%s회 감정평가사 시험 — %s}\\n')"):
+        for mode in (
+            "print('ok')",
+            "HEADING_TWICE = ('\\\\section*{제%s회 감정평가사 시험 — %s}\\n', '\\\\section*{제%s회 감정평가사 시험 — %s}\\n')",
+        ):
             body = FAKE_BUILD.replace("MODE", mode)
             if "TWICE" not in mode:
                 body = body.replace("\\section*", "\\subsection*")
             self.builder.write_text(body, encoding="utf-8", newline="\n")
-            self._patch("kapa_mcp.render._BUILD_HASHES", new={hashlib.sha256(body.encode()).hexdigest()})
-            with self.assertRaisesRegex(render.RenderError, "round heading was not found exactly once"):
+            self._patch(
+                "kapa_mcp.render._BUILD_HASHES",
+                new={hashlib.sha256(body.encode()).hexdigest()},
+            )
+            with self.assertRaisesRegex(
+                render.RenderError, "round heading was not found exactly once"
+            ):
                 self._start()
 
     def test_single_copies_only_selected_sequence_figures(self):
@@ -266,13 +338,19 @@ class RenderTests(unittest.TestCase):
             self._start()
 
     def test_invalid_selections(self):
-        cases = [(0, "civil_law", "37", None), (True, "civil_law", "37", None),
-                 (1, "../civil_law", "37", None), (1, "civil_law", "../37", None),
-                 (1, "civil_law", "37;echo", None), (1, "civil_law", "37", "../01.tex"),
-                 (1, "civil_law", "37", "edu/2/civil_law/37/01"),
-                 (1, "civil_law", "37", "edu/1/civil_law/37/00"),
-                 (1, "civil_law", "37", "edu/1/civil_law/37/99"),
-                 (1, "unknown", "37", None), (1, "civil_law", "38", None)]
+        cases = [
+            (0, "civil_law", "37", None),
+            (True, "civil_law", "37", None),
+            (1, "../civil_law", "37", None),
+            (1, "civil_law", "../37", None),
+            (1, "civil_law", "37;echo", None),
+            (1, "civil_law", "37", "../01.tex"),
+            (1, "civil_law", "37", "edu/2/civil_law/37/01"),
+            (1, "civil_law", "37", "edu/1/civil_law/37/00"),
+            (1, "civil_law", "37", "edu/1/civil_law/37/99"),
+            (1, "unknown", "37", None),
+            (1, "civil_law", "38", None),
+        ]
         for exam, subject, rd, qid in cases:
             with self.subTest(selection=(exam, subject, rd, qid)):
                 with self.assertRaises(render.RenderError):
@@ -302,24 +380,32 @@ class RenderTests(unittest.TestCase):
             self.assertEqual(job["status"], "failed")
             self.assertEqual(job["stage"], "preparing")
             root = self.settings.jobs_dir / jid
-            self.assertEqual(json.loads((root / "manifest.json").read_text(encoding="utf-8")), job)
+            self.assertEqual(
+                json.loads((root / "manifest.json").read_text(encoding="utf-8")), job
+            )
             self.assertTrue((root / "snapshot" / "tools" / "build.py").is_file())
             self.assertFalse((root / "snapshot" / "observed.json").exists())
         with self.assertRaisesRegex(render.RenderError, "budget"):
             self._start()
-        self.assertTrue(dirs <= {p.name for p in self.settings.jobs_dir.iterdir() if p.is_dir()})
+        self.assertTrue(
+            dirs <= {p.name for p in self.settings.jobs_dir.iterdir() if p.is_dir()}
+        )
         self.assertEqual(len(self.manager._jobs), 2)
         self.assertTrue(self.manager._slots.acquire(blocking=False))
         self.manager._slots.release()
 
     def test_failed_build_has_bounded_logs(self):
-        self._fake_build("print('x' * 50000)\nprint('failure', file=sys.stderr)\nsys.exit(1)")
+        self._fake_build(
+            "print('x' * 50000)\nprint('failure', file=sys.stderr)\nsys.exit(1)"
+        )
         self.manager.MAX_LOG_BYTES = 1024
         job = self._wait(self._start())
         self.assertEqual(job["status"], "failed")
         self.assertTrue(job["logs_truncated"])
         self.assertEqual(job["returncode"], 1)
-        self.assertFalse(any(a["media_type"] == "application/pdf" for a in job["artifacts"]))
+        self.assertFalse(
+            any(a["media_type"] == "application/pdf" for a in job["artifacts"])
+        )
         self.assertTrue(all(a["size_bytes"] <= 1024 for a in job["artifacts"]))
 
     def test_missing_executables(self):
@@ -328,7 +414,9 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(job["status"], "missing_dependency")
 
     def test_failed_compiler_log_preserved_bounded_outside_snapshot(self):
-        self._fake_build("(build / 'paper.log').write_bytes(b'COMPILER HEADER\\n' + b'x' * 9000 + b'\\nFINAL ERROR')\nsys.exit(1)")
+        self._fake_build(
+            "(build / 'paper.log').write_bytes(b'COMPILER HEADER\\n' + b'x' * 9000 + b'\\nFINAL ERROR')\nsys.exit(1)"
+        )
         self.manager.MAX_LOG_BYTES = 1024
         job = self._wait(self._start())
         self.assertEqual(job["status"], "failed")
@@ -341,18 +429,24 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(content.startswith(b"COMPILER HEADER"))
         self.assertTrue(content.endswith(b"FINAL ERROR"))
         self.assertIn(b"[compiler log truncated]", content)
-        source = self.settings.jobs_dir / job["job_id"] / "snapshot" / "build" / "paper.log"
+        source = (
+            self.settings.jobs_dir / job["job_id"] / "snapshot" / "build" / "paper.log"
+        )
         source.unlink()
-        self.assertEqual(self.manager.get_artifact(job["job_id"], log["artifact_id"]), response)
+        self.assertEqual(
+            self.manager.get_artifact(job["job_id"], log["artifact_id"]), response
+        )
 
     def test_full_log_glyph_scan_beyond_retained_prefix_and_across_chunks(self):
         # Split the UTF-8 bytes of a glyph at a 64 KiB scanner boundary. Put
         # another diagnostic deep in the omitted middle of the retained log.
         # Keep fake build itself small; the runtime creates the long log.
-        mode = ("prefix = b'Missing character: There is no '\n"
-                "data = b'x' * (65536 - len(prefix) - 1) + prefix + '\uac00'.encode('utf-8') + b' in font fake\\n'\n"
-                "data += b'x' * 200000 + b'\\nMissing character: There is no Z in font fake\\n' + b'x' * 200000\n"
-                "(build / 'paper.log').write_bytes(data)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')")
+        mode = (
+            "prefix = b'Missing character: There is no '\n"
+            "data = b'x' * (65536 - len(prefix) - 1) + prefix + '\uac00'.encode('utf-8') + b' in font fake\\n'\n"
+            "data += b'x' * 200000 + b'\\nMissing character: There is no Z in font fake\\n' + b'x' * 200000\n"
+            "(build / 'paper.log').write_bytes(data)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')"
+        )
         self._fake_build(mode)
         self.manager.MAX_LOG_BYTES = 1024
         job = self._wait(self._start())
@@ -363,7 +457,9 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(log["truncated"])
 
     def test_glyph_scan_match_set_stays_bounded(self):
-        self._fake_build("(build / 'paper.log').write_text(''.join('Missing character: There is no ' + chr(0x4e00+i) + ' in font fake\\n' for i in range(500)), encoding='utf-8')\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')")
+        self._fake_build(
+            "(build / 'paper.log').write_text(''.join('Missing character: There is no ' + chr(0x4e00+i) + ' in font fake\\n' for i in range(500)), encoding='utf-8')\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')"
+        )
         job = self._wait(self._start())
         self.assertEqual(job["status"], "succeeded", job)
         self.assertEqual(len(job["missing_glyphs"]), 100)
@@ -372,10 +468,12 @@ class RenderTests(unittest.TestCase):
         # Exercise the real default 32 MiB input threshold, using bounded writes
         # and a late diagnostic that is absent from the retained log prefix.
         target_bytes = self.manager.MAX_FILE_BYTES + 65536
-        mode = ("with (build / 'paper.log').open('wb') as log:\n"
-                f" for _ in range({target_bytes // 65536}):\n  log.write(b'x' * 65536)\n"
-                " log.write(b'\\nMissing character: There is no Z in font fake\\n')\n"
-                "(build / 'paper.pdf').write_bytes(b'%PDF-fake')")
+        mode = (
+            "with (build / 'paper.log').open('wb') as log:\n"
+            f" for _ in range({target_bytes // 65536}):\n  log.write(b'x' * 65536)\n"
+            " log.write(b'\\nMissing character: There is no Z in font fake\\n')\n"
+            "(build / 'paper.pdf').write_bytes(b'%PDF-fake')"
+        )
         self._fake_build(mode)
         job = self._wait(self._start())
         self.assertEqual(job["status"], "succeeded", job)
@@ -409,32 +507,48 @@ class RenderTests(unittest.TestCase):
 
     def test_timeout_terminates_compiler_descendant(self):
         child = "import time; time.sleep(30)"
-        mode = ("import subprocess, time\ntime.sleep(float(os.environ.get('FAKE_COMPILER_STARTUP_DELAY', '0')))\n"
-                "child = subprocess.Popen([sys.executable, '-I', '-B', '-c', "
-                + repr(child) + "])\n(ROOT / 'child.pid').write_text(str(child.pid))\ntime.sleep(30)")
+        mode = (
+            "import subprocess, time\ntime.sleep(float(os.environ.get('FAKE_COMPILER_STARTUP_DELAY', '0')))\n"
+            "child = subprocess.Popen([sys.executable, '-I', '-B', '-c', "
+            + repr(child)
+            + "])\n(ROOT / 'child.pid').write_text(str(child.pid))\ntime.sleep(30)"
+        )
         self._fake_build(mode)
         self.manager.TIMEOUT_SECONDS = 1.0
         job = self._start()
-        child_pid_path = self.settings.jobs_dir / job["job_id"] / "snapshot" / "child.pid"
+        child_pid_path = (
+            self.settings.jobs_dir / job["job_id"] / "snapshot" / "child.pid"
+        )
         ready_deadline = time.monotonic() + 5
         while not child_pid_path.exists() and time.monotonic() < ready_deadline:
             time.sleep(0.01)
-        self.assertTrue(child_pid_path.exists(), "Fake compiler descendant did not become ready")
+        self.assertTrue(
+            child_pid_path.exists(), "Fake compiler descendant did not become ready"
+        )
         job = self._wait(job)
         self.assertEqual(job["status"], "timed_out", job)
         pid = int(child_pid_path.read_text())
         if os.name == "nt":
             import ctypes
             from ctypes import wintypes
+
             kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-            kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel.OpenProcess.argtypes = [
+                wintypes.DWORD,
+                wintypes.BOOL,
+                wintypes.DWORD,
+            ]
             kernel.OpenProcess.restype = wintypes.HANDLE
             kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
             kernel.CloseHandle.argtypes = [wintypes.HANDLE]
             handle = kernel.OpenProcess(0x100000, False, pid)
             if handle:
                 try:
-                    self.assertEqual(kernel.WaitForSingleObject(handle, 0), 0, "Compiler descendant still alive")
+                    self.assertEqual(
+                        kernel.WaitForSingleObject(handle, 0),
+                        0,
+                        "Compiler descendant still alive",
+                    )
                 finally:
                     kernel.CloseHandle(handle)
         else:
@@ -444,26 +558,60 @@ class RenderTests(unittest.TestCase):
             if status.exists():
                 self.assertIn("Z (zombie)", status.read_text())
 
-    def test_exited_build_leader_still_cleans_descendants_and_leaves_other_process(self):
-        sentinel = subprocess.Popen([str(Path(sys._base_executable).resolve()), "-I", "-B", "-c", "import time; time.sleep(30)"],
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def test_exited_build_leader_still_cleans_descendants_and_leaves_other_process(
+        self,
+    ):
+        sentinel = subprocess.Popen(
+            [
+                str(Path(sys._base_executable).resolve()),
+                "-I",
+                "-B",
+                "-c",
+                "import time; time.sleep(30)",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         try:
             for code, inherit_pipes in ((0, True), (1, True), (0, False)):
                 with self.subTest(exit_code=code, inherit_pipes=inherit_pipes):
                     child = "import os,pathlib,time; pathlib.Path('child.ready').write_text(str(os.getpid())); time.sleep(30)"
-                    redirect = "" if inherit_pipes else ", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL"
-                    mode = ("import subprocess\nchild = subprocess.Popen([sys.executable, '-I', '-B', '-c', "
-                            + repr(child) + "]" + redirect + ")\n"
-                            "deadline = time.monotonic() + 5\n"
-                            "while not (ROOT / 'child.ready').exists() and time.monotonic() < deadline:\n time.sleep(.01)\n"
-                            "(build / 'paper.pdf').write_bytes(b'%PDF-fake')\nsys.exit(" + str(code) + ")")
+                    redirect = (
+                        ""
+                        if inherit_pipes
+                        else ", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL"
+                    )
+                    mode = (
+                        "import subprocess\nchild = subprocess.Popen([sys.executable, '-I', '-B', '-c', "
+                        + repr(child)
+                        + "]"
+                        + redirect
+                        + ")\n"
+                        "deadline = time.monotonic() + 5\n"
+                        "while not (ROOT / 'child.ready').exists() and time.monotonic() < deadline:\n time.sleep(.01)\n"
+                        "(build / 'paper.pdf').write_bytes(b'%PDF-fake')\nsys.exit("
+                        + str(code)
+                        + ")"
+                    )
                     self._fake_build(mode)
                     job = self._wait(self._start())
-                    self.assertEqual(job["status"], "succeeded" if code == 0 else "failed", job)
+                    self.assertEqual(
+                        job["status"], "succeeded" if code == 0 else "failed", job
+                    )
                     self.assertEqual(job["returncode"], code)
-                    pid = int((self.settings.jobs_dir / job["job_id"] / "snapshot" / "child.ready").read_text())
+                    pid = int(
+                        (
+                            self.settings.jobs_dir
+                            / job["job_id"]
+                            / "snapshot"
+                            / "child.ready"
+                        ).read_text()
+                    )
                     self._assert_process_exited(pid)
-                    self.assertIsNone(sentinel.poll(), "Unrelated owned test process was terminated")
+                    self.assertIsNone(
+                        sentinel.poll(), "Unrelated owned test process was terminated"
+                    )
         finally:
             sentinel.terminate()  # Only this test's own Popen handle.
             sentinel.wait(timeout=5)
@@ -472,34 +620,62 @@ class RenderTests(unittest.TestCase):
         # A real SDK stdio server exits on EOF while its injected renderer is
         # active. No upstream code, actual compiler, or remote service is used.
         child = "import os,pathlib,time; pathlib.Path('child.ready').write_text(str(os.getpid())); time.sleep(4)"
-        self._fake_build("import subprocess\n(ROOT / 'build.ready').write_text(str(os.getpid()))\n"
-                         "subprocess.Popen([sys.executable, '-I', '-B', '-c', " + repr(child) + "])\ntime.sleep(4)")
+        self._fake_build(
+            "import subprocess\n(ROOT / 'build.ready').write_text(str(os.getpid()))\n"
+            "subprocess.Popen([sys.executable, '-I', '-B', '-c', "
+            + repr(child)
+            + "])\ntime.sleep(4)"
+        )
         digest = hashlib.sha256(self.builder.read_bytes()).hexdigest()
         note = self.root / "stdio-job-id.txt"
-        script = "\n".join([
-            "import pathlib,sys",
-            "sys.path.insert(0, " + repr(str(Path(render.__file__).resolve().parents[1])) + ")",
-            "from kapa_mcp import render",
-            "from kapa_mcp.config import Settings",
-            "from kapa_mcp.server import create_server",
-            "render._BUILD_HASHES = {" + repr(digest) + "}",
-            "render.shutil.which = lambda _: " + repr(str(Path(sys._base_executable).resolve())),
-            "settings = Settings(pathlib.Path(" + repr(str(self.workspace)) + "), pathlib.Path(" + repr(str(self.settings.jobs_dir)) + "))",
-            "manager = render.RenderManager(settings)",
-            "manager.TIMEOUT_SECONDS = 2",
-            "job = manager.start_render(1, 'civil_law', '37')",
-            "pathlib.Path(" + repr(str(note)) + ").write_text(job['job_id'])",
-            "create_server(settings, catalog=object(), renderer=manager).run(transport='stdio')",
-        ])
+        script = "\n".join(
+            [
+                "import pathlib,sys",
+                "sys.path.insert(0, "
+                + repr(str(Path(render.__file__).resolve().parents[1]))
+                + ")",
+                "from kapa_mcp import render",
+                "from kapa_mcp.config import Settings",
+                "from kapa_mcp.server import create_server",
+                "render._BUILD_HASHES = {" + repr(digest) + "}",
+                "render.shutil.which = lambda _: "
+                + repr(str(Path(sys._base_executable).resolve())),
+                "settings = Settings(pathlib.Path("
+                + repr(str(self.workspace))
+                + "), pathlib.Path("
+                + repr(str(self.settings.jobs_dir))
+                + "))",
+                "manager = render.RenderManager(settings)",
+                "manager.TIMEOUT_SECONDS = 2",
+                "job = manager.start_render(1, 'civil_law', '37')",
+                "pathlib.Path(" + repr(str(note)) + ").write_text(job['job_id'])",
+                "create_server(settings, catalog=object(), renderer=manager).run(transport='stdio')",
+            ]
+        )
         env = {}
         if os.name == "nt":
             env["SystemRoot"] = os.environ.get("SystemRoot", r"C:\Windows")
-        sentinel = subprocess.Popen([str(Path(sys._base_executable).resolve()), "-I", "-B", "-c", "import time; time.sleep(30)"],
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        sentinel = subprocess.Popen(
+            [
+                str(Path(sys._base_executable).resolve()),
+                "-I",
+                "-B",
+                "-c",
+                "import time; time.sleep(30)",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         server = None
         try:
-            server = subprocess.Popen([sys.executable, "-I", "-B", "-c", script], env=env,
-                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            server = subprocess.Popen(
+                [sys.executable, "-I", "-B", "-c", script],
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
             deadline = time.monotonic() + 10
             root = None
             while time.monotonic() < deadline:
@@ -508,18 +684,27 @@ class RenderTests(unittest.TestCase):
                     if (root / "snapshot/child.ready").exists():
                         break
                 if server.poll() is not None:
-                    self.fail("Real stdio harness exited before starting the synthetic render: " + server.stderr.read(4096).decode(errors="replace"))
-                time.sleep(.02)
+                    self.fail(
+                        "Real stdio harness exited before starting the synthetic render: "
+                        + server.stderr.read(4096).decode(errors="replace")
+                    )
+                time.sleep(0.02)
             else:
                 self.fail("Synthetic stdio render did not start")
             manifest = root / "manifest.json"
-            self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["status"], "running")
+            self.assertEqual(
+                json.loads(manifest.read_text(encoding="utf-8"))["status"], "running"
+            )
             build_pid = int((root / "snapshot/build.ready").read_text())
             child_pid = int((root / "snapshot/child.ready").read_text())
             server.stdin.close()  # Graceful actual transport EOF, not terminate().
             server.wait(timeout=12)
-            self.assertEqual(server.returncode, 0, server.stderr.read(4096).decode(errors="replace"))
-            self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["status"], "timed_out")
+            self.assertEqual(
+                server.returncode, 0, server.stderr.read(4096).decode(errors="replace")
+            )
+            self.assertEqual(
+                json.loads(manifest.read_text(encoding="utf-8"))["status"], "timed_out"
+            )
             self._assert_process_exited(build_pid)
             self._assert_process_exited(child_pid)
             self.assertIsNone(sentinel.poll(), "Unrelated test process was terminated")
@@ -541,15 +726,24 @@ class RenderTests(unittest.TestCase):
         if os.name == "nt":
             import ctypes
             from ctypes import wintypes
+
             kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-            kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel.OpenProcess.argtypes = [
+                wintypes.DWORD,
+                wintypes.BOOL,
+                wintypes.DWORD,
+            ]
             kernel.OpenProcess.restype = wintypes.HANDLE
             kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
             kernel.CloseHandle.argtypes = [wintypes.HANDLE]
             handle = kernel.OpenProcess(0x100000, False, pid)
             if handle:
                 try:
-                    self.assertEqual(kernel.WaitForSingleObject(handle, 1000), 0, "Owned compiler descendant still alive")
+                    self.assertEqual(
+                        kernel.WaitForSingleObject(handle, 1000),
+                        0,
+                        "Owned compiler descendant still alive",
+                    )
                 finally:
                     kernel.CloseHandle(handle)
         else:
@@ -560,22 +754,34 @@ class RenderTests(unittest.TestCase):
     def test_posix_cleanup_kills_owned_group_after_leader_exit(self):
         process = Mock(pid=12345)
         process.poll.return_value = 0
-        with (patch("kapa_mcp.render.os.name", "posix"),
-              patch("kapa_mcp.render.signal.SIGKILL", 9, create=True),
-              patch("kapa_mcp.render.os.killpg", create=True) as kill):
+        with (
+            patch("kapa_mcp.render.os.name", "posix"),
+            patch("kapa_mcp.render.signal.SIGKILL", 9, create=True),
+            patch("kapa_mcp.render.os.killpg", create=True) as kill,
+        ):
             self.manager._kill(process)
             kill.assert_called_once_with(12345, render.signal.SIGKILL)
         process.kill.assert_not_called()
 
     @unittest.skipUnless(os.name == "nt", "Windows job assignment boundary")
     def test_job_assignment_failure_does_not_run_build(self):
-        with patch.object(render._WindowsJob, "attach_and_resume", side_effect=render.RenderError("assignment unavailable")):
+        with patch.object(
+            render._WindowsJob,
+            "attach_and_resume",
+            side_effect=render.RenderError("assignment unavailable"),
+        ):
             job = self._wait(self._start())
         self.assertEqual(job["status"], "failed")
-        self.assertFalse((self.settings.jobs_dir / job["job_id"] / "snapshot" / "observed.json").exists())
+        self.assertFalse(
+            (
+                self.settings.jobs_dir / job["job_id"] / "snapshot" / "observed.json"
+            ).exists()
+        )
 
     def test_concurrent_and_registry_limits(self):
-        self._fake_build("time.sleep(0.4)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')")
+        self._fake_build(
+            "time.sleep(0.4)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')"
+        )
         first, second = self._start(), self._start()
         with self.assertRaisesRegex(render.RenderError, "Concurrent"):
             self._start()
@@ -595,7 +801,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(self._wait(self._start())["status"], "failed")
 
     def test_near_copy_cap_inputs_do_not_consume_output_bytes_or_entries(self):
-        (self.rd / "figures" / "01-1.png").write_bytes(b'x' * (120 * 1024))
+        (self.rd / "figures" / "01-1.png").write_bytes(b"x" * (120 * 1024))
         self._fake_build("(build / 'paper.pdf').write_bytes(b'x' * (20 * 1024))")
         self.manager.MAX_COPY_BYTES = 128 * 1024
         self.manager.MAX_OUTPUT_BYTES = 128 * 1024
@@ -605,43 +811,69 @@ class RenderTests(unittest.TestCase):
         root = self.settings.jobs_dir / job["job_id"]
         inputs, dirs = self.manager._copied_inputs[job["job_id"]]
         copied_bytes = sum(p.stat().st_size for p in inputs)
-        self.assertGreater(copied_bytes, self.manager.MAX_COPY_BYTES * .9)
+        self.assertGreater(copied_bytes, self.manager.MAX_COPY_BYTES * 0.9)
         self.assertLess(copied_bytes, self.manager.MAX_COPY_BYTES)
         self.assertGreater(len(inputs) + len(dirs), self.manager.MAX_FILES)
-        files = [p for p in root.rglob('*') if p.is_file()]
-        self.assertGreater(sum(p.stat().st_size for p in files), self.manager.MAX_OUTPUT_BYTES)
-        self.assertLess(sum(p.stat().st_size for p in files if p not in inputs), self.manager.MAX_OUTPUT_BYTES)
+        files = [p for p in root.rglob("*") if p.is_file()]
+        self.assertGreater(
+            sum(p.stat().st_size for p in files), self.manager.MAX_OUTPUT_BYTES
+        )
+        self.assertLess(
+            sum(p.stat().st_size for p in files if p not in inputs),
+            self.manager.MAX_OUTPUT_BYTES,
+        )
 
     def test_unexpected_generated_files_anywhere_still_consume_output_budget(self):
-        for relative in ("build/extra.bin", "civil_law/37/extra.bin", "../private/cache.bin",
-                         "../unexpected/extra.bin", "../diagnostics/extra.bin"):
+        for relative in (
+            "build/extra.bin",
+            "civil_law/37/extra.bin",
+            "../private/cache.bin",
+            "../unexpected/extra.bin",
+            "../diagnostics/extra.bin",
+        ):
             with self.subTest(path=relative):
-                self._fake_build("target = ROOT / " + repr(relative) + "\ntarget.parent.mkdir(parents=True, exist_ok=True)\ntarget.write_bytes(b'x' * 100000)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')")
+                self._fake_build(
+                    "target = ROOT / "
+                    + repr(relative)
+                    + "\ntarget.parent.mkdir(parents=True, exist_ok=True)\ntarget.write_bytes(b'x' * 100000)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')"
+                )
                 self.manager.MAX_OUTPUT_BYTES = 20000
                 self.assertEqual(self._wait(self._start())["status"], "failed")
 
     def test_overwritten_copied_input_cannot_hide_generated_output(self):
-        self._fake_build("(ROOT / 'civil_law/37/01.tex').write_bytes(b'x' * 100000)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')")
+        self._fake_build(
+            "(ROOT / 'civil_law/37/01.tex').write_bytes(b'x' * 100000)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')"
+        )
         self.manager.MAX_OUTPUT_BYTES = 20000
         self.assertEqual(self._wait(self._start())["status"], "failed")
 
     def test_deleted_or_renamed_copied_files_and_directories_are_rejected(self):
         # Each operation resolves absolute boundaries against this synthetic
         # job's snapshot before deleting/moving, never an upstream checkout.
-        cases = (("civil_law/37/00.tex", None, False),
-                 ("civil_law/37/02.tex", "civil_law/37/renamed.tex", False),
-                 ("civil_law/37/figures", "civil_law/37/moved_figures", True),
-                 ("civil_law/37/figures", None, True))
+        cases = (
+            ("civil_law/37/00.tex", None, False),
+            ("civil_law/37/02.tex", "civil_law/37/renamed.tex", False),
+            ("civil_law/37/figures", "civil_law/37/moved_figures", True),
+            ("civil_law/37/figures", None, True),
+        )
         for relative, renamed, directory in cases:
             with self.subTest(source=relative, destination=renamed):
-                mode = ("boundary = ROOT.resolve()\nsource = (ROOT / " + repr(relative) + ").resolve()\n"
-                        "assert source != boundary and source.is_relative_to(boundary)\n")
+                mode = (
+                    "boundary = ROOT.resolve()\nsource = (ROOT / "
+                    + repr(relative)
+                    + ").resolve()\n"
+                    "assert source != boundary and source.is_relative_to(boundary)\n"
+                )
                 if renamed:
-                    mode += ("dest = (ROOT / " + repr(renamed) + ").resolve()\n"
-                             "assert dest != boundary and dest.is_relative_to(boundary)\nsource.rename(dest)\n")
+                    mode += (
+                        "dest = (ROOT / " + repr(renamed) + ").resolve()\n"
+                        "assert dest != boundary and dest.is_relative_to(boundary)\nsource.rename(dest)\n"
+                    )
                 elif directory:
-                    mode += ("figure = (source / '01-1.png').resolve()\n"
-                             "assert figure.is_relative_to(boundary)\nfigure.unlink()\nsource.rmdir()\n")
+                    mode += (
+                        "figure = (source / '01-1.png').resolve()\n"
+                        "assert figure.is_relative_to(boundary)\nfigure.unlink()\nsource.rmdir()\n"
+                    )
                 else:
                     mode += "source.unlink()\n"
                 mode += "(build / 'paper.pdf').write_bytes(b'%PDF-fake')"
@@ -651,18 +883,24 @@ class RenderTests(unittest.TestCase):
                 self.assertEqual(job["artifacts"], [])
 
     def test_new_directories_under_copied_directory_consume_entry_budget(self):
-        self._fake_build("for i in range(11):\n (ROOT / 'civil_law/37' / ('extra' + str(i))).mkdir()\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')")
+        self._fake_build(
+            "for i in range(11):\n (ROOT / 'civil_law/37' / ('extra' + str(i))).mkdir()\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')"
+        )
         self.manager.MAX_FILES = 10
         self.assertEqual(self._wait(self._start())["status"], "failed")
 
     def test_diagnostic_copies_also_consume_output_budget(self):
-        self._fake_build("(build / 'paper.log').write_bytes(b'x' * 40000)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')")
+        self._fake_build(
+            "(build / 'paper.log').write_bytes(b'x' * 40000)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')"
+        )
         self.manager.MAX_OUTPUT_BYTES = 70000
         # Original log fits; retaining its diagnostic copy must exceed the cap.
         self.assertEqual(self._wait(self._start())["status"], "failed")
 
     def test_rejected_diagnostic_copy_never_publishes_artifact_ids(self):
-        self._fake_build("(build / 'paper.log').write_bytes(b'x' * 40000)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')")
+        self._fake_build(
+            "(build / 'paper.log').write_bytes(b'x' * 40000)\n(build / 'paper.pdf').write_bytes(b'%PDF-fake')"
+        )
         self.manager.MAX_OUTPUT_BYTES = 70000
         collect = self.manager._collect
         staged_ids, exposed_ids = [], []
@@ -690,11 +928,15 @@ class RenderTests(unittest.TestCase):
             with self.assertRaises(render.RenderError):
                 self.manager.get_artifact(job["job_id"], aid)
         manifest = self.settings.jobs_dir / job["job_id"] / "manifest.json"
-        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["artifacts"], [])
+        self.assertEqual(
+            json.loads(manifest.read_text(encoding="utf-8"))["artifacts"], []
+        )
 
     def test_owner_ids_and_artifact_tampering(self):
         job = self._wait(self._start())
-        artifact = next(a for a in job["artifacts"] if a["media_type"] == "application/pdf")
+        artifact = next(
+            a for a in job["artifacts"] if a["media_type"] == "application/pdf"
+        )
         for value in ("../manifest.json", str(self.repo), "unknown", None):
             with self.assertRaises(render.RenderError):
                 self.manager.get_job(value)
@@ -709,7 +951,9 @@ class RenderTests(unittest.TestCase):
 
     def test_artifact_hardlink_rejected(self):
         job = self._wait(self._start())
-        artifact = next(a for a in job["artifacts"] if a["media_type"] == "application/pdf")
+        artifact = next(
+            a for a in job["artifacts"] if a["media_type"] == "application/pdf"
+        )
         response = self.manager.get_artifact(job["job_id"], artifact["artifact_id"])
         path = Path(response["download_path"])
         other = self.root / "outside.pdf"
@@ -766,7 +1010,9 @@ class RenderTests(unittest.TestCase):
                     with original_open(target, "r+b") as writer:
                         writer.write(b"z" * len(data))
                     info = target.stat()
-                    os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns + 1000000000))
+                    os.utime(
+                        target, ns=(info.st_atime_ns, info.st_mtime_ns + 1000000000)
+                    )
                 return data
 
         def swapped_open(path, *args, **kwargs):
@@ -790,12 +1036,22 @@ class RenderTests(unittest.TestCase):
                 try:
                     self._start()
                 finally:
-                    self.assertEqual(len(changed), 1, "Copy swap injection did not run; check canonical path matching")
-        self.assertEqual(len(reads), 1 if change in ("hardlink_after", "mtime_after") else 0)
+                    self.assertEqual(
+                        len(changed),
+                        1,
+                        "Copy swap injection did not run; check canonical path matching",
+                    )
+        self.assertEqual(
+            len(reads), 1 if change in ("hardlink_after", "mtime_after") else 0
+        )
         job = next(iter(self.manager._jobs.values()))
         self.assertEqual(job["status"], "failed")
         self.assertEqual(job["stage"], "preparing")
-        self.assertFalse((self.settings.jobs_dir / job["job_id"] / "snapshot/civil_law/37/01.tex").exists())
+        self.assertFalse(
+            (
+                self.settings.jobs_dir / job["job_id"] / "snapshot/civil_law/37/01.tex"
+            ).exists()
+        )
 
     def test_copy_rejects_same_size_file_swap_before_consuming(self):
         self._assert_copy_handle_swap_rejected("regular_before")
@@ -824,8 +1080,11 @@ class RenderTests(unittest.TestCase):
         target = self.root / "outside"
         target.mkdir()
         if os.name == "nt":
-            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
-                           check=True, capture_output=True)
+            subprocess.run(
+                ["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                check=True,
+                capture_output=True,
+            )
         else:
             link.symlink_to(target, target_is_directory=True)
         try:
@@ -842,19 +1101,22 @@ class RenderTests(unittest.TestCase):
         try:
             link.symlink_to(self.rd / "01.tex")
         except OSError:
-            self.skipTest("Creating Windows symlinks requires developer mode/privilege; junction covered separately")
+            self.skipTest(
+                "Creating Windows symlinks requires developer mode/privilege; junction covered separately"
+            )
         with self.assertRaisesRegex(render.RenderError, "Links"):
             self._start()
         link.unlink()
         job = self._wait(self._start())
-        artifact = next(a for a in job["artifacts"] if a["media_type"] == "application/pdf")
+        artifact = next(
+            a for a in job["artifacts"] if a["media_type"] == "application/pdf"
+        )
         response = self.manager.get_artifact(job["job_id"], artifact["artifact_id"])
         path = Path(response["download_path"])
         path.unlink()
         path.symlink_to(self.rd / "01.tex")
         with self.assertRaisesRegex(render.RenderError, "Links"):
             self.manager.get_artifact(job["job_id"], artifact["artifact_id"])
-
 
 
 LAYOUT_BUILD = """import hashlib, pathlib, sys
@@ -891,22 +1153,39 @@ def _exam_tree(workspace):
     style = checkout / "shared" / "latex" / "kapa-exam.sty"
     # The exam shim and an exam-local style must never be snapshotted.
     (exam / "tools").mkdir(parents=True)
-    (exam / "tools" / "build.py").write_text("raise SystemExit('shim must not run')", encoding="utf-8")
+    (exam / "tools" / "build.py").write_text(
+        "raise SystemExit('shim must not run')", encoding="utf-8"
+    )
     (checkout / "publishing").mkdir()
-    (checkout / "publishing" / "note.tex").write_text("% not an exam input", encoding="utf-8")
+    (checkout / "publishing" / "note.tex").write_text(
+        "% not an exam input", encoding="utf-8"
+    )
     for path in (builder, style):
         path.parent.mkdir(parents=True, exist_ok=True)
     builder.write_text(LAYOUT_BUILD, encoding="utf-8", newline="\n")
     style.write_text("% synthetic style", encoding="utf-8", newline="\n")
-    (exam / "subjects.json").write_text(json.dumps({"subjects": [{"folder": "civil_law", "name_ko": "민법"}]}), encoding="utf-8")
+    (exam / "subjects.json").write_text(
+        json.dumps({"subjects": [{"folder": "civil_law", "name_ko": "민법"}]}),
+        encoding="utf-8",
+    )
     for rd in ("36", "37"):
         directory = exam / "civil_law" / rd
         (directory / "figures").mkdir(parents=True)
-        (directory / "00.tex").write_text("Common round " + rd, encoding="utf-8", newline="\n")
+        (directory / "00.tex").write_text(
+            "Common round " + rd, encoding="utf-8", newline="\n"
+        )
         for seq in ("01", "02"):
             (directory / (seq + ".tex")).write_text(
-                "\\begin{question}{" + str(int(seq)) + "}\nRound " + rd + " question " + seq
-                + "\n\\answer{3}\n\\end{question}\n", encoding="utf-8", newline="\n")
+                "\\begin{question}{"
+                + str(int(seq))
+                + "}\nRound "
+                + rd
+                + " question "
+                + seq
+                + "\n\\answer{3}\n\\end{question}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
         (directory / "figures" / "01-1.png").write_bytes(b"fake PNG " + rd.encode())
     return exam
 
@@ -923,10 +1202,17 @@ class ExamLayoutRenderTests(unittest.TestCase):
         self.workspace = self.root / "workspace"
         self.workspace.mkdir()
         self.exam = _exam_tree(self.workspace)
-        self.manager = render.RenderManager(Settings(self.workspace, self.root / "jobs"))
+        self.manager = render.RenderManager(
+            Settings(self.workspace, self.root / "jobs")
+        )
         digest = hashlib.sha256(LAYOUT_BUILD.encode()).hexdigest()
-        for target, kw in (("kapa_mcp.render._BUILD_HASHES", {"new": {digest}}),
-                           ("kapa_mcp.render.shutil.which", {"return_value": str(Path(sys._base_executable).resolve())})):
+        for target, kw in (
+            ("kapa_mcp.render._BUILD_HASHES", {"new": {digest}}),
+            (
+                "kapa_mcp.render.shutil.which",
+                {"return_value": str(Path(sys._base_executable).resolve())},
+            ),
+        ):
             item = patch(target, **kw)
             item.start()
             self.addCleanup(item.stop)
@@ -940,43 +1226,72 @@ class ExamLayoutRenderTests(unittest.TestCase):
         self.assertEqual(job["status"], "succeeded", job)
         self.assertEqual(job["source_layout"], DEFAULT_LAYOUT)
         pdf = next(a for a in job["artifacts"] if a["media_type"] == "application/pdf")
-        self.assertTrue(Path(self.manager.get_artifact(job["job_id"], pdf["artifact_id"])["download_path"]).is_file())
+        self.assertTrue(
+            Path(
+                self.manager.get_artifact(job["job_id"], pdf["artifact_id"])[
+                    "download_path"
+                ]
+            ).is_file()
+        )
         return job
 
     def test_round_single_and_ordered_selection(self):
         job = self._run(lambda m: m.start_render(1, "civil_law", "37"))
         paths = [entry["path"] for entry in job["inputs"]]
-        self.assertEqual(paths[:3], ["subjects.json", "tools/build.py", "latex/kapa-exam.sty"])
+        self.assertEqual(
+            paths[:3], ["subjects.json", "tools/build.py", "latex/kapa-exam.sty"]
+        )
         self.assertIn("civil_law/37/figures/01-1.png", paths)
-        self.assertFalse(any(path.startswith(("shared/", "first/", "publishing/")) for path in paths))
-        self._run(lambda m: m.start_render(1, "civil_law", "37", "edu/1/civil_law/37/02", noanswers=False))
-        ids = ["edu/1/civil_law/37/02", "edu/1/civil_law/36/01", "edu/1/civil_law/37/01"]
+        self.assertFalse(
+            any(path.startswith(("shared/", "first/", "publishing/")) for path in paths)
+        )
+        self._run(
+            lambda m: m.start_render(
+                1, "civil_law", "37", "edu/1/civil_law/37/02", noanswers=False
+            )
+        )
+        ids = [
+            "edu/1/civil_law/37/02",
+            "edu/1/civil_law/36/01",
+            "edu/1/civil_law/37/01",
+        ]
         plan = self.manager.create_plan(ids)
         hashes = plan["source_hashes"]
         self.assertIn("tools/build.py", hashes)
         self.assertIn("latex/kapa-exam.sty", hashes)
         self.assertFalse(any(key.startswith(("shared/", "first/")) for key in hashes))
-        self.assertEqual(self.manager._plan_sources(1, "civil_law", ["36"]),
-                         self.manager.create_plan(["edu/1/civil_law/36/02"])["source_hashes"])
+        self.assertEqual(
+            self.manager._plan_sources(1, "civil_law", ["36"]),
+            self.manager.create_plan(["edu/1/civil_law/36/02"])["source_hashes"],
+        )
         job = self._run(lambda m: m.start_render_plan(plan["plan_id"]))
         snapshot = self.manager.jobs_dir / job["job_id"] / "snapshot"
         wrapper = (snapshot / "selection.tex").read_text(encoding="utf-8")
         positions = [wrapper.index("selected_%03d.tex" % n) for n in (1, 2, 3)]
         self.assertEqual(positions, sorted(positions))
-        self.assertEqual((snapshot / "tools" / "build.py").read_text(encoding="utf-8"),
-                         LAYOUT_BUILD.replace(render._COMPILER_ARGV, render._HARDENED_ARGV))
-        self.assertFalse((snapshot / "shared").exists() or (snapshot / "first").exists()
-                         or (snapshot / "publishing").exists())
+        self.assertEqual(
+            (snapshot / "tools" / "build.py").read_text(encoding="utf-8"),
+            LAYOUT_BUILD.replace(render._COMPILER_ARGV, render._HARDENED_ARGV),
+        )
+        self.assertFalse(
+            (snapshot / "shared").exists()
+            or (snapshot / "first").exists()
+            or (snapshot / "publishing").exists()
+        )
 
     def test_uses_only_reviewed_shared_builder_and_style(self):
         manager, exam = self.manager, self.exam
         shared = exam.parent / "shared"
-        (shared / "tools" / "build.py").write_text(LAYOUT_BUILD + "\n# unreviewed\n", encoding="utf-8", newline="\n")
+        (shared / "tools" / "build.py").write_text(
+            LAYOUT_BUILD + "\n# unreviewed\n", encoding="utf-8", newline="\n"
+        )
         with self.assertRaisesRegex(render.RenderError, "Unreviewed build.py"):
             manager.create_plan(["edu/1/civil_law/37/01"])
         with self.assertRaisesRegex(render.RenderError, "Unreviewed build.py"):
             manager.start_render(1, "civil_law", "37")
-        (shared / "tools" / "build.py").write_text(LAYOUT_BUILD, encoding="utf-8", newline="\n")
+        (shared / "tools" / "build.py").write_text(
+            LAYOUT_BUILD, encoding="utf-8", newline="\n"
+        )
         # No fallback to an exam-local style when the shared style is absent.
         (exam / "latex").mkdir()
         (exam / "latex" / "kapa-exam.sty").write_text("% exam-local", encoding="utf-8")
@@ -986,32 +1301,48 @@ class ExamLayoutRenderTests(unittest.TestCase):
 
     def test_rejects_jobs_inside_kapa_exam(self):
         from kapa_mcp.config import ConfigurationError
+
         with self.assertRaises(ConfigurationError):
             Settings(self.workspace, self.workspace / "kapa_exam" / "jobs")
         # The renderer guard is independent of Settings validation.
-        unchecked = Mock(workspace=self.workspace, jobs_dir=self.workspace / "kapa_exam" / "jobs", layout=DEFAULT_LAYOUT)
+        unchecked = Mock(
+            workspace=self.workspace,
+            jobs_dir=self.workspace / "kapa_exam" / "jobs",
+            layout=DEFAULT_LAYOUT,
+        )
         with self.assertRaisesRegex(render.RenderError, "outside source repositories"):
             render.RenderManager(unchecked)
 
     def test_rejects_jobs_inside_removed_layout_checkouts(self):
         from kapa_mcp.config import ConfigurationError
+
         for old in ("kapa_edu_1", "kapa_edu_2"):
             (self.workspace / old).mkdir(exist_ok=True)
             with self.assertRaises(ConfigurationError):
                 Settings(self.workspace, self.workspace / old / "build")
-            unchecked = Mock(workspace=self.workspace, jobs_dir=self.workspace / old / "build", layout=DEFAULT_LAYOUT)
-            with self.assertRaisesRegex(render.RenderError, "outside source repositories"):
+            unchecked = Mock(
+                workspace=self.workspace,
+                jobs_dir=self.workspace / old / "build",
+                layout=DEFAULT_LAYOUT,
+            )
+            with self.assertRaisesRegex(
+                render.RenderError, "outside source repositories"
+            ):
                 render.RenderManager(unchecked)
             self.assertFalse((self.workspace / old / "build").exists())
 
     def test_layout_tag_is_exact_and_legacy_is_removed(self):
         from kapa_mcp.config import ConfigurationError
+
         for value in ("", "kapa_exam", "Legacy", None, "legacy ", "legacy"):
             with self.subTest(value=value), self.assertRaises(ConfigurationError):
                 Settings(self.workspace, self.root / "other-jobs", layout=value)
         with self.assertRaisesRegex(ConfigurationError, "legacy layout .* was removed"):
             Settings(self.workspace, self.root / "other-jobs", layout="legacy")
-        environment = {"KAPA_WORKSPACE": str(self.workspace), "KAPA_JOBS_DIR": str(self.root / "env-jobs")}
+        environment = {
+            "KAPA_WORKSPACE": str(self.workspace),
+            "KAPA_JOBS_DIR": str(self.root / "env-jobs"),
+        }
         with patch.dict(os.environ, environment):
             os.environ.pop("KAPA_LAYOUT", None)
             self.assertEqual(Settings.from_env().layout, DEFAULT_LAYOUT)
@@ -1024,30 +1355,48 @@ class ExamLayoutRenderTests(unittest.TestCase):
 
     def test_old_edu_checkouts_without_kapa_exam_fail_clearly(self):
         from kapa_mcp.config import ConfigurationError
+
         old = self.root / "old"
         (old / "kapa_edu_1").mkdir(parents=True)
-        environment = {"KAPA_WORKSPACE": str(old), "KAPA_JOBS_DIR": str(self.root / "old-jobs")}
+        environment = {
+            "KAPA_WORKSPACE": str(old),
+            "KAPA_JOBS_DIR": str(self.root / "old-jobs"),
+        }
         with patch.dict(os.environ, environment):
             for value in (None, DEFAULT_LAYOUT):
                 if value is None:
                     os.environ.pop("KAPA_LAYOUT", None)
                 else:
                     os.environ["KAPA_LAYOUT"] = value
-                with self.subTest(value=value), self.assertRaisesRegex(ConfigurationError, "run kapa-mcp-setup into a new workspace"):
+                with (
+                    self.subTest(value=value),
+                    self.assertRaisesRegex(
+                        ConfigurationError, "run kapa-mcp-setup into a new workspace"
+                    ),
+                ):
                     Settings.from_env()
 
     def test_question_ids_keep_edu_prefix_and_exam_mapping(self):
         from kapa_mcp.config import exam_location
+
         location = exam_location(DEFAULT_LAYOUT, 2)
-        self.assertEqual((location.repo, location.checkout, location.prefix), ("kapa_edu_2", "kapa_exam", "second"))
-        self.assertEqual((location.builder, location.style), ("shared/tools/build.py", "shared/latex/kapa-exam.sty"))
+        self.assertEqual(
+            (location.repo, location.checkout, location.prefix),
+            ("kapa_edu_2", "kapa_exam", "second"),
+        )
+        self.assertEqual(
+            (location.builder, location.style),
+            ("shared/tools/build.py", "shared/latex/kapa-exam.sty"),
+        )
         for exam in (True, 3, "0", None):
             with self.subTest(exam=exam), self.assertRaises(ValueError):
                 exam_location(DEFAULT_LAYOUT, exam)
         with self.assertRaises(ConfigurationError):
             exam_location("legacy", 1)
         with self.assertRaisesRegex(render.RenderError, "Question ID does not match"):
-            self.manager.start_render(1, "civil_law", "37", "kapa_exam/1/civil_law/37/01")
+            self.manager.start_render(
+                1, "civil_law", "37", "kapa_exam/1/civil_law/37/01"
+            )
 
 
 if __name__ == "__main__":

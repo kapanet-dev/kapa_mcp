@@ -131,10 +131,14 @@ if ($LASTEXITCODE -ne 0) { throw '설치 버전 확인 실패' }
   `kapa_read_skill_page(page_id=…, revision=…)`와 `kapa_read_skill_evidence(evidence_id='act70.version.effective', revision=…)`에는 skills 리비전을 전달한다.
   호출마다 두 HEAD를 한 번씩 확정하며 Git 커밋 객체만 읽는다. 작업 트리 변경은 무시하고 별도 상태 경고를 붙이지 않는다.
   knowledge 결합은 확정된 knowledge 커밋의 잠금이 확정된 skills 리비전과 일치할 때만 허용한다.
-  비교 리더는 `ad46a72`의 검토된 색인·페이지 SHA-256을 파싱 전에 확인한다. 갱신에는 skills 생성기 검사와 독립 검토가 필요하다.
+  비교 리더는 파싱 전에 승인된 색인·페이지 SHA-256을 확인한다. 기존 `ad46a72` 승인값과 원문 동일성 검사는 유지한다.
+  Skills `e0ec78ef9916fef441ee034053eaafc9330809e1`에서만 Knowledge `b4859499ab0e2da007e0966526510f26f1f1b4c2`용 새 색인 검사를 적용한다. 후속 커밋에 승인을 상속하지 않는다.
+  동결 원문 `4d1412d9d9d29d06a034277097264b2c65193de5`을 기존 승인본과 대조하고, 달라진 원문이 보상원칙·토지보상·물건보상의 source.md 세 개와 법률 부칙 act.addenda.txt인지 확인한다. 경로 추가·누락 또는 파일별 SHA-256 불일치 시 조회를 보류한다.
+  토지보상법 제70조 관계는 판본 `286797`을 사용하고 동결 인용은 `289333`을 유지한다. 비교·페이지·근거에서 `frozen_evidence` 경고와 동결 SHA를 확인한다. 현행 적용 여부를 추론하지 않는다.
+  갱신 전에는 두 Skills 커밋에서 `python tools/comparisons.py --check`를 실행하고 색인·페이지·원문 차이와 해시를 독립 검토한다. 승인 후 두 설치 조합에서 조회와 변조 차단을 재검증한다.
   비교 도구는 Git 출력 전체(트리의 미선택 항목 포함)를 읽기 한도에 포함한다. JSON 파싱 전 크기 한도는 비교 색인 512 KiB, 관계 색인 2 MiB, 잠금 64 KiB다.
   `Settings.skill_response_bytes`는 80–1,048,576바이트(기본 1 MiB)다. 이 한도는 도구 결과 JSON에 적용하며 MCP 전송 봉투는 포함하지 않는다.
-  실패나 한도 초과는 항상 같은 `withheld` 결과와 `comparison_withheld` 경고를 반환한다. 기존 라우팅·검색 및 배포판의 upstream 고정값은 바뀌지 않는다.
+  실패나 한도 초과는 항상 같은 `withheld` 결과와 `comparison_withheld` 경고를 반환한다. 조회 실패 시 기존 라우팅·검색을 사용할 수 있다.
 - 읽은 원문의 revision·sha256·head_verified와 경고를 보존한다.
   어댑터 HEAD와 원본 revision은 서로 다른 값이다. SDK 점검만으로 실제 제품 연결을 단정하지 않는다.
 
@@ -232,3 +236,11 @@ PR에서는 `CHANGELOG.md`를 직접 고치지 말고 [`changes/<slug>.md` 조�
 PR 최종 HEAD에 대해 전체 Ubuntu/Windows CI와 리뷰를 확인하고 변경 후 다시 확인한다.
 의존성 변경은 명시적 작업에서만 `uv lock`을 실행해 `pyproject.toml`·`uv.lock` diff를 리뷰한다.
 현재 고정 SDK `mcp==2.3.0`의 API·초기화·도구·전송 호환성을 검증하며 임의 업그레이드하지 않는다.
+
+## 법령·실무기준 탐색과 판본 확인
+
+kapa_search_knowledge에서 법령명·주제 또는 실무기준 번호로 찾고 반환된 id로 kapa_read_document를 호출한다. 목차 검색 결과의 excerpt_offset을 offset으로 전달한다. 원문 문자 기준이며 max_chars=600이면 발췌와 같은 범위를 읽는다. 다음 페이지는 next_offset을 따른다. 본문 일치가 없으면 첫 부분을 표시한다. Skills의 laws/README.md, laws/by-name.md, appraisal-practice-standards/README.md와 Knowledge의 docs/NAVIGATION.md는 navigation_only인 탐색 자료다. 이전 체크아웃에 없는 파일은 건너뛴다. 복수 분류와 조문 없는 법령, 독립 ID 없는 장은 목차 그대로 확인하며 누락된 ID를 만들지 않는다.
+
+기준일 후보는 Knowledge deps.lock과 vendor 해시를 검증한 pinned_catalog.date_candidates에서 확인한다. name, collection, level은 고정 색인에 있는 경우만 제공하며 전체 주제 배정은 Skills 목차에서 별도로 확인한다. source_document_id는 고정 이력 파일이다. version_ids를 각각 kapa_read_material에 전달하고 관계는 원래 조문·기준 ID로 kapa_get_relations에서 검토한다. 목차와 시행일은 적용 근거가 아니다. dependency 미해결 시 서로 다른 판본을 연결하지 않는다. Skills #88 후보나 현행 본문으로 고정판을 대체하지 않는다.
+
+갱신 시 네 경로와 고정 색인 스키마를 대조하고 uv run --locked --extra test python -m pytest tests/test_workflow.py 를 실행한다.

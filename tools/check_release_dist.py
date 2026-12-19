@@ -34,7 +34,9 @@ def check(tag: str, project_file: Path, dist: Path) -> None:
     wheel = f"{stem}-py3-none-any.whl"
     sdist = f"{stem}.tar.gz"
     if {p.name for p in dist.iterdir()} != {wheel, sdist}:
-        raise ValueError("expected exactly one universal wheel and one sdist matching the tag")
+        raise ValueError(
+            "expected exactly one universal wheel and one sdist matching the tag"
+        )
     with ZipFile(dist / wheel) as archive:
         wheel_metadata = archive.read(f"{stem}.dist-info/METADATA")
     with tarfile.open(dist / sdist, "r:gz") as archive:

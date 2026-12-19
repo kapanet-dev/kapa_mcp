@@ -7,6 +7,7 @@ never scans archives, and always repeats source/digest validation. Retention
 bounds active enumeration, not total disk usage. Root mutations/metadata loads
 serialize across clients with a bounded OS lock; no public API is added.
 """
+
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -26,22 +27,40 @@ from .readers import REPOS, MAX_RESPONSE_BYTES, _json, _no_links
 
 
 def _encode(value):
-    return json.dumps(value, sort_keys=True, ensure_ascii=False,
-                      separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return json.dumps(
+        value,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
 
 
 def _private(path):
     """Apply OS owner access before writing metadata; never invoke a shell."""
     if os.name == "nt":
         system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-        identity = subprocess.run([str(system / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
-                                  capture_output=True, timeout=10, check=True)
+        identity = subprocess.run(
+            [str(system / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
+            capture_output=True,
+            timeout=10,
+            check=True,
+        )
         match = re.search(rb"S-1-[0-9-]+", identity.stdout)
         if not match:
             raise ValueError("Cannot establish private evidence ownership")
-        subprocess.run([str(system / "icacls.exe"), str(path), "/inheritance:r", "/grant:r",
-                        "*" + match[0].decode("ascii") + ":(OI)(CI)F"],
-                       capture_output=True, timeout=10, check=True)
+        subprocess.run(
+            [
+                str(system / "icacls.exe"),
+                str(path),
+                "/inheritance:r",
+                "/grant:r",
+                "*" + match[0].decode("ascii") + ":(OI)(CI)F",
+            ],
+            capture_output=True,
+            timeout=10,
+            check=True,
+        )
     else:
         path.chmod(0o700)
 
@@ -61,7 +80,9 @@ class WorkflowManager:
         for repo in (*REPOS, *CHECKOUT_ALIASES, "kapa_mcp"):
             source = workspace / repo
             if jobs.is_relative_to(source) or source.is_relative_to(jobs):
-                raise ValueError("Evidence storage must be separate from source repositories")
+                raise ValueError(
+                    "Evidence storage must be separate from source repositories"
+                )
         self.root = jobs / "evidence"
         self._lock = threading.RLock()
 
@@ -104,8 +125,13 @@ class WorkflowManager:
                     opened = os.fstat(stream.fileno())
                     _no_links(path)
                     expected = path.stat()
-                    if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1 or opened.st_size > 1
-                            or (opened.st_dev, opened.st_ino) != (expected.st_dev, expected.st_ino)):
+                    if (
+                        not stat.S_ISREG(opened.st_mode)
+                        or opened.st_nlink != 1
+                        or opened.st_size > 1
+                        or (opened.st_dev, opened.st_ino)
+                        != (expected.st_dev, expected.st_ino)
+                    ):
                         raise ValueError("Invalid evidence storage lock")
                     # Windows permits byte-range locking beyond EOF. Acquire
                     # before initializing: another client may already have locked
@@ -116,9 +142,11 @@ class WorkflowManager:
                             stream.seek(0)
                             if os.name == "nt":
                                 import msvcrt
+
                                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
                             else:
                                 import fcntl
+
                                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
                             break
                         except OSError:
@@ -128,7 +156,9 @@ class WorkflowManager:
                     try:
                         if os.fstat(stream.fileno()).st_size == 0:
                             if read_only:
-                                raise ValueError("근거 묶음 저장소의 잠금 파일이 초기화되지 않았습니다.")
+                                raise ValueError(
+                                    "근거 묶음 저장소의 잠금 파일이 초기화되지 않았습니다."
+                                )
                             stream.write(b"0")
                             stream.flush()
                         yield
@@ -177,9 +207,14 @@ class WorkflowManager:
         target = archive / oldest
         # Both absolute targets stay inside this explicitly configured root.
         # Never traverse/overwrite an existing archive entry, even an empty one.
-        if (source.parent != self.root or target.parent != archive
-                or not source.is_relative_to(self.root) or not target.is_relative_to(self.root)
-                or target.exists() or target.is_symlink()):
+        if (
+            source.parent != self.root
+            or target.parent != archive
+            or not source.is_relative_to(self.root)
+            or not target.is_relative_to(self.root)
+            or target.exists()
+            or target.is_symlink()
+        ):
             raise ValueError("Evidence archive destination is unavailable")
         source.rename(target)
 
@@ -190,8 +225,11 @@ class WorkflowManager:
         bundle ID that could consume capacity or block future archival.
         """
         staging = self.root / ".staging"
-        if (identity is None or temporary.parent != staging
-                or not re.fullmatch(r"stage-[a-f0-9]{32}", temporary.name)):
+        if (
+            identity is None
+            or temporary.parent != staging
+            or not re.fullmatch(r"stage-[a-f0-9]{32}", temporary.name)
+        ):
             return
         try:
             _no_links(self.root)
@@ -203,7 +241,9 @@ class WorkflowManager:
             if (current.st_dev, current.st_ino) != identity:
                 return
             resolved = temporary.resolve()
-            if resolved.parent != staging.resolve() or not resolved.is_relative_to(self.root.resolve()):
+            if resolved.parent != staging.resolve() or not resolved.is_relative_to(
+                self.root.resolve()
+            ):
                 return
             path = temporary / "bundle.json"
             if path.exists() or path.is_symlink():
@@ -221,10 +261,18 @@ class WorkflowManager:
         if not self.catalog._content_safe(task):
             raise ValueError("Task contains an absolute local path")
         snapshot = self.catalog.capture_evidence(document_ids, question_ids, as_of)
-        payload = {"schema": 1, "nonce": uuid.uuid4().hex, "task": task,
-                   "document_ids": snapshot["document_ids"], "question_ids": snapshot["question_ids"],
-                   "as_of": as_of, "snapshot": snapshot, "coverage": snapshot["coverage"],
-                   "checks": snapshot["checks"], "missing_items": snapshot["missing_items"]}
+        payload = {
+            "schema": 1,
+            "nonce": uuid.uuid4().hex,
+            "task": task,
+            "document_ids": snapshot["document_ids"],
+            "question_ids": snapshot["question_ids"],
+            "as_of": as_of,
+            "snapshot": snapshot,
+            "coverage": snapshot["coverage"],
+            "checks": snapshot["checks"],
+            "missing_items": snapshot["missing_items"],
+        }
         digest = hashlib.sha256(_encode(payload)).hexdigest()
         identifier = "bundle-" + digest
         bundle = dict(payload, bundle_id=identifier, digest=digest)
@@ -264,11 +312,16 @@ class WorkflowManager:
                 if archive.exists() or archive.is_symlink():
                     _no_links(archive)
                 archived = archive / identifier
-                if (directory.exists() or directory.is_symlink()
-                        or archived.exists() or archived.is_symlink()
-                        or temporary.parent != staging or directory.parent != self.root
-                        or not temporary.resolve().is_relative_to(self.root.resolve())
-                        or directory.resolve().parent != self.root.resolve()):
+                if (
+                    directory.exists()
+                    or directory.is_symlink()
+                    or archived.exists()
+                    or archived.is_symlink()
+                    or temporary.parent != staging
+                    or directory.parent != self.root
+                    or not temporary.resolve().is_relative_to(self.root.resolve())
+                    or directory.resolve().parent != self.root.resolve()
+                ):
                     raise ValueError("Evidence bundle destination is unavailable")
                 temporary.rename(directory)
             except OSError:
@@ -282,7 +335,9 @@ class WorkflowManager:
             return self._load_unlocked(bundle_id)
 
     def _load_unlocked(self, bundle_id):
-        if not isinstance(bundle_id, str) or not re.fullmatch(r"bundle-[a-f0-9]{64}", bundle_id):
+        if not isinstance(bundle_id, str) or not re.fullmatch(
+            r"bundle-[a-f0-9]{64}", bundle_id
+        ):
             raise ValueError("Invalid evidence bundle ID")
         directory = self.root / bundle_id
         if not directory.exists() and not directory.is_symlink():
@@ -299,7 +354,11 @@ class WorkflowManager:
                 raise ValueError("Evidence bundle is not private to its owner")
             with path.open("rb") as stream:
                 opened = os.fstat(stream.fileno())
-                if (opened.st_dev, opened.st_ino, opened.st_nlink) != (info.st_dev, info.st_ino, 1):
+                if (opened.st_dev, opened.st_ino, opened.st_nlink) != (
+                    info.st_dev,
+                    info.st_ino,
+                    1,
+                ):
                     raise ValueError("Evidence bundle changed during open")
                 data = stream.read(self.MAX_BUNDLE_BYTES + 1)
             if len(data) > self.MAX_BUNDLE_BYTES:
@@ -307,11 +366,17 @@ class WorkflowManager:
             bundle = _json(data.decode("utf-8"))
             if not isinstance(bundle, dict):
                 raise ValueError("Invalid evidence bundle")
-            payload = {k: v for k, v in bundle.items() if k not in {"bundle_id", "digest"}}
+            payload = {
+                k: v for k, v in bundle.items() if k not in {"bundle_id", "digest"}
+            }
             digest = hashlib.sha256(_encode(payload)).hexdigest()
-            if (bundle.get("schema") != 1 or bundle.get("bundle_id") != bundle_id
-                    or bundle.get("digest") != digest or bundle_id != "bundle-" + digest
-                    or not self.catalog._content_safe(bundle)):
+            if (
+                bundle.get("schema") != 1
+                or bundle.get("bundle_id") != bundle_id
+                or bundle.get("digest") != digest
+                or bundle_id != "bundle-" + digest
+                or not self.catalog._content_safe(bundle)
+            ):
                 raise ValueError("Evidence bundle integrity mismatch")
             return bundle
         except (OSError, UnicodeError, TypeError):
@@ -319,23 +384,38 @@ class WorkflowManager:
 
     def _validate(self, bundle):
         previous = bundle["snapshot"]
-        current = self.catalog.capture_evidence(bundle["document_ids"], bundle["question_ids"], bundle["as_of"])
+        current = self.catalog.capture_evidence(
+            bundle["document_ids"], bundle["question_ids"], bundle["as_of"]
+        )
         same = _encode(previous) == _encode(current)
         pinned = previous["reproducible"] is True and current["reproducible"] is True
-        return {"bundle_id": bundle["bundle_id"], "digest": bundle["digest"],
-                "valid": bool(same and pinned), "stale": not same,
-                "checks": [{"check": "stored_digest", "passed": True},
-                           {"check": "current_sources_match", "passed": same},
-                           {"check": "immutable_source_provenance", "passed": pinned}],
-                "coverage": previous["coverage"], "missing_items": previous["missing_items"]}
+        return {
+            "bundle_id": bundle["bundle_id"],
+            "digest": bundle["digest"],
+            "valid": bool(same and pinned),
+            "stale": not same,
+            "checks": [
+                {"check": "stored_digest", "passed": True},
+                {"check": "current_sources_match", "passed": same},
+                {"check": "immutable_source_provenance", "passed": pinned},
+            ],
+            "coverage": previous["coverage"],
+            "missing_items": previous["missing_items"],
+        }
 
     def validate_bundle(self, bundle_id):
         try:
             return self._validate(self._load(bundle_id))
         except (ValueError, KeyError, TypeError):
-            return {"bundle_id": bundle_id if isinstance(bundle_id, str) and re.fullmatch(r"bundle-[a-f0-9]{64}", bundle_id) else None,
-                    "valid": False, "stale": True,
-                    "checks": [{"check": "bundle_and_source_integrity", "passed": False}]}
+            return {
+                "bundle_id": bundle_id
+                if isinstance(bundle_id, str)
+                and re.fullmatch(r"bundle-[a-f0-9]{64}", bundle_id)
+                else None,
+                "valid": False,
+                "stale": True,
+                "checks": [{"check": "bundle_and_source_integrity", "passed": False}],
+            }
 
     def get_bundle(self, bundle_id):
         bundle = self._load(bundle_id)

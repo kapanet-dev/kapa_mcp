@@ -22,7 +22,7 @@
 
 **기본은 로컬 `kapa` 하나입니다.** 아파트 거래 조회 서버 `kapa-data`는 [kapa_runtime](https://github.com/kapanet-dev/kapa_runtime#로컬-데이터-조회-mcp)의 **선택** 기능이며 이 설치 안내로 함께 설치·활성화되지 않습니다. 쓰려면 같은 클라이언트에 별도 로컬 stdio 서버로 따로 등록합니다. `kapa`는 `kapa-data` 없이 그대로 동작하고, 두 서버는 서로 호출하거나 자격증명을 공유하지 않으며 거래 조회 결과가 근거 묶음에 자동으로 들어가지 않습니다. 공개 HEAD·네트워크로 대체 조회하지 않으며 공개 endpoint·터널도 없습니다.
 
-수집 대상은 전국이며 서울부터 수집을 시작했습니다. 예를 들어 부산 해운대구를 조회할 때는 먼저 `get_data_coverage`로 해당 시군구와 계약월이 현재 로컬 스냅샷에 있는지 확인하세요. 범위 밖의 지역은 거래가 없다고 판단할 수 없습니다.
+아파트 거래 자료는 전국 시군구별 수집을 목표로 서울부터 수집을 시작했습니다. 실제 조회 범위는 검증된 로컬 ACTIVE 스냅샷에 수록된 시군구와 계약월로 한정됩니다. 예를 들어 부산 해운대구를 조회할 때는 먼저 `get_data_coverage`로 해당 시군구와 계약월이 현재 로컬 스냅샷에 있는지 확인하세요. 범위 밖의 지역은 거래가 없다고 판단할 수 없습니다.
 
 이 어댑터와 원본 저장소는 공개할 수 있지만 **로컬 전용 사용** 경계는 유지한다.
 저장소 공개 여부는 접근 권한의 근거가 아니다. 공개 endpoint·터널 배포와 어댑터의
@@ -70,7 +70,7 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 
 ## MCP 인터페이스
 
-아래는 소스 트리의 인터페이스이며 총 **22개** 도구입니다. 토지 비교 후보와 skills 관계·근거 도구는 표에 "미출시"로 표시했고, 이전 PyPI 릴리스(0.2.x)에는 없습니다.
+PyPI `kapa-mcp==0.3.2` 서버는 `tools/list`에 아래 **22개** 도구를 제공합니다. 토지 비교 후보, 비교 페이지, 관계, 근거를 조회하는 네 도구도 포함됩니다.
 
 | Tool | 계약 메서드 | 동작 |
 |---|---|---|
@@ -81,10 +81,10 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 | `kapa_search_knowledge` | `Catalog.search_knowledge` | 저장된 지식 검색 |
 | `kapa_read_document` | `Catalog.read_document` | 허용 문서 페이지 |
 | `kapa_get_relations` | `Catalog.get_relations` | knowledge 관계·검토 상태 |
-| `kapa_get_comparisons` | `Catalog.get_comparisons` | 토지 비교 후보와 두 Git 커밋 (미출시) |
-| `kapa_read_skill_page` | `Catalog.read_skill_page` | 고정 ID 비교 페이지·실무자 안내 (미출시) |
-| `kapa_get_skill_relations` | `Catalog.get_skill_relations` | skills·비교 관계 한 홉 (미출시) |
-| `kapa_read_skill_evidence` | `Catalog.read_skill_evidence` | 색인에 고정된 원문 범위만 조회 (미출시) |
+| `kapa_get_comparisons` | `Catalog.get_comparisons` | 토지 비교 후보와 두 Git 커밋 |
+| `kapa_read_skill_page` | `Catalog.read_skill_page` | 고정 ID 비교 페이지·실무자 안내 |
+| `kapa_get_skill_relations` | `Catalog.get_skill_relations` | skills·비교 관계 한 홉 |
+| `kapa_read_skill_evidence` | `Catalog.read_skill_evidence` | 색인에 고정된 원문 범위만 조회 |
 | `kapa_read_material` | `Catalog.read_material` | FAQ·identity hold·고정 법령판본 메타데이터 |
 | `kapa_start_render` | `RenderManager.start_render` | 격리 job 생성 |
 | `kapa_get_job` | `RenderManager.get_job` | job 조회 |
@@ -125,16 +125,19 @@ prompt `kapa_research_and_render(task)`는 선택 가능한 업무 양식이다.
 `kapa_start_render` → `kapa_get_job` → `kapa_get_artifact` 순서를 안내한다.
 클라이언트가 instructions를 따르는지, 모든 근거를 조사했는지 강제하거나 보증하지 않는다.
 
-### 토지 비교 파일럿 (미출시)
+### 토지 비교 파일럿
+
+파일럿은 비교 자료의 수록 범위를 뜻합니다. 조회 결과는 수록된 토지 사례에서 검토할 후보이며, 모든 자산과 목적을 포괄하지 않습니다.
 
 `kapa_route_task`는 기존과 같습니다. 별도 `kapa_get_comparisons({"task":"공익사업 보상 취득 토지"})`는
 `comparisons`로 페이지 ID, 목적 후보, 확인 질문, 수록 범위와 리비전을 반환할 수 있습니다.
-`workflow-appraisal`의 F1–F6를 먼저 확인하고, 상담인지 평가서인지 구별합니다. 목적이 여러 개면
-의뢰인에게 확인하고 독립 의뢰는 분리합니다. 보상은 `workflow-compensation-chain`에서
-근거법 특례·적용판본 → 토지보상법령 → 실무기준 [800]을 먼저 확인합니다.
+작업 순서와 판단 기준은 Skills 문서에서 확인합니다. MCP만 연결한 경우에도 후보의 각 ID를
+`kapa_read_skill_page(page_id, revision)`에 전달하면 같은 판본의 문서를 읽을 수 있습니다.
+후보의 `revision`은 `skills_revision`입니다.
 
-- 시작 문서에서 실무자 안내를 따르려면 `practitioner_id`를 `kapa_read_skill_page(page_id, revision)`으로 읽습니다. `revision`은 `skills_revision`입니다.
-- 반환된 `page_id`도 같은 `kapa_read_skill_page`로 읽습니다. 다음 부분은 같은 `revision`과 `next_offset`으로 요청합니다(페이지 커서는 제공하지 않습니다). 비교 색인 JSON과 부칙 파일 전체는 공개 문서가 아닙니다.
+- `workflow_id`로 `workflow-appraisal` F1–F6부터 확인합니다. 상담과 평가서를 구별하고 복수 목적은 의뢰인에게 확인한 뒤 독립 의뢰를 분리합니다.
+- 보상은 개별 자산 검토 전에 `compensation_workflow_id`로 `workflow-compensation-chain`을 읽습니다.
+- 실무자 안내는 `practitioner_id`, 비교표는 `page_id`를 사용합니다. 다음 부분은 같은 `revision`과 `next_offset`으로 요청합니다(페이지 커서는 제공하지 않습니다). 비교 색인 JSON과 부칙 파일 전체는 공개 문서가 아닙니다.
 - `kapa_get_skill_relations({"node_id":"use/land/general","types":["same_asset_other_purpose"]})`는 한 홉을 반환합니다. `next_cursor`는 같은 노드·필터 및 두 저장소의 동일 커밋에서만 쓸 수 있으며 10분 후 또는 서버 재시작 시 만료됩니다. `same_asset_other_purpose`는 다른 의뢰의 비교 경로입니다.
 - `kapa_read_skill_evidence`에는 페이지에 명시된 `evidence_id`와 비교 페이지의 `revision`을 전달합니다. 원문 범위, 판본, 출처 URL, 부칙 공포 식별자(해당할 때), 파일 해시를 돌려줍니다. `source_revision`은 인용 고정본으로, 요청의 `revision`과 다를 수 있습니다.
 - 각 호출은 두 HEAD를 한 번씩 확정한 뒤 Git 객체만 읽습니다. 미커밋 변경은 읽거나 검사하지 않습니다. 검증이나 자원 한도에 실패하면 `status: withheld`와 경고를 반환합니다. 고정 knowledge 커밋의 잠금만 맞지 않으면 두 리비전을 표시하고 skills 단독 탐색만 허용합니다. 후보·참고·과세 관문은 법적 결론이 아닙니다 (`legal_verified=false`).
@@ -305,3 +308,9 @@ Windows XeTeX의 PDF backend 실행에 필요한 `COMSPEC`은 호출자가 제�
 공식 참고: [Python SDK](https://github.com/modelcontextprotocol/python-sdk),
 [v2 마이그레이션](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/migration.md),
 [uv GitHub Actions 연동](https://docs.astral.sh/uv/guides/integration/github/).
+
+## Python 코드 검사
+
+Git과 uv가 설치된 저장소 루트에서 Bash 또는 Git Bash로 `bash tools/check_ruff.sh`를 실행합니다. 기존 CI의 Ubuntu 테스트와 같은 Ruff 0.14.10으로 lint와 포맷을 검사합니다. 두 검사 모두 `--isolated --target-version py312`를 사용합니다.
+
+`git ls-files`로 변경 여부와 무관하게 추적 중인 모든 `.py`와 `.pyi`를 찾습니다. 새 파일은 먼저 Git에 추가하세요. 현재 별도 생성물이나 동결판 Python 파일은 없습니다. [배포 절차](docs/RELEASING.md)에 따라 허브 원문과 SHA-256이 일치해야 하는 `tools/vendor/marketplace_v2.py`만 제외합니다. 생성기와 테스트도 검사합니다.
