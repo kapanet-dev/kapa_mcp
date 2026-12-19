@@ -550,7 +550,8 @@ def _remove_stale_staging(workspace, names):
         except (OSError, ValueError):
             owned = False
         if not owned or any(
-            child.name not in {_STAGING_MARKER, "checkout"} for child in children
+            child.name not in {_STAGING_MARKER, "checkout", "original.git"}
+            for child in children
         ):
             raise SetupError(
                 f"{entry.name}: not an installer staging directory; inspect before retrying"
@@ -571,6 +572,29 @@ def _remove_stale_staging(workspace, names):
 def _writable(function, path, _error):
     os.chmod(path, stat.S_IWRITE)  # Git object files are read-only on Windows
     function(path)
+
+
+def _refresh_windows_git_directory(checkout):
+    """Keep Git's original directory object outside the published tree."""
+    import ctypes
+
+    metadata = checkout / ".git"
+    original = checkout.parent / "original.git"
+    hidden = metadata.stat().st_file_attributes & stat.FILE_ATTRIBUTE_HIDDEN
+    # On Windows the original .git can prevent renaming its parent even
+    # when empty. Move it out of the private checkout, retaining every
+    # entry by same-volume rename, including read-only objects and config.
+    os.rename(metadata, original)
+    metadata.mkdir()
+    for child in list(original.iterdir()):
+        os.rename(child, metadata / child.name)
+    if any(original.iterdir()):
+        raise SetupError("Git metadata changed during setup")
+    if hidden:
+        attributes = metadata.stat().st_file_attributes | hidden
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not kernel.SetFileAttributesW(str(metadata), attributes):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 def _clone(workspace, target, pin):
@@ -595,6 +619,8 @@ def _clone(workspace, target, pin):
         str(checkout),
     )
     _git(checkout, "checkout", "--detach", pin["commit"])
+    if os.name == "nt":
+        _refresh_windows_git_directory(checkout)
     if _git(checkout, "rev-parse", "HEAD") != pin["commit"]:
         raise SetupError("Checkout did not match pin")
     (checkout / ".git" / "kapa-setup.json").write_text(

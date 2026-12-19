@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 
 import pytest
 
@@ -250,8 +251,10 @@ def test_interrupted_clone_resumes(tmp_path, upstream, monkeypatch, stage):
     if stage == "rename":
         patch_target, original = os, os.rename
 
-        def stop(*args, **kwargs):
-            raise KeyboardInterrupt("simulated kill before rename")
+        def stop(source, destination):
+            if destination == workspace / "kapa_exam":
+                raise KeyboardInterrupt("simulated kill before rename")
+            original(source, destination)
 
         name = "rename"
     else:
@@ -914,3 +917,59 @@ def test_interrupted_update_completes_then_moves_to_newer_pin(installed, monkeyp
     assert (
         git(target, "status", "--porcelain", "--untracked-files=all", "--ignored") == ""
     )
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Git metadata")
+def test_refresh_git_before_publish(tmp_path, upstream, monkeypatch):
+    import os
+    import stat
+
+    pins = upstream[2]
+    target = tmp_path / "kapa_exam"
+    rename = os.rename
+    observed = []
+
+    def simulate_lock(source, destination):
+        if source.name == ".git":
+            observed.append(source.stat())
+        if destination == target:
+            current = (source / ".git").stat()
+            old = observed[0]
+            if current.st_ino == old.st_ino:
+                raise PermissionError("original Git directory blocks parent rename")
+            assert (
+                not (current.st_file_attributes ^ old.st_file_attributes)
+                & stat.FILE_ATTRIBUTE_HIDDEN
+            )
+            assert not any((source.parent / "original.git").iterdir())
+            assert not target.exists()
+            assert (source / ".git/kapa-setup.json").is_file()
+        rename(source, destination)
+
+    monkeypatch.setattr(os, "rename", simulate_lock)
+    setup_workspace(tmp_path, pins)
+    assert len(observed) == 1
+    assert git(target, "rev-parse", "HEAD") == pins["kapa_exam"]["commit"]
+    assert git(target, "status", "--porcelain") == ""
+    assert not _staging(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Git metadata")
+def test_interrupted_metadata_move(tmp_path, upstream, monkeypatch):
+    import os
+
+    rename = os.rename
+
+    def interrupt(source, destination):
+        rename(source, destination)
+        if source.parent.name == "original.git":
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rename", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            setup_workspace(tmp_path, upstream[2])
+    assert not (tmp_path / "kapa_exam").exists()
+    setup_workspace(tmp_path, upstream[2])
+    assert git(tmp_path / "kapa_exam", "status", "--porcelain") == ""
+    assert not _staging(tmp_path)
