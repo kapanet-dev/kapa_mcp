@@ -941,7 +941,8 @@ def test_refresh_git_before_publish(tmp_path, upstream, monkeypatch):
                 not (current.st_file_attributes ^ old.st_file_attributes)
                 & stat.FILE_ATTRIBUTE_HIDDEN
             )
-            assert not any((source.parent / "original.git").iterdir())
+            assert not list(source.glob(".kapa-git-*"))
+            assert not (source.parent / "original.git").exists()
             assert not target.exists()
             assert (source / ".git/kapa-setup.json").is_file()
         rename(source, destination)
@@ -972,4 +973,70 @@ def test_interrupted_metadata_move(tmp_path, upstream, monkeypatch):
     assert not (tmp_path / "kapa_exam").exists()
     setup_workspace(tmp_path, upstream[2])
     assert git(tmp_path / "kapa_exam", "status", "--porcelain") == ""
+    assert not _staging(tmp_path)
+
+
+@pytest.mark.parametrize("kind", ["file", "directory", "checkout-file"])
+def test_legacy_marker_never_owns_extra_data(tmp_path, kind):
+    from kapa_mcp import setup
+
+    stage = tmp_path / ".kapa-setup-kapa_exam-test.partial"
+    stage.mkdir()
+    (stage / "kapa-setup-staging.json").write_text(
+        json.dumps({"tool": "kapa-mcp-setup", "repository": "kapa_exam"}),
+        encoding="utf-8",
+    )
+    data = stage / ("checkout" if kind == "checkout-file" else "original.git")
+    if kind == "directory":
+        data.mkdir()
+        data = data / "keep"
+    data.write_bytes(b"personal")
+    with pytest.raises(SetupError, match="inspect"):
+        setup._remove_stale_staging(tmp_path, {"kapa_exam"})
+    assert data.read_bytes() == b"personal"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Git metadata")
+def test_metadata_rename_denied(tmp_path, upstream, monkeypatch):
+    import os
+
+    rename = os.rename
+    target = tmp_path / "kapa_exam"
+
+    def deny(source, destination):
+        if source.name == ".git":
+            raise PermissionError("metadata locked")
+        rename(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rename", deny)
+        with pytest.raises(PermissionError, match="metadata locked"):
+            setup_workspace(tmp_path, upstream[2])
+    assert not target.exists()
+    assert (tmp_path / _staging(tmp_path)[0] / "checkout/.git/HEAD").is_file()
+    setup_workspace(tmp_path, upstream[2])
+    assert git(target, "rev-parse", "HEAD") == upstream[2]["kapa_exam"]["commit"]
+    assert not _staging(tmp_path)
+
+
+def test_final_cleanup_denied_then_resume(tmp_path, upstream, monkeypatch):
+    import shutil
+    from kapa_mcp import setup
+
+    target = tmp_path / "kapa_exam"
+
+    def deny(stage, **kwargs):
+        assert target.is_dir()
+        (stage / "kapa-setup-staging.json").unlink()
+        raise PermissionError("cleanup locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "rmtree", deny)
+        with pytest.raises(PermissionError, match="cleanup locked"):
+            setup_workspace(tmp_path, upstream[2])
+    assert not list((tmp_path / _staging(tmp_path)[0]).iterdir())
+    assert git(target, "status", "--porcelain") == ""
+    monkeypatch.setattr(setup, "_clone", lambda *args: pytest.fail("recloned"))
+    setup_workspace(tmp_path, upstream[2])
+    assert git(target, "rev-parse", "HEAD") == upstream[2]["kapa_exam"]["commit"]
     assert not _staging(tmp_path)

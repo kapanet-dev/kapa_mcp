@@ -550,7 +550,8 @@ def _remove_stale_staging(workspace, names):
         except (OSError, ValueError):
             owned = False
         if not owned or any(
-            child.name not in {_STAGING_MARKER, "checkout", "original.git"}
+            child.name not in {_STAGING_MARKER, "checkout"}
+            or (child.name == "checkout" and not child.is_dir())
             for child in children
         ):
             raise SetupError(
@@ -579,17 +580,23 @@ def _refresh_windows_git_directory(checkout):
     import ctypes
 
     metadata = checkout / ".git"
-    original = checkout.parent / "original.git"
+    # Keep temporary metadata inside the already owned checkout. A unique
+    # directory avoids collisions with tracked files and needs no new
+    # deletion rights under a legacy staging marker.
+    private = Path(tempfile.mkdtemp(prefix=".kapa-git-", dir=checkout))
+    original = private / "original.git"
     hidden = metadata.stat().st_file_attributes & stat.FILE_ATTRIBUTE_HIDDEN
     # On Windows the original .git can prevent renaming its parent even
-    # when empty. Move it out of the private checkout, retaining every
-    # entry by same-volume rename, including read-only objects and config.
+    # when empty. Same-volume renames preserve all entries, including
+    # read-only objects and config.
     os.rename(metadata, original)
     metadata.mkdir()
     for child in list(original.iterdir()):
         os.rename(child, metadata / child.name)
     if any(original.iterdir()):
         raise SetupError("Git metadata changed during setup")
+    original.rmdir()
+    private.rmdir()
     if hidden:
         attributes = metadata.stat().st_file_attributes | hidden
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
