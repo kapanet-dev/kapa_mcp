@@ -580,27 +580,23 @@ def _refresh_windows_git_directory(checkout):
     import ctypes
 
     metadata = checkout / ".git"
-    # Keep temporary metadata inside the already owned checkout. A unique
-    # directory avoids collisions with tracked files and needs no new
-    # deletion rights under a legacy staging marker.
-    private = Path(tempfile.mkdtemp(prefix=".kapa-git-", dir=checkout))
-    original = private / "original.git"
+    # Both siblings stay inside the existing installer-owned checkout.
+    original = checkout.parent / "original.git"
+    prepared = checkout.parent / "prepared"
     hidden = metadata.stat().st_file_attributes & stat.FILE_ATTRIBUTE_HIDDEN
     # On Windows the original .git can prevent renaming its parent even
     # when empty. Same-volume renames preserve all entries, including
     # read-only objects and config.
     os.rename(metadata, original)
-    metadata.mkdir()
+    prepared.mkdir()
     for child in list(original.iterdir()):
-        os.rename(child, metadata / child.name)
+        os.rename(child, prepared / child.name)
     if any(original.iterdir()):
         raise SetupError("Git metadata changed during setup")
-    original.rmdir()
-    private.rmdir()
     if hidden:
-        attributes = metadata.stat().st_file_attributes | hidden
+        attributes = prepared.stat().st_file_attributes | hidden
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        if not kernel.SetFileAttributesW(str(metadata), attributes):
+        if not kernel.SetFileAttributesW(str(prepared), attributes):
             raise ctypes.WinError(ctypes.get_last_error())
 
 
@@ -616,6 +612,9 @@ def _clone(workspace, target, pin):
         newline="\n",
     )
     checkout = staging / "checkout"
+    if os.name == "nt":
+        checkout.mkdir()
+        checkout = checkout / "repository"
     _git(
         workspace,
         "clone",
@@ -626,13 +625,13 @@ def _clone(workspace, target, pin):
         str(checkout),
     )
     _git(checkout, "checkout", "--detach", pin["commit"])
-    if os.name == "nt":
-        _refresh_windows_git_directory(checkout)
     if _git(checkout, "rev-parse", "HEAD") != pin["commit"]:
         raise SetupError("Checkout did not match pin")
     (checkout / ".git" / "kapa-setup.json").write_text(
         json.dumps(pin) + "\n", encoding="utf-8", newline="\n"
     )
+    if os.name == "nt":
+        _refresh_windows_git_directory(checkout)
     # Recheck the target just before the rename: only a missing or empty directory is replaced.
     _plain_path(target)
     if target.exists():
@@ -641,7 +640,14 @@ def _clone(workspace, target, pin):
                 f"{target.name}: target appeared during setup; inspect before retrying"
             )
         target.rmdir()
+    if os.name == "nt":
+        # Minimize the time the replacement is visible as .git before publication.
+        os.rename(checkout.parent / "prepared", checkout / ".git")
     os.rename(checkout, target)
+    if os.name == "nt":
+        # Keep the ownership marker until only the marker remains.
+        (checkout.parent / "original.git").rmdir()
+        checkout.parent.rmdir()
     shutil.rmtree(staging, onexc=_writable)
 
 

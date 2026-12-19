@@ -931,6 +931,11 @@ def test_refresh_git_before_publish(tmp_path, upstream, monkeypatch):
 
     def simulate_lock(source, destination):
         if source.name == ".git":
+            assert (source / "kapa-setup.json").is_file()
+            observed.append(source.stat())
+        if destination.name == ".git":
+            assert source == destination.parent.parent / "prepared"
+            assert (source / "HEAD").is_file()
             observed.append(source.stat())
         if destination == target:
             current = (source / ".git").stat()
@@ -942,14 +947,19 @@ def test_refresh_git_before_publish(tmp_path, upstream, monkeypatch):
                 & stat.FILE_ATTRIBUTE_HIDDEN
             )
             assert not list(source.glob(".kapa-git-*"))
-            assert not (source.parent / "original.git").exists()
+            assert source.name == "repository"
+            assert source.parent.name == "checkout"
+            original = source.parent / "original.git"
+            assert original.stat().st_ino == old.st_ino
+            assert not any(original.iterdir())
+            assert current.st_ino == observed[1].st_ino
             assert not target.exists()
             assert (source / ".git/kapa-setup.json").is_file()
         rename(source, destination)
 
     monkeypatch.setattr(os, "rename", simulate_lock)
     setup_workspace(tmp_path, pins)
-    assert len(observed) == 1
+    assert len(observed) == 2
     assert git(target, "rev-parse", "HEAD") == pins["kapa_exam"]["commit"]
     assert git(target, "status", "--porcelain") == ""
     assert not _staging(tmp_path)
@@ -997,14 +1007,15 @@ def test_legacy_marker_never_owns_extra_data(tmp_path, kind):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Git metadata")
-def test_metadata_rename_denied(tmp_path, upstream, monkeypatch):
+@pytest.mark.parametrize("blocked", [".git", "prepared", "repository"])
+def test_metadata_rename_denied(tmp_path, upstream, monkeypatch, blocked):
     import os
 
     rename = os.rename
     target = tmp_path / "kapa_exam"
 
     def deny(source, destination):
-        if source.name == ".git":
+        if source.name == blocked:
             raise PermissionError("metadata locked")
         rename(source, destination)
 
@@ -1013,7 +1024,10 @@ def test_metadata_rename_denied(tmp_path, upstream, monkeypatch):
         with pytest.raises(PermissionError, match="metadata locked"):
             setup_workspace(tmp_path, upstream[2])
     assert not target.exists()
-    assert (tmp_path / _staging(tmp_path)[0] / "checkout/.git/HEAD").is_file()
+    checkout = tmp_path / _staging(tmp_path)[0] / "checkout"
+    metadata = checkout / ("prepared" if blocked == "prepared" else "repository/.git")
+    assert (metadata / "HEAD").is_file()
+    assert (metadata / "kapa-setup.json").is_file()
     setup_workspace(tmp_path, upstream[2])
     assert git(target, "rev-parse", "HEAD") == upstream[2]["kapa_exam"]["commit"]
     assert not _staging(tmp_path)
