@@ -575,13 +575,12 @@ def _writable(function, path, _error):
     function(path)
 
 
-def _refresh_windows_git_directory(checkout):
+def _refresh_windows_git_directory(checkout, original):
     """Keep Git's original directory object outside the published tree."""
     import ctypes
 
     metadata = checkout / ".git"
     # Both siblings stay inside the existing installer-owned checkout.
-    original = checkout.parent / "original.git"
     prepared = checkout.parent / "prepared"
     hidden = metadata.stat().st_file_attributes & stat.FILE_ATTRIBUTE_HIDDEN
     # On Windows the original .git can prevent renaming its parent even
@@ -631,7 +630,8 @@ def _clone(workspace, target, pin):
         json.dumps(pin) + "\n", encoding="utf-8", newline="\n"
     )
     if os.name == "nt":
-        _refresh_windows_git_directory(checkout)
+        originals = [checkout.parent / "original.git"]
+        _refresh_windows_git_directory(checkout, originals[0])
     # Recheck the target just before the rename: only a missing or empty directory is replaced.
     _plain_path(target)
     if target.exists():
@@ -641,13 +641,33 @@ def _clone(workspace, target, pin):
             )
         target.rmdir()
     if os.name == "nt":
-        # Minimize the time the replacement is visible as .git before publication.
-        os.rename(checkout.parent / "prepared", checkout / ".git")
-    os.rename(checkout, target)
-    if os.name == "nt":
+        for attempt in range(4):
+            os.rename(checkout.parent / "prepared", checkout / ".git")
+            try:
+                os.rename(checkout, target)
+                break
+            except OSError as error:
+                if attempt == 3 or getattr(error, "winerror", None) not in (5, 32):
+                    raise
+                _plain_path(target)
+                _plain_path(checkout / ".git")
+                try:
+                    target.lstat()
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise SetupError(
+                        f"{target.name}: target appeared during setup"
+                    ) from error
+                original = checkout.parent / f"original-{attempt + 1}.git"
+                _refresh_windows_git_directory(checkout, original)
+                originals.append(original)
         # Keep the ownership marker until only the marker remains.
-        (checkout.parent / "original.git").rmdir()
+        for original in originals:
+            original.rmdir()
         checkout.parent.rmdir()
+    else:
+        os.rename(checkout, target)
     shutil.rmtree(staging, onexc=_writable)
 
 

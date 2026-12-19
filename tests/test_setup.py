@@ -1054,3 +1054,56 @@ def test_final_cleanup_denied_then_resume(tmp_path, upstream, monkeypatch):
     setup_workspace(tmp_path, upstream[2])
     assert git(target, "rev-parse", "HEAD") == upstream[2]["kapa_exam"]["commit"]
     assert not _staging(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Git metadata")
+@pytest.mark.parametrize("mode", ["success", "limit", "appeared", "other", "unsafe"])
+def test_windows_publish_retry(tmp_path, upstream, monkeypatch, mode):
+    import os
+    from kapa_mcp import setup
+
+    target = tmp_path / "kapa_exam"
+    rename = os.rename
+    plain = setup._plain_path
+    seen = set()
+    attempts = 0
+
+    def check(path):
+        if mode == "unsafe" and attempts and path == target:
+            raise SetupError("unsafe path")
+        plain(path)
+
+    def publish(source, destination):
+        nonlocal attempts
+        if destination != target:
+            return rename(source, destination)
+        attempts += 1
+        originals = list(source.parent.glob("original*.git"))
+        assert len(originals) == attempts
+        assert {p.stat().st_ino for p in originals} == seen | {
+            (source.parent / "original.git").stat().st_ino
+        }
+        current = (source / ".git").stat().st_ino
+        assert current not in seen
+        seen.add(current)
+        if mode == "success" and attempts == 4:
+            return rename(source, destination)
+        if mode == "appeared":
+            target.mkdir()
+        code = 87 if mode == "other" else (5 if attempts % 2 else 32)
+        raise OSError(0, "publish denied", None, code)
+
+    monkeypatch.setattr(os, "rename", publish)
+    monkeypatch.setattr(setup, "_plain_path", check)
+    if mode == "success":
+        setup_workspace(tmp_path, upstream[2])
+        assert not _staging(tmp_path)
+        assert git(target, "rev-parse", "HEAD") == upstream[2]["kapa_exam"]["commit"]
+        assert git(target, "status", "--porcelain") == ""
+    else:
+        with pytest.raises(SetupError if mode in ("appeared", "unsafe") else OSError):
+            setup_workspace(tmp_path, upstream[2])
+        assert target.exists() == (mode == "appeared")
+        if target.exists():
+            assert not list(target.iterdir())
+    assert attempts == (4 if mode in ("limit", "success") else 1)
