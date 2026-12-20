@@ -543,6 +543,22 @@ class ReaderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.catalog.read_document("kapa_skills:README.md")
 
+    def test_read_checks_each_ancestor_once_and_rechecks_next_read(self):
+        relative = "laws/lca/lca-land/source.md"
+        leaf = self.root / "kapa_skills" / relative
+        seen = []
+        original = Path.lstat
+
+        def observe(path):
+            seen.append(path)
+            return original(path)
+
+        with patch.object(Path, "lstat", observe):
+            for _ in range(2):
+                seen.clear()
+                self.catalog._read("kapa_skills", relative)
+                self.assertEqual(seen, [*reversed(leaf.parents), leaf])
+
     def test_allowlisted_hardlink_rejected_before_open(self):
         outside = self.root / "outside-fixture.md"
         outside.write_text("synthetic outside content", encoding="utf-8")
