@@ -107,6 +107,8 @@ def _no_links(path):
             raise ValueError("Links and reparse points are forbidden")
         if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
             raise ValueError("Hardlinked content is forbidden")
+        if item != path and not stat.S_ISDIR(info.st_mode):
+            raise ValueError("Content ancestor is not a directory")
 
 
 def _charge(count, amount=1):
@@ -780,11 +782,15 @@ class Catalog:
             raise ValueError("Unknown repository alias")
         return repository_location(self.layout, repo)
 
-    def _root(self, repo):
+    def _root_path(self, repo):
         checkout, prefix = self._location(repo)
         root = self.workspace / checkout
         if prefix:
             root = root / prefix
+        return root
+
+    def _root(self, repo):
+        root = self._root_path(repo)
         _no_links(root)
         if not root.is_dir():
             raise ValueError("Repository unavailable")
@@ -794,7 +800,9 @@ class Catalog:
         _request_budget()
         if not _allowed(repo, relative):
             raise ValueError("Document is outside content allowlist")
-        path = self._root(repo).joinpath(*_parts(relative))
+        # The full walk checks the checkout and every parent on each read.
+        # Never reuse a previous file's path validation.
+        path = self._root_path(repo).joinpath(*_parts(relative))
         _no_links(path)
         try:
             info = path.stat()
