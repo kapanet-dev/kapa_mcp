@@ -51,6 +51,19 @@ K28_LIVE = {
     "laws/land-compensation-act/lca-objects-compensation/source.md": "7c7ffff67df5a1a2ca15a2e33cf2ced58292c233783dcf0ad0a30345e8318826",
     "sources/laws/land-compensation-act/act.addenda.txt": "233beb82bcda2a5e71eefc077693cace289f35c34449ea76365a51510f55d8f0",
 }
+# Knowledge #32 uses the same frozen edition and four live source pins as #28.
+K32_REVISION = "970cc6a500bc206a5be3e4ec6ffff8fdc2e763fd"
+K32_INDEX = "1dea3fc7d46b0ffe175193a7782300a75c37f980af5d7ee19230e6d84d44f8b5"
+
+
+def frozen_index(revision: str) -> str | None:
+    if revision == K28_REVISION:
+        return K28_INDEX
+    if revision == K32_REVISION:
+        return K32_INDEX
+    return None
+
+
 WORKFLOW = "appraisal-practice-standards/workflows/workflow-appraisal/SKILL.md"
 COMPENSATION = "laws/workflow-compensation-chain/SKILL.md"
 BLOB_URL = "https://github.com/kapanet-dev/kapa_skills/blob"
@@ -904,8 +917,8 @@ class SkillComparisons:
         fixed = snapshot.manifest(revision, {INDEX, PAGE, RELATIONS})
         raw = snapshot.read(fixed[INDEX])
         index_hash = digest(raw)
-        k28 = revision == K28_REVISION
-        expected = K28_INDEX if k28 else PRODUCER_HASHES[INDEX]
+        frozen_hash = frozen_index(revision)
+        expected = PRODUCER_HASHES[INDEX] if frozen_hash is None else frozen_hash
         require(index_hash == expected, "unapproved_comparison_index")
         page = snapshot.read(fixed[PAGE])
         page_hash = digest(page)
@@ -951,7 +964,7 @@ class SkillComparisons:
         # Match the frozen sources to the previous producer as well as checking
         # all four changed live blobs independently. Never quote from live data.
         reference = live
-        if k28:
+        if frozen_hash is not None:
             require(pin == K28_FROZEN, "source_revision_mismatch")
             reference = snapshot.manifest(PRODUCER_REVISION, evidence_paths)
             changed = {
@@ -1003,7 +1016,7 @@ class SkillComparisons:
                     "knowledge_join_withheld: the knowledge lock does not verify this skills revision"
                 ]
             )
-            if revision == K28_REVISION:
+            if frozen_index(revision) is not None:
                 warnings.append(FROZEN_NOTICE)
             return {
                 "comparisons": [],
@@ -1031,7 +1044,7 @@ class SkillComparisons:
             warnings.append(
                 "multiple_purpose_candidates: confirm purpose with the client; separate distinct assignments"
             )
-        if revision == K28_REVISION:
+        if frozen_index(revision) is not None:
             warnings.append(FROZEN_NOTICE)
         joined = locked == revision
         if not joined:
@@ -1125,7 +1138,9 @@ class SkillComparisons:
             "coverage": "land pilot only" if asset else "skill navigation",
             "metadata": {"review": dict(asset["review"])} if asset else {},
             "status": "ok",
-            "warnings": [FROZEN_NOTICE] if asset and revision == K28_REVISION else [],
+            "warnings": [FROZEN_NOTICE]
+            if asset and frozen_index(revision) is not None
+            else [],
             "offset": offset,
             "total_chars": len(page),
             "next_offset": nxt,
@@ -1203,7 +1218,9 @@ class SkillComparisons:
             )
             if end < len(items)
             else None,
-            "warnings": [FROZEN_NOTICE] if skills.revision == K28_REVISION else [],
+            "warnings": [FROZEN_NOTICE]
+            if frozen_index(skills.revision) is not None
+            else [],
             "status": "ok",
             "legal_verified": False,
         }
@@ -1233,7 +1250,9 @@ class SkillComparisons:
             "edition": selected[0]["edition"],
             "source_url": selected[0]["source_url"],
             "promulgation_id": selected[0]["promulgation_id"],
-            "warnings": [FROZEN_NOTICE] if skills.revision == K28_REVISION else [],
+            "warnings": [FROZEN_NOTICE]
+            if frozen_index(skills.revision) is not None
+            else [],
             "status": "ok",
             "legal_verified": False,
         }
