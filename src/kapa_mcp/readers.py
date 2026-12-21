@@ -746,11 +746,13 @@ class Catalog:
             lock = query["states"].get("kapa_knowledge", {})
             fmt = lock.get("object_format")
             lock_oid = query["manifests"].get("kapa_knowledge", {}).get("deps.lock")
-            lock_matches = lock_oid is not None and all(
-                values.get(fmt) == lock_oid
+            lock_reads = {
+                values.get(fmt)
                 for (repo, path, _), values in query["reads"].items()
                 if repo == "kapa_knowledge" and path == "deps.lock"
-            )
+            }
+            # Require at least one read and reject any conflicting object ID.
+            lock_matches = lock_oid is not None and lock_reads == {lock_oid}
             if result.get("mode") == "hash_verified_vendor_metadata":
                 # pinned_catalog verified every source against Knowledge HEAD.
                 # A later mismatch can revoke that result, never promote it.
