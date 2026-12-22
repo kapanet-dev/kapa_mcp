@@ -52,6 +52,16 @@ class ConfigurationTests(unittest.TestCase):
             "Keep this adapter and all upstream repositories private.", INSTRUCTIONS
         )
 
+    def test_market_guidance_limits_direct_queries(self):
+        guidance = " ".join(INSTRUCTIONS.split())
+        self.assertIn(
+            "Neither this server nor kapa-data directly queries R-ONE, "
+            "official assessed prices (공시가격), or KOSIS.",
+            guidance,
+        )
+        self.assertIn("verified local ACTIVE snapshot only", guidance)
+        self.assertIn("missing coverage separately from zero results", guidance)
+
     def test_explicit_environment_and_no_directory_creation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
