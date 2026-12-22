@@ -268,6 +268,25 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(snapshot["pinned_catalog"]["resolved"])
         self.assertTrue(self.catalog.pinned_catalog()["resolved"])
 
+    def test_missing_lock_read_revokes_pinned_and_live_resolution(self):
+        refresh = self.catalog._refresh_provenance
+
+        def drop_lock_read(result):
+            query = self.catalog._query()
+            for key in list(query["reads"]):
+                if key[:2] == ("kapa_knowledge", "deps.lock"):
+                    del query["reads"][key]
+            refresh(result)
+
+        with patch.object(
+            self.catalog, "_refresh_provenance", side_effect=drop_lock_read
+        ):
+            self.assertFalse(self.catalog.pinned_catalog()["resolved"])
+            snapshot = self.catalog.capture_evidence(as_of="2026-11-09")
+        self.assertFalse(snapshot["dependency"]["resolved"])
+        self.assertFalse(snapshot["pinned_catalog"]["resolved"])
+        self.assertFalse(snapshot["reproducible"])
+
     def test_late_lock_mismatch_revokes_vendor_and_live_resolution(self):
         original = self.catalog.pinned_catalog
 
