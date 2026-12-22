@@ -22,6 +22,11 @@ questions and stored knowledge, read original sources, and inspect relations as 
 Read supplemental catalog material IDs (faq/*, identity-hold/*, law/<id>@<sequence>)
 with kapa_read_material, not kapa_read_document. Metadata is not historical article text;
 FAQ entries are not formal interpretations and identity holds remain unresolved.
+For market data selection, read the returned practitioner_id with its Skills revision.
+Neither this server nor kapa-data directly queries R-ONE, official assessed prices (공시가격),
+or KOSIS. Check the provider or a verified release for the requested series, region, period
+and unit. The separate kapa-data server covers transactions in a verified local ACTIVE
+snapshot only. Report unsupported queries or missing coverage separately from zero results.
 For land comparisons, call kapa_get_comparisons separately; its results are navigation candidates only.
 Use kapa_read_skill_page with the candidate's revision for Skills workflows:
 workflow_id (workflow-appraisal F1–F6) first; confirm advice vs report and clarify or separate
