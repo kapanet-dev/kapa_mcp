@@ -43,6 +43,34 @@ plan과 opt-in loopback HTTP를 추가한다. 검색 결과의 경고·revision�
 그대로 전달한다. 재현 가능한 bundle도 법적 검증이나 근거의 완전성을 뜻하지 않는다.
 과거 조문 원문 확인, FAQ의 공식 유권해석 인정, OAuth, 다중 사용자 ACL은 제공하지 않는다.
 
+### 공시가격 자료 선택
+
+조회 대상에 맞는 Hugging Face(HF) 저장소를 열고 데이터 카드에서 제공 연도와 지역, 가격 단위를 확인한다.
+
+| 조회 대상 | HF 자료 |
+| --- | --- |
+| 표준지공시지가 | [standard-land](https://huggingface.co/datasets/kapanet-dev/kapa-official-prices-standard-land) |
+| 표준주택가격 | [standard-house](https://huggingface.co/datasets/kapanet-dev/kapa-official-prices-standard-house) |
+| 공동주택가격 | [apartment](https://huggingface.co/datasets/kapanet-dev/kapa-official-prices-apartment) |
+
+개발판은 기존 22개 도구에 `kapa_get_official_prices`를 추가한다. 배포판 0.3.2에는 이 도구가 없다.
+저장소 루트에서 서버와 같은 절대 경로로 `KAPA_WORKSPACE`를 설정한 뒤 한 번 실행한다.
+
+```sh
+uv run --frozen --with duckdb==1.5.6 python -m kapa_mcp.prices
+```
+
+준비 명령만 공개 HF에 접속한다. 고정 커밋의 train.parquet과 정렬된 JSON의 SHA-256을 각각 대조하고
+`KAPA_WORKSPACE/.kapa-prices`의 유형별 JSON을 교체한다. 판본 변경 시 각 manifest와 스키마, 연도·지역·단위를
+재검증하고 `prices.py`의 커밋 및 두 해시를 함께 검토한 후 다시 준비한다.
+
+`kapa_get_official_prices({"kind":"apartment","year":2026,"sido":"서울특별시"})`처럼 호출한다.
+kind는 위 표의 영문 유형, year는 2025 또는 2026이다. 시도 정식 명칭을 생략하면 17개 시도를 각각 반환한다.
+1월 기준 시도별 건수(records)와 평균가격(mean_price)을 저장소 ID·판본·연도·단위와 함께 인용한다.
+표준지는 원/㎡, 주택은 원/호다. 개별 물건 가격이나 개별공시지가·개별주택가격을 추정하지 않는다.
+범위 밖(outside_coverage), 미설치·읽기 실패(unavailable), 검증 실패(invalid_snapshot)는 0건과 구분한다.
+별도 kapa-data는 검증된 로컬 ACTIVE 실거래 자료만 조회한다.
+
 ## 설치와 실행
 
 기본은 [PyPI](https://pypi.org/project/kapa-mcp/0.3.2/)의 `uvx --python 3.12 kapa-mcp==0.3.2`입니다. **[Windows PowerShell](docs/install.md#windows-powershell)** 또는 **[macOS / Linux bash·zsh](docs/install.md#macos-linux)** 준비 블록부터 [PyPI 설치](docs/install.md#pypi-install)까지 같은 터미널에 순서대로 붙여 넣으세요. 홈 아래에 공개 원본 세 곳(`kapa_exam`, `kapa_skills`, `kapa_knowledge`)과 별도의 조판 출력 폴더를 준비합니다. 경로를 손으로 바꾸거나 토큰을 만들지 않아도 됩니다. `KAPA_WORKSPACE` 또는 `KAPA_JOBS_DIR`가 빠지면 서버가 설정 오류로 종료됩니다.

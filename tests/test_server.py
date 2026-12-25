@@ -52,11 +52,20 @@ class ConfigurationTests(unittest.TestCase):
             "Keep this adapter and all upstream repositories private.", INSTRUCTIONS
         )
 
+    def test_external_assessed_price_sources(self):
+        for suffix, label in (
+            ("standard-land", "표준지공시지가"),
+            ("standard-house", "표준주택가격"),
+            ("apartment", "공동주택가격"),
+        ):
+            self.assertIn(
+                f"kapanet-dev/kapa-official-prices-{suffix} ({label})", INSTRUCTIONS
+            )
+
     def test_market_guidance_limits_direct_queries(self):
         guidance = " ".join(INSTRUCTIONS.split())
         self.assertIn(
-            "Neither this server nor kapa-data directly queries R-ONE, "
-            "official assessed prices (공시가격), or KOSIS.",
+            "Neither this server nor kapa-data directly queries R-ONE or KOSIS.",
             guidance,
         )
         self.assertIn("verified local ACTIVE snapshot only", guidance)
@@ -303,7 +312,8 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(client.server_info.name, "kapa-mcp")
                 listed = await client.list_tools()
                 tools = {tool.name: tool for tool in listed.tools}
-                self.assertEqual(len(tools), 22)
+                self.assertEqual(len(tools), 23)
+                self.assertIn("kapa_get_official_prices", tools)
                 self.assertIn("kapa_render_citation_table", tools)
                 for name, tool in tools.items():
                     self.assertTrue(name.startswith("kapa_"))

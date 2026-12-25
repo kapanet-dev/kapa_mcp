@@ -13,6 +13,7 @@ from mcp.types import ToolAnnotations
 from . import __version__
 from .citations import TableFormat, render_citation_table
 from .config import Settings
+from .prices import PriceType, lookup
 
 
 INSTRUCTIONS = """Use KAPA automatically for appraisal exam questions and appraisal source research.
@@ -23,10 +24,15 @@ Read supplemental catalog material IDs (faq/*, identity-hold/*, law/<id>@<sequen
 with kapa_read_material, not kapa_read_document. Metadata is not historical article text;
 FAQ entries are not formal interpretations and identity holds remain unresolved.
 For market data selection, read the returned practitioner_id with its Skills revision.
-Neither this server nor kapa-data directly queries R-ONE, official assessed prices (공시가격),
-or KOSIS. Check the provider or a verified release for the requested series, region, period
+Neither this server nor kapa-data directly queries R-ONE or KOSIS.
+Use kapa_get_official_prices for pinned local 공시가격 aggregates only, never individual properties. Check the provider or a verified release for the requested series, region, period
 and unit. The separate kapa-data server covers transactions in a verified local ACTIVE
 snapshot only. Report unsupported queries or missing coverage separately from zero results.
+For external Hugging Face lookup, choose the repository by assessed price type:
+kapanet-dev/kapa-official-prices-standard-land (표준지공시지가),
+kapanet-dev/kapa-official-prices-standard-house (표준주택가격), or
+kapanet-dev/kapa-official-prices-apartment (공동주택가격).
+Check coverage and cite the repository revision, reference date and unit.
 For land comparisons, call kapa_get_comparisons separately; its results are navigation candidates only.
 Use kapa_read_skill_page with the candidate's revision for Skills workflows:
 workflow_id (workflow-appraisal F1–F6) first; confirm advice vs report and clarify or separate
@@ -128,6 +134,15 @@ def create_server(
     def kapa_list_repositories() -> dict:
         """List the four configured local repositories and their availability."""
         return catalog.list_repositories()
+
+    @server.tool(annotations=read)
+    def kapa_get_official_prices(
+        kind: PriceType, year: int, sido: str | None = None
+    ) -> dict:
+        """Read January 2025/2026 counts and mean prices by full 시도 name (omit for all).
+        Cite revision and unit. Non-ok status means unavailable coverage or snapshot, never zero.
+        """
+        return lookup(settings.workspace, kind, year, sido)
 
     @server.tool(annotations=read)
     def kapa_route_task(task: str) -> dict:
