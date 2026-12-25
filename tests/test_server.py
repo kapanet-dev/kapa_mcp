@@ -52,6 +52,16 @@ class ConfigurationTests(unittest.TestCase):
             "Keep this adapter and all upstream repositories private.", INSTRUCTIONS
         )
 
+    def test_external_assessed_price_sources(self):
+        for suffix, label in (
+            ("standard-land", "표준지공시지가"),
+            ("standard-house", "표준주택가격"),
+            ("apartment", "공동주택가격"),
+        ):
+            self.assertIn(
+                f"kapanet-dev/kapa-official-prices-{suffix} ({label})", INSTRUCTIONS
+            )
+
     def test_market_guidance_limits_direct_queries(self):
         guidance = " ".join(INSTRUCTIONS.split())
         self.assertIn(

@@ -27,6 +27,11 @@ Neither this server nor kapa-data directly queries R-ONE, official assessed pric
 or KOSIS. Check the provider or a verified release for the requested series, region, period
 and unit. The separate kapa-data server covers transactions in a verified local ACTIVE
 snapshot only. Report unsupported queries or missing coverage separately from zero results.
+For external Hugging Face lookup, choose the repository by assessed price type:
+kapanet-dev/kapa-official-prices-standard-land (표준지공시지가),
+kapanet-dev/kapa-official-prices-standard-house (표준주택가격), or
+kapanet-dev/kapa-official-prices-apartment (공동주택가격).
+Check coverage and cite the repository revision, reference date and unit.
 For land comparisons, call kapa_get_comparisons separately; its results are navigation candidates only.
 Use kapa_read_skill_page with the candidate's revision for Skills workflows:
 workflow_id (workflow-appraisal F1–F6) first; confirm advice vs report and clarify or separate
