@@ -25,6 +25,7 @@ FILES = (
     "src/kapa_mcp/citations.py",
     "src/kapa_mcp/config.py",
     "src/kapa_mcp/planning.py",
+    "src/kapa_mcp/prices.py",
     "src/kapa_mcp/readers.py",
     "src/kapa_mcp/remote.py",
     "src/kapa_mcp/render.py",

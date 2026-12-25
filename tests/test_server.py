@@ -65,8 +65,7 @@ class ConfigurationTests(unittest.TestCase):
     def test_market_guidance_limits_direct_queries(self):
         guidance = " ".join(INSTRUCTIONS.split())
         self.assertIn(
-            "Neither this server nor kapa-data directly queries R-ONE, "
-            "official assessed prices (공시가격), or KOSIS.",
+            "Neither this server nor kapa-data directly queries R-ONE or KOSIS.",
             guidance,
         )
         self.assertIn("verified local ACTIVE snapshot only", guidance)
@@ -313,7 +312,8 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(client.server_info.name, "kapa-mcp")
                 listed = await client.list_tools()
                 tools = {tool.name: tool for tool in listed.tools}
-                self.assertEqual(len(tools), 22)
+                self.assertEqual(len(tools), 23)
+                self.assertIn("kapa_get_official_prices", tools)
                 self.assertIn("kapa_render_citation_table", tools)
                 for name, tool in tools.items():
                     self.assertTrue(name.startswith("kapa_"))
