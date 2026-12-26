@@ -23,6 +23,7 @@ FILES = (
     "src/kapa_mcp/__main__.py",
     "src/kapa_mcp/basis.py",
     "src/kapa_mcp/citations.py",
+    "src/kapa_mcp/compare_price.py",
     "src/kapa_mcp/config.py",
     "src/kapa_mcp/planning.py",
     "src/kapa_mcp/prices.py",
