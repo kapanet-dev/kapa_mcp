@@ -5,7 +5,7 @@
 >
 > *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*
 
-감정평가사 기출문제와 저장된 감정평가 실무 자료를 내 AI 클라이언트에서 검색하고 원문을 읽는 로컬 도구입니다. 시험 준비나 실무 자료 조사에 쓸 수 있습니다. 이 사이트는 **설치와 문제 해결**만 다룹니다. 수험생·실무자·개발자별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet-dev.github.io/)에서 고르세요.
+감정평가사 기출문제와 저장된 감정평가 실무 자료를 내 AI 클라이언트에서 검색하고 원문을 읽는 로컬 도구입니다. 시험 준비나 실무 자료 조사에 쓸 수 있습니다. 이 사이트는 **설치와 문제 해결**만 다룹니다. 수험생·실무자·개발자별 시작 경로와 공지는 [kapanet-dev 허브](https://kapanet.dev/)에서 고르세요.
 
 ## 설치 시작하기
 
