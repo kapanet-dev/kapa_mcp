@@ -131,6 +131,9 @@ PyPI `kapa-mcp==0.3.2` 서버는 `tools/list`에 아래 **22개** 도구를 제�
 `readOnlyHint=false`, `idempotentHint=false`다. annotations는 클라이언트용 힌트이며
 접근 통제의 대체물이 아니다. `noanswers` 기본값은 `true`다.
 
+선택 조판 전에는 `kapa_get_render_plan`으로 문항 순서와 정답 포함 여부를 확인하세요.
+법령 조회의 기준일을 바꿔도 조판할 원본 문항과 공식 정답은 바뀌지 않습니다.
+
 resources 목록에는 `kapa://entry`와 `kapa://catalog/repositories`가 있다.
 entry는 업무 흐름과 tools fallback을, repositories는 저장소 목록을 제공한다.
 원문은 `kapa_read_document(<repo>:<allowed-relative-path>)`, 문항은
