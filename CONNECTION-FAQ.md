@@ -17,7 +17,13 @@
 
 Codex의 `enabled`는 등록 상태입니다. Claude Code에서는 `Connected`를 확인하세요. 두 앱 모두 새 세션에서 `/mcp`로 도구 목록을 확인하세요. 서버가 곧바로 종료되면 클라이언트 설정에 원본용 `KAPA_WORKSPACE`와 별도 출력용 `KAPA_JOBS_DIR`가 모두 지정됐는지 확인하세요.
 
-[설치 성공 확인](https://kapanet.dev/kapa_mcp/maintenance/#verify-installation)의 예시로 도구 22개가 보이고 실제 기출문항을 읽을 수 있는지 확인하세요. 도구가 보이지만 문항 읽기에 실패하면 어느 단계까지 성공했는지 기록하세요.
+## 터미널 검사는 통과했는데 앱에서 연결이 안 돼요
+
+[설치 성공 확인](https://kapanet.dev/kapa_mcp/maintenance/#verify-installation)의 터미널 검사는 PyPI 서버를 직접 실행합니다. 앱에 저장된 설정이나 Claude Desktop의 MCPB 번들은 검사하지 않습니다.
+
+- 터미널에서 서버가 시작되지 않으면 [경로와 준비물](https://kapanet.dev/kapa_mcp/install/#choose-a-reviewed-revision)부터 확인하세요.
+- 터미널에서 문항까지 읽었는데 앱에 도구가 없다면 앱의 등록 방식과 두 폴더 경로를 확인하세요. MCPB는 [확장 설정](https://kapanet.dev/kapa_mcp/install/#mcpb-desktop-settings)에서 확인하세요. 앱을 다시 열고 새 대화에서 같은 문항을 조회하세요.
+- 앱에 도구가 보이지만 문항을 읽지 못하면 [문제 해결](https://kapanet.dev/kapa_mcp/maintenance/#troubleshooting)에서 원본 경로를 확인하세요. 문의할 때 터미널과 앱 각각에서 마지막으로 성공한 단계를 적으세요.
 
 예상 결과는 서버 0.3.2, 도구 22개, 문항 `edu/1/civil_law/36/01`입니다. 예시 문항 ID와 실제 응답의 ID를 비교하세요. 연결 확인에 PDF 생성은 필요하지 않습니다.
 
