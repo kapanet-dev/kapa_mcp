@@ -141,9 +141,12 @@ class Settings:
     jobs_dir: Path
     skill_response_bytes: int = MAX_SKILL_RESPONSE_BYTES
     layout: str = DEFAULT_LAYOUT
+    integrated_snapshot: bool = False
 
     def __post_init__(self) -> None:
         validate_layout(self.layout)
+        if type(self.integrated_snapshot) is not bool:
+            raise ConfigurationError("integrated_snapshot must be boolean")
         if (
             type(self.skill_response_bytes) is not int
             or not MIN_SKILL_RESPONSE_BYTES
@@ -189,6 +192,11 @@ class Settings:
             raise ConfigurationError("KAPA_WORKSPACE must be an existing directory")
         if self.jobs_dir.exists() and not self.jobs_dir.is_dir():
             raise ConfigurationError("KAPA_JOBS_DIR must be a directory")
+        if self.integrated_snapshot and (
+            self.jobs_dir.is_relative_to(self.workspace)
+            or self.workspace.is_relative_to(self.jobs_dir)
+        ):
+            raise ConfigurationError("KAPA_JOBS_DIR must be outside the snapshot")
         # A renderer must never write into an upstream checkout, even through a link.
         for alias in PROTECTED_CHECKOUTS:
             root = (self.workspace / alias).resolve()
@@ -199,6 +207,9 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        mode = os.environ.get("KAPA_INTEGRATED_SNAPSHOT", "0")
+        if mode not in ("0", "1"):
+            raise ConfigurationError("KAPA_INTEGRATED_SNAPSHOT must be 0 or 1")
         values = {}
         for name in ("KAPA_WORKSPACE", "KAPA_JOBS_DIR"):
             value = os.environ.get(name)
@@ -223,4 +234,5 @@ class Settings:
             workspace=values["KAPA_WORKSPACE"],
             jobs_dir=values["KAPA_JOBS_DIR"],
             layout=layout,
+            integrated_snapshot=mode == "1",
         )

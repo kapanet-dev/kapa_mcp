@@ -202,20 +202,18 @@ def _tool(method):
 
     @wraps(method)
     def run(self, *args, **kwargs):
-        query = {
-            "catalog": self.catalog,
-            "bytes_read": 0,
-            "entries_visited": 0,
-            "budget_error": None,
-            "byte_limit": readers.MAX_REQUEST_BYTES,
-            "entry_limit": readers.MAX_REQUEST_ENTRIES,
-            "deadline": time.monotonic() + readers.REQUEST_TIMEOUT,
-        }
-        token = readers._QUERY.set(query)
+        token = readers._QUERY.set(readers._new_query(self.catalog))
         try:
             _request_budget()
-            skills = Snapshot(self.catalog._root(REPO))
-            knowledge = Snapshot(self.catalog._root("kapa_knowledge"))
+            if self.catalog._integrated:
+                self.catalog._verify_snapshot()
+                root = self.catalog.workspace / self.catalog._snapshot_checkout
+                readers._no_links(root)
+                skills = Snapshot(root, readers._PINS[REPO][0])
+                knowledge = Snapshot(root, readers._PINS["kapa_knowledge"][0])
+            else:
+                skills = Snapshot(self.catalog._root(REPO))
+                knowledge = Snapshot(self.catalog._root("kapa_knowledge"))
             result = method(self, skills, knowledge, *args, **kwargs) | {
                 "skills_revision": skills.revision,
                 "knowledge_revision": knowledge.revision,
@@ -234,9 +232,9 @@ def _tool(method):
 
 
 class Snapshot:
-    """Resolve HEAD once. Later reads use only validated full commit or blob IDs."""
+    """Use a verified source commit or resolve HEAD once. Later reads use only validated full commit or blob IDs."""
 
-    def __init__(self, root):
+    def __init__(self, root, verified_source=None):
         _no_links(root / ".git")
         require((root / ".git").is_dir(), "git_unavailable")
         self.env = {
@@ -266,7 +264,7 @@ class Snapshot:
             "-C",
             str(root),
         ]
-        self.revision = (
+        self.revision = verified_source or (
             self.git("rev-parse", "--verify", "HEAD^{commit}").decode("ascii").strip()
         )
         require(matches(r"[a-f0-9]{40}|[a-f0-9]{64}", self.revision), "git_unavailable")

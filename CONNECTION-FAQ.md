@@ -3,11 +3,11 @@
 
 위키 개정 초안 · 2026-12-20 KST 확인 · kapa-mcp 0.3.2 기준 · 게시 승인 보류
 
-이 글은 연결 문제를 진단하는 보조 안내입니다. 설치 명령과 보안 설정은 [클라이언트별 설치 안내](https://kapanet-dev.github.io/kapa_mcp/install/)를 따르세요.
+이 글은 연결 문제를 진단하는 보조 안내입니다. 설치 명령과 보안 설정은 [클라이언트별 설치 안내](https://kapanet.dev/kapa_mcp/install/)를 따르세요.
 
 ## 어떤 버전을 선택하나요?
 
-기본 설치는 PyPI의 `kapa-mcp==0.3.2`입니다. CLI에 등록된 실행 인자에서 버전을 확인하세요. 다른 버전이 보이면 [기존 등록 제거 절차](https://kapanet-dev.github.io/kapa_mcp/maintenance/#uninstall)를 먼저 확인하세요. 소스에서 설치할 때만 해당 설치 절차에 따라 리비전을 확인하세요.
+기본 설치는 PyPI의 `kapa-mcp==0.3.2`입니다. CLI에 등록된 실행 인자에서 버전을 확인하세요. 다른 버전이 보이면 [기존 등록 제거 절차](https://kapanet.dev/kapa_mcp/maintenance/#uninstall)를 먼저 확인하세요. 소스에서 설치할 때만 해당 설치 절차에 따라 리비전을 확인하세요.
 
 ## 설치했는데 앱에 kapa가 보이지 않아요
 
@@ -17,13 +17,19 @@
 
 Codex의 `enabled`는 등록 상태입니다. Claude Code에서는 `Connected`를 확인하세요. 두 앱 모두 새 세션에서 `/mcp`로 도구 목록을 확인하세요. 서버가 곧바로 종료되면 클라이언트 설정에 원본용 `KAPA_WORKSPACE`와 별도 출력용 `KAPA_JOBS_DIR`가 모두 지정됐는지 확인하세요.
 
-[설치 성공 확인](https://kapanet-dev.github.io/kapa_mcp/maintenance/#verify-installation)의 예시로 도구 22개가 보이고 실제 기출문항을 읽을 수 있는지 확인하세요. 도구가 보이지만 문항 읽기에 실패하면 어느 단계까지 성공했는지 기록하세요.
+## 터미널 검사는 통과했는데 앱에서 연결이 안 돼요
+
+[설치 성공 확인](https://kapanet.dev/kapa_mcp/maintenance/#verify-installation)의 터미널 검사는 PyPI 서버를 직접 실행합니다. 앱에 저장된 설정이나 Claude Desktop의 MCPB 번들은 검사하지 않습니다.
+
+- 터미널에서 서버가 시작되지 않으면 [경로와 준비물](https://kapanet.dev/kapa_mcp/install/#choose-a-reviewed-revision)부터 확인하세요.
+- 터미널에서 문항까지 읽었는데 앱에 도구가 없다면 앱의 등록 방식과 두 폴더 경로를 확인하세요. MCPB는 [확장 설정](https://kapanet.dev/kapa_mcp/install/#mcpb-desktop-settings)에서 확인하세요. 앱을 다시 열고 새 대화에서 같은 문항을 조회하세요.
+- 앱에 도구가 보이지만 문항을 읽지 못하면 [문제 해결](https://kapanet.dev/kapa_mcp/maintenance/#troubleshooting)에서 원본 경로를 확인하세요. 문의할 때 터미널과 앱 각각에서 마지막으로 성공한 단계를 적으세요.
 
 예상 결과는 서버 0.3.2, 도구 22개, 문항 `edu/1/civil_law/36/01`입니다. 예시 문항 ID와 실제 응답의 ID를 비교하세요. 연결 확인에 PDF 생성은 필요하지 않습니다.
 
 ## 도구가 보이는데 버전 경고가 뜹니다
 
-`version_unresolved`가 표시되면 `kapa_list_repositories`의 원본별 리비전과 변경 상태를 설치한 버전의 `upstream_pins.json`과 대조하세요. [의존성 확인 안내](https://kapanet-dev.github.io/kapa_mcp/maintenance/)에 따라 잠금 파일의 출처도 확인하세요. 경고를 지우려고 원본이나 잠금 파일을 수정하지 마세요.
+`version_unresolved`가 표시되면 `kapa_list_repositories`의 원본별 리비전과 변경 상태를 설치한 버전의 `upstream_pins.json`과 대조하세요. [의존성 확인 안내](https://kapanet.dev/kapa_mcp/maintenance/)에 따라 잠금 파일의 출처도 확인하세요. 경고를 지우려고 원본이나 잠금 파일을 수정하지 마세요.
 
 ## 오류를 문의할 때 무엇을 남기나요?
 

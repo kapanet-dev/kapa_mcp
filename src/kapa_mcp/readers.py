@@ -23,7 +23,12 @@ from urllib.parse import urlsplit
 from typing import TYPE_CHECKING
 
 from .basis import original_basis
-from .config import DEFAULT_LAYOUT, repository_location, validate_layout
+from .config import (
+    ConfigurationError,
+    DEFAULT_LAYOUT,
+    repository_location,
+    validate_layout,
+)
 
 if TYPE_CHECKING:
     from .config import Settings
@@ -497,6 +502,24 @@ def _metadata_projection(value, schema):
     }
 
 
+def _new_query(catalog):
+    return {
+        "catalog": catalog,
+        "states": {},
+        "manifests": {},
+        "reads": {},
+        "supplemental": None,
+        "supplemental_by_id": {},
+        "supplemental_reads": {},
+        "bytes_read": 0,
+        "entries_visited": 0,
+        "budget_error": None,
+        "byte_limit": MAX_REQUEST_BYTES,
+        "entry_limit": MAX_REQUEST_ENTRIES,
+        "deadline": time.monotonic() + REQUEST_TIMEOUT,
+    }
+
+
 def _bounded(method):
     @wraps(method)
     def invoke(self, *args, **kwargs):
@@ -505,23 +528,7 @@ def _bounded(method):
         current = _QUERY.get()
         token = None
         if current is None or current["catalog"] is not self:
-            token = _QUERY.set(
-                {
-                    "catalog": self,
-                    "states": {},
-                    "manifests": {},
-                    "reads": {},
-                    "supplemental": None,
-                    "supplemental_by_id": {},
-                    "supplemental_reads": {},
-                    "bytes_read": 0,
-                    "entries_visited": 0,
-                    "budget_error": None,
-                    "byte_limit": MAX_REQUEST_BYTES,
-                    "entry_limit": MAX_REQUEST_ENTRIES,
-                    "deadline": time.monotonic() + REQUEST_TIMEOUT,
-                }
-            )
+            token = _QUERY.set(_new_query(self))
         try:
             _request_budget()
             result = method(self, *args, **kwargs)
@@ -628,12 +635,54 @@ def _capture_git(command, env):
         _request_budget(read_bytes=len(data), entries=records)
 
 
+_ROOT_PIN = "12815913347adadf0bd88c497a40cd7d7f9140a3"
+_PINS = {
+    "kapa_knowledge": (
+        "a7624cd7437aace8b14d4b0de8bf27ef074af159",
+        "484131e7ccd3686fb59eed53e163733290c6a276",
+    ),
+    "kapa_skills": (
+        "2bd14de63df09e75f41572e49a7a1d010d0af3a7",
+        "d17dde80058a158322d22c7b1299af77b02c6bbb",
+    ),
+}
+
+
 class Catalog:
     def __init__(self, settings: Settings):
+        self._integrated = settings.integrated_snapshot
         self.settings = settings
         self.workspace = Path(os.path.abspath(settings.workspace))
         self.layout = validate_layout(getattr(settings, "layout", DEFAULT_LAYOUT))
         _no_links(self.workspace)
+        if self._integrated:
+            self._snapshot_checkout = "."
+            try:
+                (self.workspace / "kapa_reference").lstat()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                raise ConfigurationError("Integrated snapshot unavailable") from None
+            else:
+                # Never fall back to the workspace for an invalid child.
+                self._snapshot_checkout = "kapa_reference"
+            self._verify_snapshot()
+
+    def _verify_snapshot(self):
+        # Verify before either transport starts. Each request still checks Git anew.
+        try:
+            for repo, (commit, _) in _PINS.items():
+                state = self._git_state(repo)
+                if (
+                    state["revision"] != commit
+                    or state["dirty"] is not False
+                    or not state["content_head_verified"]
+                ):
+                    raise ValueError
+        except (ValueError, OSError, RequestBudgetExceeded):
+            raise ConfigurationError(
+                "Integrated snapshot verification failed"
+            ) from None
 
     @property
     def _skill_comparisons(self):
@@ -782,6 +831,8 @@ class Catalog:
         """(checkout directory, exam prefix) of a logical alias in this layout."""
         if repo not in REPOS:
             raise ValueError("Unknown repository alias")
+        if self._integrated and repo in _PINS:
+            return self._snapshot_checkout, repo
         return repository_location(self.layout, repo)
 
     def _root_path(self, repo):
@@ -1003,7 +1054,33 @@ class Catalog:
             revision = run(["rev-parse", "--verify", "HEAD"]).decode("ascii").strip()
             if not re.fullmatch(r"[a-f0-9]{" + str(width) + "}", revision):
                 raise ValueError("Git revision unavailable")
-            state["revision"] = revision
+            if self._integrated and repo in _PINS:
+                if revision != _ROOT_PIN or fmt != "sha1":
+                    raise ValueError("Unexpected integrated HEAD")
+                source = root / "SOURCES.json"
+                _no_links(source)
+                raw = run(["cat-file", "blob", revision + ":SOURCES.json"])
+                if source.stat().st_size != len(raw) or source.read_bytes() != raw:
+                    raise ValueError("Source manifest changed")
+                pins = _json(raw.decode("utf8"))
+                if set(pins) != set(_PINS):
+                    raise ValueError("Unexpected sources")
+                for alias, (commit, tree) in _PINS.items():
+                    if (pins[alias]["commit"], pins[alias]["tree"]) != (commit, tree):
+                        raise ValueError("Wrong pin")
+                    for ref in (revision + ":" + alias, commit + "^{tree}"):
+                        if run(["rev-parse", "--verify", ref]).strip() != tree.encode():
+                            raise ValueError("Wrong source tree")
+                if run(["status", "--porcelain=v1", "--untracked-files=normal"]):
+                    raise ValueError("Modified snapshot")
+                state["checkout"] = {
+                    "repo": checkout,
+                    "path": repo,
+                    "revision": revision,
+                }
+                state["revision"] = _PINS[repo][0]
+            else:
+                state["revision"] = revision
             manifest = {}
             count = 0
             for entry in run(

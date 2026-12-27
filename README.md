@@ -14,11 +14,11 @@
 [![clones](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapanet-dev/kapa_mcp/traffic/.traffic/badge-clones.json)](https://github.com/kapanet-dev/kapa_mcp)
 
 감정평가사 기출문제와 감정평가 실무 자료를 AI 클라이언트에서 읽는 로컬 MCP 어댑터입니다.
-**[클라이언트별 설치](https://kapanet-dev.github.io/kapa_mcp/install/) → [버전·도구 22개·실제 문항 확인](https://kapanet-dev.github.io/kapa_mcp/maintenance/#verify-installation) → [제거](https://kapanet-dev.github.io/kapa_mcp/maintenance/#uninstall)**
+**[클라이언트별 설치](https://kapanet.dev/kapa_mcp/install/) → [버전·도구 22개·실제 문항 확인](https://kapanet.dev/kapa_mcp/maintenance/#verify-installation) → [제거](https://kapanet.dev/kapa_mcp/maintenance/#uninstall)**
 
 [MCP 어댑터 유지보수 안내](MAINTENANCE.md) · [보안 취약점 비공개 신고](SECURITY.md)
 
-이 저장소는 로컬 `kapa` MCP의 **설치와 문제 해결**을 담당합니다. 수험생·실무자·개발자별 시작 경로와 공지는 [KAPANET-DEV 허브](https://kapanet-dev.github.io/), 법령·실무 안내는 [kapa_skills](https://kapanet-dev.github.io/kapa_skills/), 범용 에이전트 도구 준비는 [agent-kit](https://github.com/kapanet-dev/agent-kit)을 보세요.
+이 저장소는 로컬 `kapa` MCP의 **설치와 문제 해결**을 담당합니다. 수험생·실무자·개발자별 시작 경로와 공지는 [KAPANET-DEV 허브](https://kapanet.dev/), 법령·실무 안내는 [kapa_skills](https://kapanet.dev/skills/), 범용 에이전트 도구 준비는 [agent-kit](https://github.com/kapanet-dev/agent-kit)을 보세요.
 
 **기본은 로컬 `kapa` 하나입니다.** 아파트 거래 조회 서버 `kapa-data`는 [kapa_runtime](https://github.com/kapanet-dev/kapa_runtime#로컬-데이터-조회-mcp)의 **선택** 기능이며 이 설치 안내로 함께 설치·활성화되지 않습니다. 쓰려면 같은 클라이언트에 별도 로컬 stdio 서버로 따로 등록합니다. `kapa`는 `kapa-data` 없이 그대로 동작하고, 두 서버는 서로 호출하거나 자격증명을 공유하지 않으며 거래 조회 결과가 근거 묶음에 자동으로 들어가지 않습니다. 공개 HEAD·네트워크로 대체 조회하지 않으며 공개 endpoint·터널도 없습니다.
 
@@ -130,6 +130,9 @@ PyPI `kapa-mcp==0.3.2` 서버는 `tools/list`에 아래 **22개** 도구를 제�
 `kapa_start_render_plan`은 실제 쓰기이므로
 `readOnlyHint=false`, `idempotentHint=false`다. annotations는 클라이언트용 힌트이며
 접근 통제의 대체물이 아니다. `noanswers` 기본값은 `true`다.
+
+선택 조판 전에는 `kapa_get_render_plan`으로 문항 순서와 정답 포함 여부를 확인하세요.
+법령 조회의 기준일을 바꿔도 조판할 원본 문항과 공식 정답은 바뀌지 않습니다.
 
 resources 목록에는 `kapa://entry`와 `kapa://catalog/repositories`가 있다.
 entry는 업무 흐름과 tools fallback을, repositories는 저장소 목록을 제공한다.
@@ -342,3 +345,29 @@ Windows XeTeX의 PDF backend 실행에 필요한 `COMSPEC`은 호출자가 제�
 Git과 uv가 설치된 저장소 루트에서 Bash 또는 Git Bash로 `bash tools/check_ruff.sh`를 실행합니다. 기존 CI의 Ubuntu 테스트와 같은 Ruff 0.14.10으로 lint와 포맷을 검사합니다. 두 검사 모두 `--isolated --target-version py312`를 사용합니다.
 
 `git ls-files`로 변경 여부와 무관하게 추적 중인 모든 `.py`와 `.pyi`를 찾습니다. 새 파일은 먼저 Git에 추가하세요. 현재 별도 생성물이나 동결판 Python 파일은 없습니다. [배포 절차](docs/RELEASING.md)에 따라 허브 원문과 SHA-256이 일치해야 하는 `tools/vendor/marketplace_v2.py`만 제외합니다. 생성기와 테스트도 검사합니다.
+
+### v7-108-88 통합 스냅샷 실행
+
+`kapa-mcp`와 `python -m kapa_mcp`는 기본적으로 분리 저장소를 사용한다.
+`KAPA_INTEGRATED_SNAPSHOT` 미설정 또는 `0`은 분리, `1`만 통합이다.
+stdio와 streamable-http 모두 동일하다. 기존 KAPA_LAYOUT과 HTTP 인증 설정은 유지한다.
+시험과 함께 사용할 때는 `KAPA_INTEGRATED_SNAPSHOT=1`로 설정하고
+`KAPA_WORKSPACE`에 두 저장소의 공통 디렉터리인 `workspace`의 절대 경로를 지정한다.
+`KAPA_JOBS_DIR`은 workspace 밖의 별도 절대 경로로 지정한다.
+
+- `workspace/kapa_reference`는 고정 통합 Git 루트(12815913)이며
+  SOURCES.json, kapa_skills, kapa_knowledge와 두 원본의 Git 이력이 필요하다.
+- `workspace/kapa_exam`은 별도 Git 저장소이며 first와 second를 그대로 사용한다.
+  시험 저장소를 통합 Git 루트 안에 넣으면 미추적 파일 검사에서 거부될 수 있다.
+
+통합 모드에서만 직계 항목 `kapa_reference`가 있으면 그 경로를 검증한다.
+링크와 잘못된 판본은 거부하며 다른 경로로 재시도하지 않는다.
+해당 항목이 없으면 기존처럼 KAPA_WORKSPACE 자체를 통합 루트로 검증한다.
+상위 디렉터리에서 시험 저장소를 찾지 않는다.
+실제 조회 회귀 검사는 위 형제 배치의 절대 경로를 `KAPA_TEST_SIBLING_WORKSPACE`에
+설정한 뒤 `python -m pytest tests/test_snapshot_mode.py`로 실행한다.
+
+잘못된 값, 판본 불일치, 변경된 원본은 시작 시 종료 코드 2로
+거부한다. 분리로 복귀하려면 변수를 해제하고 기존 분리 작업 경로로 재시작한다.
+
+통합 모드에서는 비교·페이지·관계·근거 요청마다 두 원본을 다시 검증한다. 통합 Git 루트에서 각 원본 커밋의 이력과 파일을 읽으며 응답 판본도 원본 커밋이다. 기존 색인 승인 조건을 충족하지 못한 토지 비교는 계속 보류한다.
