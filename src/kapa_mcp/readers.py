@@ -656,6 +656,16 @@ class Catalog:
         self.layout = validate_layout(getattr(settings, "layout", DEFAULT_LAYOUT))
         _no_links(self.workspace)
         if self._integrated:
+            self._snapshot_checkout = "."
+            try:
+                (self.workspace / "kapa_reference").lstat()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                raise ConfigurationError("Integrated snapshot unavailable") from None
+            else:
+                # Never fall back to the workspace for an invalid child.
+                self._snapshot_checkout = "kapa_reference"
             self._verify_snapshot()
 
     def _verify_snapshot(self):
@@ -822,7 +832,7 @@ class Catalog:
         if repo not in REPOS:
             raise ValueError("Unknown repository alias")
         if self._integrated and repo in _PINS:
-            return ".", repo
+            return self._snapshot_checkout, repo
         return repository_location(self.layout, repo)
 
     def _root_path(self, repo):
@@ -1063,7 +1073,11 @@ class Catalog:
                             raise ValueError("Wrong source tree")
                 if run(["status", "--porcelain=v1", "--untracked-files=normal"]):
                     raise ValueError("Modified snapshot")
-                state["checkout"] = {"repo": ".", "path": repo, "revision": revision}
+                state["checkout"] = {
+                    "repo": checkout,
+                    "path": repo,
+                    "revision": revision,
+                }
                 state["revision"] = _PINS[repo][0]
             else:
                 state["revision"] = revision
