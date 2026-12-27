@@ -351,9 +351,23 @@ Git과 uv가 설치된 저장소 루트에서 Bash 또는 Git Bash로 `bash tool
 `kapa-mcp`와 `python -m kapa_mcp`는 기본적으로 분리 저장소를 사용한다.
 `KAPA_INTEGRATED_SNAPSHOT` 미설정 또는 `0`은 분리, `1`만 통합이다.
 stdio와 streamable-http 모두 동일하다. 기존 KAPA_LAYOUT과 HTTP 인증 설정은 유지한다.
-통합 시 KAPA_WORKSPACE는 고정된 12815913 통합 Git 루트, KAPA_JOBS_DIR은
-루트 밖의 별도 절대 경로로 지정한다. skills와 knowledge만 통합하며 시험 저장소는
-기존 경로를 사용한다. 잘못된 값, 판본 불일치, 변경된 원본은 시작 시 종료 코드 2로
+시험과 함께 사용할 때는 `KAPA_INTEGRATED_SNAPSHOT=1`로 설정하고
+`KAPA_WORKSPACE`에 두 저장소의 공통 디렉터리인 `workspace`의 절대 경로를 지정한다.
+`KAPA_JOBS_DIR`은 workspace 밖의 별도 절대 경로로 지정한다.
+
+- `workspace/kapa_reference`는 고정 통합 Git 루트(12815913)이며
+  SOURCES.json, kapa_skills, kapa_knowledge와 두 원본의 Git 이력이 필요하다.
+- `workspace/kapa_exam`은 별도 Git 저장소이며 first와 second를 그대로 사용한다.
+  시험 저장소를 통합 Git 루트 안에 넣으면 미추적 파일 검사에서 거부될 수 있다.
+
+통합 모드에서만 직계 항목 `kapa_reference`가 있으면 그 경로를 검증한다.
+링크와 잘못된 판본은 거부하며 다른 경로로 재시도하지 않는다.
+해당 항목이 없으면 기존처럼 KAPA_WORKSPACE 자체를 통합 루트로 검증한다.
+상위 디렉터리에서 시험 저장소를 찾지 않는다.
+실제 조회 회귀 검사는 위 형제 배치의 절대 경로를 `KAPA_TEST_SIBLING_WORKSPACE`에
+설정한 뒤 `python -m pytest tests/test_snapshot_mode.py`로 실행한다.
+
+잘못된 값, 판본 불일치, 변경된 원본은 시작 시 종료 코드 2로
 거부한다. 분리로 복귀하려면 변수를 해제하고 기존 분리 작업 경로로 재시작한다.
 
 통합 모드에서는 비교·페이지·관계·근거 요청마다 두 원본을 다시 검증한다. 통합 Git 루트에서 각 원본 커밋의 이력과 파일을 읽으며 응답 판본도 원본 커밋이다. 기존 색인 승인 조건을 충족하지 못한 토지 비교는 계속 보류한다.

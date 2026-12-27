@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+import os
+from pathlib import Path
+
 import pytest
+
+from kapa_mcp import skill_comparisons
 
 from kapa_mcp.__main__ import main
 from kapa_mcp.config import ConfigurationError, Settings
@@ -69,3 +74,63 @@ def test_verify_both(workspace, monkeypatch, failure):
         for repo in _PINS:
             assert catalog._location(repo) == (".", repo)
     assert set(checked) == set(_PINS)
+
+
+def test_sibling_comparison(workspace, monkeypatch):
+    reference = workspace / "kapa_reference"
+    reference.mkdir()
+    monkeypatch.setenv("KAPA_INTEGRATED_SNAPSHOT", "1")
+    seen = []
+
+    def state(self, repo):
+        assert self._root_path(repo) == reference / repo
+        return dict(revision=_PINS[repo][0], dirty=False, content_head_verified=True)
+
+    class Probe:
+        def __init__(self, root, revision):
+            seen.append((root, revision))
+            self.revision = revision
+
+    monkeypatch.setattr(Catalog, "_git_state", state)
+    monkeypatch.setattr(skill_comparisons, "Snapshot", Probe)
+    catalog = Catalog(Settings.from_env())
+    catalog.get_comparisons("토지 보상")
+    assert seen == [(reference, _PINS[r][0]) for r in ("kapa_skills", "kapa_knowledge")]
+    for number, folder in enumerate(("first", "second"), 1):
+        assert (
+            catalog._root_path(f"kapa_edu_{number}") == workspace / "kapa_exam" / folder
+        )
+
+
+def test_invalid_child_no_fallback(workspace, monkeypatch):
+    monkeypatch.setenv("KAPA_INTEGRATED_SNAPSHOT", "1")
+    (workspace / "kapa_reference").touch()
+    with pytest.raises(ConfigurationError):
+        Catalog(Settings.from_env())
+
+
+def test_real_sibling_sources(tmp_path, monkeypatch):
+    path = os.getenv("KAPA_TEST_SIBLING_WORKSPACE")
+    if not path:
+        pytest.skip("requires pinned reference and exam checkouts")
+    root = Path(path)
+    catalog = Catalog(Settings(root, tmp_path / "jobs", integrated_snapshot=True))
+    for repo, name in (("kapa_skills", "kapa"), ("kapa_knowledge", "knowledge")):
+        doc = catalog.read_document(f"{repo}:00-{name}-start/SKILL.md")
+        assert doc["head_verified"] and doc["revision"] == _PINS[repo][0]
+    for qid in ("edu/1/accounting/35/01", "edu/2/appraisal_theory/35/01"):
+        assert catalog.read_question(qid)["head_verified"]
+    seen = []
+    original = skill_comparisons.Snapshot
+
+    def snapshot(directory, revision):
+        result = original(directory, revision)
+        seen.append((directory, result.revision))
+        return result
+
+    monkeypatch.setattr(skill_comparisons, "Snapshot", snapshot)
+    assert catalog.get_comparisons("토지 보상")["status"] == "withheld"
+    assert seen == [
+        (root / "kapa_reference", _PINS[r][0])
+        for r in ("kapa_skills", "kapa_knowledge")
+    ]

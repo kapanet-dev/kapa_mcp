@@ -207,7 +207,8 @@ def _tool(method):
             _request_budget()
             if self.catalog._integrated:
                 self.catalog._verify_snapshot()
-                root = self.catalog.workspace
+                root = self.catalog.workspace / self.catalog._snapshot_checkout
+                readers._no_links(root)
                 skills = Snapshot(root, readers._PINS[REPO][0])
                 knowledge = Snapshot(root, readers._PINS["kapa_knowledge"][0])
             else:
