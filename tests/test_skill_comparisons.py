@@ -1072,3 +1072,36 @@ def test_review_pair_checks_both_snapshots(pair, pilot, monkeypatch):
         catalog.read_skill_evidence("addendum.selected", commit(skills))["status"]
         == "withheld"
     )
+
+
+def test_integrated_comparison_sources(pilot, monkeypatch):
+    split, skills, knowledge, revision, _ = pilot
+    root = skills.parent / "integrated"
+    root.mkdir()
+    git(root, "init", "-q")
+    sources = {}
+    for repo in (skills, knowledge):
+        git(root, "fetch", "-q", str(repo), "HEAD")
+        head = git(repo, "rev-parse", "HEAD")
+        tree = git(repo, "rev-parse", "HEAD^{tree}")
+        sources[repo.name] = {"commit": head, "tree": tree}
+        git(root, "read-tree", "--prefix=" + repo.name + "/", "-u", head)
+    write_json(root, "SOURCES.json", sources)
+    monkeypatch.setattr(readers, "_ROOT_PIN", commit(root))
+    monkeypatch.setattr(
+        readers, "_PINS", {k: (v["commit"], v["tree"]) for k, v in sources.items()}
+    )
+    catalog = Catalog(Settings(root, root.parent / "jobs", integrated_snapshot=True))
+    expected = requests(split, revision)
+    for name, call in requests(catalog, revision).items():
+        result = call()
+        assert result["skills_revision"] == revision
+        assert result["knowledge_revision"] == sources["kapa_knowledge"]["commit"]
+        reference = expected[name]()
+        if name == "relations":
+            # Each catalog issues its own expiring cursor.
+            assert result.pop("next_cursor") and reference.pop("next_cursor")
+        assert result == reference
+    save(root / knowledge.name, "deps.lock", "{}")
+    for call in requests(catalog, revision).values():
+        assert encoded(call()) == readers.COMPARISON_FALLBACK_BYTES

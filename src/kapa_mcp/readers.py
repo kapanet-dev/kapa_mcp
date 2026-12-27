@@ -502,6 +502,24 @@ def _metadata_projection(value, schema):
     }
 
 
+def _new_query(catalog):
+    return {
+        "catalog": catalog,
+        "states": {},
+        "manifests": {},
+        "reads": {},
+        "supplemental": None,
+        "supplemental_by_id": {},
+        "supplemental_reads": {},
+        "bytes_read": 0,
+        "entries_visited": 0,
+        "budget_error": None,
+        "byte_limit": MAX_REQUEST_BYTES,
+        "entry_limit": MAX_REQUEST_ENTRIES,
+        "deadline": time.monotonic() + REQUEST_TIMEOUT,
+    }
+
+
 def _bounded(method):
     @wraps(method)
     def invoke(self, *args, **kwargs):
@@ -510,23 +528,7 @@ def _bounded(method):
         current = _QUERY.get()
         token = None
         if current is None or current["catalog"] is not self:
-            token = _QUERY.set(
-                {
-                    "catalog": self,
-                    "states": {},
-                    "manifests": {},
-                    "reads": {},
-                    "supplemental": None,
-                    "supplemental_by_id": {},
-                    "supplemental_reads": {},
-                    "bytes_read": 0,
-                    "entries_visited": 0,
-                    "budget_error": None,
-                    "byte_limit": MAX_REQUEST_BYTES,
-                    "entry_limit": MAX_REQUEST_ENTRIES,
-                    "deadline": time.monotonic() + REQUEST_TIMEOUT,
-                }
-            )
+            token = _QUERY.set(_new_query(self))
         try:
             _request_budget()
             result = method(self, *args, **kwargs)
