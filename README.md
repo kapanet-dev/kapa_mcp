@@ -345,3 +345,15 @@ Windows XeTeX의 PDF backend 실행에 필요한 `COMSPEC`은 호출자가 제�
 Git과 uv가 설치된 저장소 루트에서 Bash 또는 Git Bash로 `bash tools/check_ruff.sh`를 실행합니다. 기존 CI의 Ubuntu 테스트와 같은 Ruff 0.14.10으로 lint와 포맷을 검사합니다. 두 검사 모두 `--isolated --target-version py312`를 사용합니다.
 
 `git ls-files`로 변경 여부와 무관하게 추적 중인 모든 `.py`와 `.pyi`를 찾습니다. 새 파일은 먼저 Git에 추가하세요. 현재 별도 생성물이나 동결판 Python 파일은 없습니다. [배포 절차](docs/RELEASING.md)에 따라 허브 원문과 SHA-256이 일치해야 하는 `tools/vendor/marketplace_v2.py`만 제외합니다. 생성기와 테스트도 검사합니다.
+
+### v7-108-88 통합 스냅샷 실행
+
+`kapa-mcp`와 `python -m kapa_mcp`는 기본적으로 분리 저장소를 사용한다.
+`KAPA_INTEGRATED_SNAPSHOT` 미설정 또는 `0`은 분리, `1`만 통합이다.
+stdio와 streamable-http 모두 동일하다. 기존 KAPA_LAYOUT과 HTTP 인증 설정은 유지한다.
+통합 시 KAPA_WORKSPACE는 고정된 12815913 통합 Git 루트, KAPA_JOBS_DIR은
+루트 밖의 별도 절대 경로로 지정한다. skills와 knowledge만 통합하며 시험 저장소는
+기존 경로를 사용한다. 잘못된 값, 판본 불일치, 변경된 원본은 시작 시 종료 코드 2로
+거부한다. 분리로 복귀하려면 변수를 해제하고 기존 분리 작업 경로로 재시작한다.
+
+통합 모드에서는 비교·페이지·관계·근거 요청마다 두 원본을 다시 검증한다. 통합 Git 루트에서 각 원본 커밋의 이력과 파일을 읽으며 응답 판본도 원본 커밋이다. 기존 색인 승인 조건을 충족하지 못한 토지 비교는 계속 보류한다.

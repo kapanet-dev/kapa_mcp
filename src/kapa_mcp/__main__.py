@@ -31,6 +31,9 @@ def main() -> int:
             from .remote import run_http
 
             run_http(server, http)
+    except ConfigurationError:
+        print("kapa-mcp: server configuration rejected", file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         return 0
     except Exception:
