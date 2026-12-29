@@ -100,8 +100,48 @@ def _parts(relative):
     return parts
 
 
-def _no_links(path):
+# Linux x86-64 openat2(2): check all components in one kernel walk.
+# O_PATH avoids opening content before the byte budget check.
+_openat2 = None
+if (
+    os.name == "posix"
+    and os.uname().sysname == "Linux"
+    and os.uname().machine == "x86_64"
+):
+    import ctypes
+    import errno
+
+    if ctypes.sizeof(ctypes.c_void_p) == 8:
+        _openat2 = ctypes.CDLL(None, use_errno=True).syscall
+        _openat2.restype = ctypes.c_long
+        _how = (ctypes.c_uint64 * 3)(
+            os.O_PATH | os.O_CLOEXEC, 0, 0x04
+        )  # RESOLVE_NO_SYMLINKS
+
+
+def _no_links(path, *, integrated=False):
     _request_budget()
+    if (
+        integrated
+        and _openat2 is not None
+        and path.is_absolute()
+        and ".." not in path.parts
+    ):
+        raw = os.fsencode(path)
+        if b"\0" in raw:
+            raise ValueError("Content path unavailable")
+        fd = _openat2(437, -100, raw, ctypes.byref(_how), ctypes.sizeof(_how))
+        if fd >= 0:
+            try:
+                info = os.fstat(fd)
+                if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
+                    raise ValueError("Hardlinked content is forbidden")
+                return
+            finally:
+                os.close(fd)
+        if ctypes.get_errno() == errno.ELOOP:
+            raise ValueError("Links and reparse points are forbidden")
+        # Unsupported kernels and other failures use the original checks.
     # Check ancestors before resolve(), including workspace ancestors and Windows junctions.
     for item in reversed((path, *path.parents)):
         try:
@@ -856,7 +896,7 @@ class Catalog:
         # The full walk checks the checkout and every parent on each read.
         # Never reuse a previous file's path validation.
         path = self._root_path(repo).joinpath(*_parts(relative))
-        _no_links(path)
+        _no_links(path, integrated=self._integrated)
         try:
             info = path.stat()
             if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
@@ -970,7 +1010,7 @@ class Catalog:
             for d in dirs:
                 try:
                     _parts(d)
-                    _no_links(parent / d)
+                    _no_links(parent / d, integrated=self._integrated)
                     safe_dirs.append(d)
                 except ValueError:
                     continue
