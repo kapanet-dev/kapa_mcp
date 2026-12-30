@@ -547,6 +547,7 @@ def _new_query(catalog):
         "catalog": catalog,
         "states": {},
         "manifests": {},
+        "object_formats": {},
         "reads": {},
         "supplemental": None,
         "supplemental_by_id": {},
@@ -657,7 +658,14 @@ def _capture_git(command, env):
                 raise ValueError("Git stdout exceeds size limit")
             if time.monotonic() >= deadline:
                 raise ValueError("Git query timed out")
-            time.sleep(0.01)
+            # Wake on EOF without adding a polling interval to every Git call.
+            if not complete.is_set():
+                complete.wait(0.01)
+            else:
+                try:
+                    proc.wait(timeout=0.01)
+                except subprocess.TimeoutExpired:
+                    pass
         if overflow.is_set():
             raise ValueError("Git stdout exceeds size limit")
         if failed.is_set() or proc.returncode:
@@ -932,13 +940,16 @@ class Catalog:
         digest = hashlib.sha256(data).hexdigest()
         query = self._query()
         if query is not None:
-            query["reads"][(repo, relative, digest)] = {
-                fmt: hashlib.new(
-                    fmt, f"blob {len(data)}\0".encode("ascii") + data
-                ).hexdigest()
-                for fmt in ("sha1", "sha256")
-            }
-            query["reads"][(repo, relative, digest)]["byte_length"] = len(data)
+            # Before Git discovery retain both formats for later comparison.
+            # Always hash the bytes of this open, even for repeated paths.
+            known = query["object_formats"].get(repo)
+            header = f"blob {len(data)}\0".encode("ascii")
+            values = {"byte_length": len(data)}
+            for fmt in (known,) if known else ("sha1", "sha256"):
+                blob = hashlib.new(fmt, header)
+                blob.update(data)
+                values[fmt] = blob.hexdigest()
+            query["reads"][(repo, relative, digest)] = values
             state = query["states"].get(repo)
             if state is not None and not self._head_matches(
                 repo, relative, digest, state
@@ -1105,12 +1116,15 @@ class Catalog:
                 pins = _json(raw.decode("utf8"))
                 if set(pins) != set(_PINS):
                     raise ValueError("Unexpected sources")
+                refs, expected = [], []
                 for alias, (commit, tree) in _PINS.items():
                     if (pins[alias]["commit"], pins[alias]["tree"]) != (commit, tree):
                         raise ValueError("Wrong pin")
-                    for ref in (revision + ":" + alias, commit + "^{tree}"):
-                        if run(["rev-parse", "--verify", ref]).strip() != tree.encode():
-                            raise ValueError("Wrong source tree")
+                    refs.extend((revision + ":" + alias, commit + "^{tree}"))
+                    expected.extend((tree.encode(), tree.encode()))
+                # Fixed pinned refs only. Require every result in argument order.
+                if run(["rev-parse", *refs]).splitlines() != expected:
+                    raise ValueError("Wrong source tree")
                 if run(["status", "--porcelain=v1", "--untracked-files=normal"]):
                     raise ValueError("Modified snapshot")
                 state["checkout"] = {
@@ -1153,6 +1167,7 @@ class Catalog:
                     manifest[path] = oid
             if query is not None:
                 query["manifests"][repo] = manifest
+                query["object_formats"][repo] = fmt
             # Status is informative; only exact blob values prove content identity.
             state["dirty"] = bool(
                 run(["status", "--porcelain=v1", "--untracked-files=normal", *scope])
