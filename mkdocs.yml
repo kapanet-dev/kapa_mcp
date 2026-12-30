@@ -35,6 +35,7 @@ nav:
   - 설치 및 연결: install.md
   - 확인·업데이트·제거: maintenance.md
   - 관리자 릴리스: RELEASING.md
+  - 공시가격 집계 대조: compare-price.md
 plugins:
   - search:
       lang: ko
