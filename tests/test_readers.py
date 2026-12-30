@@ -553,7 +553,17 @@ class ReaderTests(unittest.TestCase):
             seen.append(path)
             return original(path)
 
-        with patch.object(Path, "lstat", observe):
+        real_stat = Path.stat
+
+        def check_stat(path, *args, **kwargs):
+            if path == leaf and kwargs.get("follow_symlinks", True):
+                self.fail("redundant leaf stat after link validation")
+            return real_stat(path, *args, **kwargs)
+
+        with (
+            patch.object(Path, "lstat", observe),
+            patch.object(Path, "stat", check_stat),
+        ):
             for _ in range(2):
                 seen.clear()
                 self.catalog._read("kapa_skills", relative)
