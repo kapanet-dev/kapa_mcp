@@ -1375,6 +1375,61 @@ class SupplementalReaderTests(unittest.TestCase):
 
 
 class GitStateTests(unittest.TestCase):
+    def test_integrated_listing_requires_all_ordered_tree_ids(self):
+        from kapa_mcp.readers import _PINS, _ROOT_PIN
+
+        with GitTemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / ".git").mkdir()
+            (root / "kapa_skills").mkdir()
+            pins = {k: {"commit": c, "tree": t} for k, (c, t) in _PINS.items()}
+            raw = json.dumps(pins).encode()
+            (root / "SOURCES.json").write_bytes(raw)
+            catalog = Catalog(Settings(root, root / "jobs"))
+            catalog._integrated = True
+            catalog._snapshot_checkout = "."
+            trees = [t.encode() for _, t in _PINS.values() for _ in range(2)]
+            for ids in (trees, trees[:-1], trees[::-1], trees + trees):
+                replies = [
+                    b"sha1",
+                    _ROOT_PIN.encode(),
+                    raw,
+                    b"\n".join(ids),
+                    b"",
+                    b"",
+                    b"",
+                ]
+                with patch("kapa_mcp.readers._capture_git", side_effect=replies) as run:
+                    state = catalog._git_state("kapa_skills")
+                self.assertEqual(state["content_head_verified"], ids == trees)
+                self.assertEqual(run.call_count, 7 if ids == trees else 4)
+                refs = run.call_args_list[3].args[0]
+                expected = [
+                    ref
+                    for k, (c, _) in _PINS.items()
+                    for ref in (_ROOT_PIN + ":" + k, c + "^{tree}")
+                ]
+                self.assertEqual(refs[-len(expected) :], expected)
+
+    def test_listing_hashes_only_current_format_and_rechecks_same_size(self):
+        with GitTemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            skills = root / "kapa_skills"
+            _git_fixture(
+                skills, {"README.md": "alpha"}, assume_unchanged=("README.md",)
+            )
+            catalog = Catalog(Settings(root, root / "jobs"))
+            with patch("kapa_mcp.readers.hashlib.new", wraps=hashlib.new) as hashes:
+                first = catalog.list_repositories()["repositories"]
+            state = next(item for item in first if item["repo"] == "kapa_skills")
+            self.assertTrue(state["content_head_verified"])
+            blobs = [c.args[0] for c in hashes.call_args_list if len(c.args) > 1]
+            self.assertEqual(blobs, ["sha1"])
+            (skills / "README.md").write_bytes(b"bravo")
+            second = catalog.list_repositories()["repositories"]
+            state = next(item for item in second if item["repo"] == "kapa_skills")
+            self.assertFalse(state["content_head_verified"])
+
     def test_head_audit_shares_aggregate_budget_and_never_claims_unseen_content(self):
         with GitTemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
