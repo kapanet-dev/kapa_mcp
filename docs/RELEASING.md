@@ -1,3 +1,7 @@
+---
+title: "유지관리자용 PyPI·MCPB 릴리스 체크리스트"
+description: "유지관리자가 PyPI 패키지와 MCPB 번들의 배포 환경을 준비하고 릴리스 후보 검증, 공개 채널 점검과 롤백 절차를 확인하는 안내입니다."
+---
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 관리자 릴리스 체크리스트
 
@@ -5,6 +9,8 @@
 
 배포는 유지관리자의 명시적인 릴리스 작업이다. 패키지와 MCPB에 원본 데이터나
 자격증명을 넣지 않으며, 설치된 MCP 서버는 계속 로컬 전용으로 실행된다.
+
+배포 후 사용자 관점의 동작은 [설치 성공 확인](maintenance.md#verify-installation) 절차를 따른다.
 
 ## 한 번만 설정
 
@@ -103,3 +109,9 @@
 > **비공식 프로젝트입니다.** 한국산업인력공단(Q-Net), 국토교통부, 한국감정평가사협회와 무관하며, 이들 기관의 승인·후원을 받지 않았습니다. 공식 정답·법령 해석·감정평가 결과를 보증하지 않으니 중요한 판단은 원문과 공식 자료로 확인하세요.
 >
 > *Unofficial project — not affiliated with or endorsed by HRDK (Q-Net), the Ministry of Land, Infrastructure and Transport (MOLIT), or the Korea Association of Property Appraisers.*
+
+## 공개 채널 유지보수
+
+- [ ] 배포가 끝나면 저장소 루트에서 `python -IB tools/audit_channels.py`를 실행한다. 매주 화요일 11시 17분(KST)에도 같은 검사를 예약한다. Actions의 Published channel metadata에서 수동 재검사할 수 있다.
+- [ ] 공식 MCP Registry의 최신 활성 판본과 GitHub 최신 정식 릴리스, PyPI 공개 판본을 대조한다. MCPB 주소와 SHA-256은 GitHub 자산 메타데이터 기준이다. 이 검사는 설치 시험과 실제 파일 검증을 대체하지 않는다.
+- [ ] 실패하면 다른 채널로의 배포를 보류한다. 네트워크 장애와 반영 지연은 복구 후 재검사하고, 불일치가 지속되면 #5에 판본과 실패 항목을 기록한다. 직전 검증판을 안내하고 정정 릴리스 후 설치·조회 시험을 다시 수행한다. 기존 태그를 덮어쓰지 않는다.

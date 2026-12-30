@@ -1,0 +1,1 @@
+- 공식 MCP Registry와 GitHub Releases, PyPI의 최신 안정판 및 MCPB 배포 해시를 매주 읽기 전용으로 대조합니다.

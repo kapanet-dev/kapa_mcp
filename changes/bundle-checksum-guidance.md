@@ -1,0 +1,1 @@
+- Windows MCPB 설치 안내의 다운로드 판본과 SHA-256 확인 기준을 README와 일치시켰습니다.

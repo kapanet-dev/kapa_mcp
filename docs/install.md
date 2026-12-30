@@ -1,3 +1,7 @@
+---
+title: "Windows·macOS·Linux 설치 및 AI 클라이언트 연결"
+description: "Windows, macOS, Linux에서 PyPI 패키지와 공개 원본 저장소를 준비하고 Claude Code, Codex, Claude Desktop에 로컬 KAPA MCP를 연결합니다."
+---
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 설치 및 연결 { #install-and-connect }
 
