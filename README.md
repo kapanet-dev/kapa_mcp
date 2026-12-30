@@ -94,7 +94,7 @@ kind는 위 표의 영문 유형, year는 2025 또는 2026이다. 시도 정식 
 
 ### MCPB 설치 (Windows 선택 경로)
 
-새 `kapa_exam` 배치를 반영한 [최신 GitHub 릴리스](https://github.com/kapanet-dev/kapa_mcp/releases/latest)에 번들이 있을 때만 사용하세요. [확인 블록](docs/install.md#mcpb-pilot-windows)이 릴리스의 `.sha256` 파일과 SHA-256을 대조합니다. 번들은 서명되지 않았으며 Windows 외 플랫폼에는 설치하지 않습니다. 실제 Desktop 확장 설치·업데이트·제거는 미시험입니다.
+Windows용 번들은 [v0.3.2 릴리스](https://github.com/kapanet-dev/kapa_mcp/releases/tag/v0.3.2)에서 받으세요. 열기 전에 [설치 안내의 확인 블록](docs/install.md#mcpb-pilot-windows)으로 내려받은 파일의 SHA-256을 안내에 고정된 값과 대조하세요. 함께 받은 `.sha256` 파일만으로 확인을 마치지 마세요. 값이 다르면 설치를 중단하세요. 번들은 서명되지 않았고 Desktop 확장 설치·업데이트·제거는 아직 실환경에서 검증하지 않았습니다.
 
 ## MCP 인터페이스
 
