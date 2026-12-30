@@ -136,7 +136,7 @@ def _no_links(path, *, integrated=False):
                 info = os.fstat(fd)
                 if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
                     raise ValueError("Hardlinked content is forbidden")
-                return
+                return info
             finally:
                 os.close(fd)
         if ctypes.get_errno() == errno.ELOOP:
@@ -154,6 +154,7 @@ def _no_links(path, *, integrated=False):
             raise ValueError("Hardlinked content is forbidden")
         if item != path and not stat.S_ISDIR(info.st_mode):
             raise ValueError("Content ancestor is not a directory")
+    return info
 
 
 def _charge(count, amount=1):
@@ -904,9 +905,9 @@ class Catalog:
         # The full walk checks the checkout and every parent on each read.
         # Never reuse a previous file's path validation.
         path = self._root_path(repo).joinpath(*_parts(relative))
-        _no_links(path, integrated=self._integrated)
+        # Use this walk's leaf identity for the post-open fstat comparison.
+        info = _no_links(path, integrated=self._integrated)
         try:
-            info = path.stat()
             if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
                 raise ValueError("Content is not a bounded regular file")
             # Reject the next file before opening it when the aggregate cannot
