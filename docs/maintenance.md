@@ -1,3 +1,7 @@
+---
+title: "설치 확인·업데이트·제거 및 문제 해결"
+description: "KAPA MCP의 서버 버전과 도구 목록, 실제 기출문항 조회를 확인하고 클라이언트별 업데이트, 등록 제거와 문제 해결 절차를 찾을 수 있습니다."
+---
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 연결 확인·업데이트·제거 { #verify-and-maintain }
 
